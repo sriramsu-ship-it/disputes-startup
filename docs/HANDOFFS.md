@@ -203,3 +203,13 @@ Format:
 - **Approval:** Sriram approves **Stage 4** (written, in chat, 2026-11-14). Model stays the offline stand-in; hosting target is AWS.
 - Need back (parallel developer agents, one PR each): `deploy` (container, AWS IaC, runbook), `hardening` (login rate limit, TOTP enrolment, revocable sessions, clock refresh, portal fixes, shared config loader), `demo` (prospect sandbox + guided cases + try-your-own-letter), `package` (realistic response package output), `evals` (Stage 4 harness, frozen T1, T3 labelling tool). product-manager: demo acceptance criteria, prospect demo script, answers to open PRD questions.
 - Status: OPEN
+
+## 2026-12-06 | market-research -> product-manager | What banks need from a disputes platform
+- Produced: `docs/research/bank-buyer-needs-brief.md` (committed by PM; research thread did not push)
+- Status: RESOLVED 2026-12-06 by product-manager: gap analysis and roadmap in `docs/product/roadmap-2026-12.md`; U56-U59 added
+
+## 2026-12-06 | product-manager -> developer, UX designer, Sriram | Roadmap and batch 1 specs (R-54 to R-59)
+- Produced: `docs/product/roadmap-2026-12.md` (gap analysis N1-N16, batches 0-5, batch 1 specs with acceptance criteria)
+- Need back: Sriram: batch order (decision card in the project thread). UX designer: design notes and UI acceptance criteria for R-54, R-56, R-57, R-59 before build. Developer: finish batch 0 (R-49 guided pack, Stage 4 harness), then batch 1 one PR per requirement, rebased on main; PM reviews each against its acceptance criteria.
+- Open questions: none blocking batch 0 or R-54 (needed in every order)
+- Status: OPEN
