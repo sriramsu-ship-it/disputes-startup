@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Quality scorecard{% endblock %}
+{% block content %}
+{% set print = false %}
+<section class="panel quality" data-testid="quality">
+{% include "_quality_body.html" %}
+{% if run %}<p><a href="/ops/quality.pdf" data-testid="quality-pdf">Download one-page PDF</a></p>{% endif %}
+</section>
+{% endblock %}

@@ -21,6 +21,8 @@
     backup --out FILE            pg_dump -Fc of the database
     restore --file FILE --target-db NAME
                                  create NAME and pg_restore FILE into it
+    import-quality-run --t1 FILE [--t2 FILE] | --dir DIR | --started RUN_ID
+                                 R-59: store a Stage 4 eval run for the quality scorecard (/ops/quality)
 
 Settings come from `disputes.config.settings()` (DISPUTES_DATABASE_URL, DISPUTES_ANCHOR_DIR, ...);
 `--database-url` overrides. Everything is SYNTHETIC. Every command first runs
@@ -422,6 +424,30 @@ def cmd_check_cycle(url: str, args) -> int:
     return 0
 
 
+def cmd_quality_run(url: str, args) -> int:
+    """R-59: store a Stage 4 run for the quality scorecard (or mark one as started)."""
+    from disputes import quality
+    from disputes.db.core import connect
+    with connect(url) as c:
+        if args.started:
+            quality.mark_started(c, run_id=args.started)
+            c.commit()
+            print(json.dumps({"run_id": args.started, "status": "RUNNING"}))
+            return 0
+        if args.dir:
+            print(json.dumps(quality.import_dir(c, Path(args.dir), actor_id="system:cli")))
+            return 0
+        if not args.t1:
+            print("ERROR: give --t1 FILE [--t2 FILE], --dir DIR or --started RUN_ID", file=sys.stderr)
+            return 2
+        try:
+            print(json.dumps(quality.import_run(c, t1_path=Path(args.t1), t2_path=Path(args.t2) if args.t2 else None)))
+        except quality.QualityImportError as e:
+            print(f"ERROR: {e}", file=sys.stderr)
+            return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="disputes.cli", description="Disputes platform operator CLI (SYNTHETIC)")
     p.add_argument("--database-url", default=None)
@@ -468,6 +494,11 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--tenant", required=True)
     s.add_argument("--file", required=True)
     s.add_argument("--enqueue", action="store_true", help="queue a worker job instead of running now")
+    s = sub.add_parser("import-quality-run", help="R-59: store a Stage 4 eval run for /ops/quality")
+    s.add_argument("--t1", default=None, help="T1 result file from `python -m evals run --tier t1 --save`")
+    s.add_argument("--t2", default=None, help="T2 result file of the same code version (B5)")
+    s.add_argument("--dir", default=None, help="import every t1-*.json (with its t2 twin) in a directory")
+    s.add_argument("--started", default=None, metavar="RUN_ID", help="only record that a run has started")
     args = p.parse_args(argv)
     from disputes.hosting import UnsafeHostedConfig, enforce_hosted_safety
     try:
@@ -479,7 +510,7 @@ def main(argv: list[str] | None = None) -> int:
     handlers = {"migrate": cmd_migrate, "seed-demo": cmd_seed_demo, "seed-guided": cmd_seed_guided, "ingest": cmd_ingest, "work": cmd_work,
                 "verify": cmd_verify, "anchor": cmd_anchor, "backup": cmd_backup, "restore": cmd_restore,
                 "serve": cmd_serve, "refresh-clocks": cmd_refresh_clocks, "invite-admin": cmd_invite_admin,
-                "check-cycle": cmd_check_cycle}
+                "check-cycle": cmd_check_cycle, "import-quality-run": cmd_quality_run}
     return handlers[args.cmd](url, args)
 
 

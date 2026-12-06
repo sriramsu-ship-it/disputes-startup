@@ -26,6 +26,7 @@ T2_DIR = SRC / "data" / "redteam" / "t2_seed20261107"
 T3_DIR = EVAL_DIR / "t3_v1"
 RESULTS = EVAL_DIR / "results"
 BASELINES = EVAL_DIR / "baselines"
+QUALITY = SRC / "data" / "quality"
 T1_SEED, T1_N = 20261206, 1000
 HARD_FLOORS = ("B2_false_verify", "B3_escalation_recall", "B4_fraud_routed_out")
 
@@ -149,6 +150,10 @@ def main(argv: list[str] | None = None) -> int:
             path = RESULTS / f"{a.tier}-{res['run_at'][:10]}-{sha}.json"
             path.write_text(json.dumps(res, indent=1, sort_keys=True, default=str) + "\n")
             res["saved_to"] = str(path.relative_to(SRC))
+            # R-59: a stripped copy (no per-case observations) for the quality scorecard; the demo image
+            # imports data/quality/ at bootstrap (`disputes.cli import-quality-run --dir`).
+            QUALITY.mkdir(parents=True, exist_ok=True)
+            (QUALITY / path.name).write_text(json.dumps(_summary(res), indent=1, sort_keys=True, default=str) + "\n")
             if a.set_baseline:
                 BASELINES.mkdir(parents=True, exist_ok=True)
                 (BASELINES / f"{a.tier}.json").write_text(path.read_text())

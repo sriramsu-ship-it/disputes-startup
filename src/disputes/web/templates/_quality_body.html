@@ -1,0 +1,66 @@
+{# R-59 scorecard body, shared by /ops/quality and its one-page PDF. Every figure comes from the stored run. #}
+{% macro x(p, s) %}{{ '%.1f' % (4 + (([[p, s[0]] | max, s[1]] | min) - s[0]) / (s[1] - s[0]) * 152) }}{% endmacro %}
+<div class="quality-caveat" role="note" data-testid="quality-caveat">{{ caveat }}</div>
+{% if not run %}
+<h1>Quality scorecard</h1>
+<p data-testid="quality-empty">No frozen run yet. Numbers appear here after the first Stage 4 run is stored.</p>
+{% else %}
+<h1 data-testid="quality-title">{{ title }}</h1>
+{% if running %}<p class="small" data-testid="quality-running">A newer run started {{ running.started_at.strftime('%H:%M') }} UTC and is not included.</p>{% endif %}
+{% set f = run.facts %}
+<p class="small quality-facts" data-testid="quality-facts">
+  {% for d in f.datasets %}<span data-testid="dataset">{{ d.id }} ({{ d.size }} {{ d.unit }})</span> · {% endfor %}
+  model <span class="mono" data-testid="model-id">{{ f.model_id }}</span>{% if f.stand_in %} <span class="tag-standin">stand-in</span>{% endif %} ·
+  prompts {% for name, h in f.prompt_sha256 | dictsort %}<abbr class="mono" title="{{ name }} sha256 {{ h }}">{{ name }} {{ h[:8] }}</abbr>{{ ', ' if not loop.last }}{% endfor %} ·
+  rules <span data-testid="rules-version">{{ f.rules_version }}</span> ·
+  run date <span data-testid="run-date">{{ f.run_date }}</span>
+</p>
+<table class="queue quality-table" data-testid="quality-table">
+  <thead><tr><th scope="col">Measure</th><th scope="col" class="num">Result</th><th scope="col" class="num">95% bound</th>
+    <th scope="col">Floor</th><th scope="col">Meets floor?</th><th scope="col">Picture</th><th scope="col">Last 5 runs</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+  <tr data-testid="measure-row" data-code="{{ r.code }}">
+    <th scope="row">{{ r.name }} <span class="muted small">{{ r.code }}</span>{% if run.facts.stand_in %} <span class="tag-standin" data-testid="stand-in">stand-in</span>{% endif %}</th>
+    {% if r.measured %}
+    <td class="num" data-testid="result">{{ r.k }} of {{ r.n }} ({{ pct(r.point) }})</td>
+    <td class="num" data-testid="bound">{{ r.bound_kind }} {{ pct(r.bound) }}</td>
+    <td class="small" data-testid="floor">{{ r.floor.text }}</td>
+    <td class="meets-cell"><span data-testid="meets">{% if r.meets %}Yes{% else %}<strong class="meets-no">No</strong>{% endif %}</span>
+      <br><span class="small" data-testid="why">{{ r.why }}</span></td>
+    {% set s = r.scale %}
+    <td class="ivcell"><span class="scale-end small muted" data-testid="scale-lo">{{ pct_floor(s[0]) }}</span><svg class="ivchart" width="160" height="18" viewBox="0 0 160 18" aria-hidden="true" focusable="false">
+      <line class="axis" x1="4" y1="9" x2="156" y2="9"/>
+      {% set a, b = ([r.point, r.bound] | min), ([r.point, r.bound] | max) %}<rect class="iv" x="{{ x(a, s) }}" y="6" width="{{ '%.1f' % ([(([b, s[1]] | min) - ([a, s[0]] | max)) / (s[1] - s[0]) * 152, 1.5] | max) }}" height="6"/>
+      <line class="floor" x1="{{ x(r.floor.tick, s) }}" y1="1" x2="{{ x(r.floor.tick, s) }}" y2="17"/>
+      <circle class="{{ 'pt-yes' if r.meets else 'pt-no' }}" cx="{{ x(r.point, s) }}" cy="9" r="3.5"/></svg><span class="scale-end small muted" data-testid="scale-hi">{{ pct_floor(s[1]) }}</span></td>
+    {% else %}
+    <td class="num" data-testid="result">—</td><td class="num" data-testid="bound">—</td>
+    <td class="small" data-testid="floor">{{ r.floor.text if r.floor else '' }}</td>
+    <td colspan="2" class="small muted" data-testid="not-measured">{{ r.why_not }}</td>
+    {% endif %}
+    <td>{% if r.measured %}{% if r.trend_n < 2 %}<span class="small muted" data-testid="first-run">First run</span>{% else %}<svg class="trend" width="70" height="18" viewBox="0 0 70 18" aria-hidden="true" focusable="false">
+      {% for t in r.trend %}{% if t.point is not none %}<circle class="{{ 'pt-yes' if t.meets else 'pt-no' }}" cx="{{ 7 + loop.index0 * 14 }}" cy="{{ '%.1f' % (15 - t.point * 12) }}" r="3"/>{% endif %}{% endfor %}</svg>{% endif %}
+      <span class="{{ '' if print else 'visually-hidden' }} small" data-testid="trend-values">{% for t in r.trend %}{{ pct(t.point) }}{{ ', ' if not loop.last }}{% endfor %}</span>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p class="small muted">In the picture, each row has its own scale (end values at each end): the dot is the result, the bar runs from it to the one-sided 95% bound and the vertical tick is the floor.</p>
+<div class="{{ 'print-cols' if print else '' }}">
+{% if print %}<div>
+<table class="small quality-hashes" data-testid="hash-table"><thead><tr><th scope="col">Prompt file</th><th scope="col">sha256</th></tr></thead>
+  <tbody>{% for name, h in f.prompt_sha256 | dictsort %}<tr><td>{{ name }}</td><td class="mono">{{ h }}</td></tr>{% endfor %}</tbody></table>
+<table class="small quality-twosided" data-testid="two-sided"><thead><tr><th scope="col">Measure</th><th scope="col" class="num">Two-sided 95% interval</th></tr></thead>
+    <tbody>{% for r in rows if r.measured %}<tr data-testid="two-sided-row" data-code="{{ r.code }}"><td>{{ r.code }}</td><td class="num" data-testid="interval">{{ pct(r.lo) }} to {{ pct(r.hi) }}</td></tr>{% endfor %}</tbody></table>
+</div><div>
+{% endif %}
+{% if print %}<div class="quality-defs"><p class="defs-head"><strong>How each measure is computed</strong></p>{% else %}<details class="quality-defs"><summary>How each measure is computed</summary>{% endif %}
+  <dl class="kv">{% for r in rows %}<dt>{{ r.name }} ({{ r.code }})</dt><dd>{{ r.definition }}</dd>{% endfor %}</dl>
+  <p class="small">{{ interval_method }} Floors are Appendix B of the PRD as they stood when this run was stored.</p>
+  {% if not print %}<table class="small quality-twosided" data-testid="two-sided"><thead><tr><th scope="col">Measure</th><th scope="col" class="num">Two-sided 95% interval</th></tr></thead>
+    <tbody>{% for r in rows if r.measured %}<tr data-testid="two-sided-row" data-code="{{ r.code }}"><td>{{ r.code }}</td><td class="num" data-testid="interval">{{ pct(r.lo) }} to {{ pct(r.hi) }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+{% if print %}</div>{% else %}</details>{% endif %}
+{% if print %}</div>{% endif %}
+</div>
+{% endif %}

@@ -54,6 +54,7 @@ from disputes.workflow.state_machine import IllegalTransition
 
 HERE = Path(__file__).parent
 SUPERVISOR_ROLES = (Role.SUPERVISOR, Role.ADMIN)
+QUALITY_ROLES = (Role.SUPERVISOR, Role.ADMIN, Role.AUDITOR)   # R-59
 UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 PRE_SESSION_PATHS = ("/login", "/logout", "/invite/")      # unsafe requests allowed without a staff session
 DEFAULT_MAX_BODY_BYTES = 1_048_576
@@ -787,6 +788,51 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
                                      headers={"Content-Disposition":
                                               f'attachment; filename="review-metrics-{tenant_id}.csv"'})
         return await handle(request, work)
+
+    # ------------------------------------------------------------ /ops/quality (R-59)
+    def quality_access(conn, ctx: Ctx, request: Request) -> None:
+        """SUPERVISOR, ADMIN and AUDITOR only; any other role gets the standard 403, audited (AC-59.4)."""
+        if ctx.principal.role in QUALITY_ROLES:
+            return
+        p = ctx.principal
+        audit_user_event(conn, user_id=p.user_id, role=p.role.value,
+                         home_tenant=p.home_tenant_id if p.role == Role.CLIENT_VIEWER else "ops",
+                         event_type="ACCESS_DENIED",
+                         payload={"user_id": p.user_id, "role": p.role.value, "requested_tenant": None,
+                                  "requested_case": None, "path": redact_path(request.url.path),
+                                  "method": request.method})
+        raise HttpError(403, "Your role cannot open this page.")
+
+    def quality_data(conn) -> dict:
+        from disputes import quality
+        return {**quality.scorecard(conn), "pct": quality.pct, "pct_floor": quality.pct_floor, "tenant_id": None}
+
+    @app.get("/ops/quality", response_class=HTMLResponse)
+    async def ops_quality(request: Request):
+        def work(conn, ctx):
+            quality_access(conn, ctx, request)
+            return Page("ops_quality.html", {**quality_data(conn), "tenant_id": (ctx.tenants or [None])[0]})
+        return await handle(request, work)
+
+    @app.get("/ops/quality.pdf")
+    async def ops_quality_pdf(request: Request):
+        def work(conn, ctx):
+            quality_access(conn, ctx, request)
+            from disputes.package import pdf as pdfmod
+            html = quality_print_html(quality_data(conn))
+            try:
+                body = pdfmod.html_to_pdf(html)
+            except pdfmod.PdfUnavailable as e:
+                raise HttpError(503, f"PDF is not available on this server: {e}")
+            return Response(body, media_type="application/pdf",
+                            headers={"Content-Disposition": 'attachment; filename="quality-scorecard.pdf"'})
+        return await handle(request, work)
+
+    def quality_print_html(data: dict) -> str:
+        css = (Path(__file__).parent / "static" / "app.css").read_text(encoding="utf-8")
+        return templates.get_template("quality_print.html").render(**data, css=css)
+
+    app.state.quality_print_html = quality_print_html
 
     # ------------------------------------------------------------ /ops/admin (R-21)
     def admin_page(conn, ctx, error=None, status=200, notice=None):

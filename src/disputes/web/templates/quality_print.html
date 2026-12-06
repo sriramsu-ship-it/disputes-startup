@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Quality scorecard (synthetic)</title>
+<style>{{ css }}
+@page { size: letter landscape; margin: 6mm; }
+html { font-size: 12.5px; } body { font-size: 11px; background: #fff; line-height: 1.3; } .quality-defs dd { margin-bottom: .2rem; }</style></head>
+<body class="print">
+<main>
+{% set print = true %}
+{% include "_quality_body.html" %}
+<footer class="quality-caveat small" data-testid="quality-caveat-footer">{{ caveat }}</footer>
+</main>
+</body></html>

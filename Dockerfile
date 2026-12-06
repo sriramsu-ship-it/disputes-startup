@@ -37,6 +37,7 @@ COPY --chown=root:root src/disputes /app/src/disputes
 COPY --chown=root:root src/disputes_core /app/src/disputes_core
 COPY --chown=root:root src/prompts /app/src/prompts
 COPY --chown=root:root src/data/fixtures /app/src/data/fixtures
+COPY --chown=root:root src/data/quality /app/src/data/quality
 COPY --chown=root:root deploy/bootstrap.py /app/deploy/bootstrap.py
 # Code is root-owned and read-only to the app user; only /app/var is writable.
 RUN mkdir -p /app/var/anchors && chown -R app:app /app/var

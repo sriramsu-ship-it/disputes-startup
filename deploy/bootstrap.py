@@ -9,7 +9,8 @@ Idempotent; safe to run on every `docker compose up`:
      left untouched, so their password does not change on re-runs);
   4. puts the R-49 guided demo cases G1-G8 into the demo tenant through the real pipeline, once
      (set DISPUTES_DEMO_GUIDED=0 to skip);
-  5. enqueues the committed synthetic fixture disputes for a tenant ONLY if that tenant has no jobs
+  5. imports the stored Stage 4 eval runs in data/quality/ for the R-59 quality scorecard;
+  6. enqueues the committed synthetic fixture disputes for a tenant ONLY if that tenant has no jobs
      yet (set DISPUTES_DEMO_INGEST=0 to skip). The worker then processes them.
 
 Prints which logins exist. The shared demo password is printed only when DISPUTES_ENV=dev (local
@@ -73,6 +74,12 @@ def run(url: str, *, password: str | None, ingest: bool, env_name: str, guided: 
         from disputes.demo.guided import seed_guided
         with connect(url) as c:
             out["guided"] = seed_guided(c, tenant_id=cli.DEMO_GUIDED_TENANT)
+    # R-59: stored Stage 4 runs for the quality scorecard (idempotent; synthetic eval results only)
+    quality_dir = SRC / "data" / "quality"
+    if quality_dir.is_dir():
+        from disputes import quality
+        with connect(url) as c:
+            out["quality_runs"] = quality.import_dir(c, quality_dir)
     out["ingested"] = []
     from datetime import datetime
     from disputes.intake.clock import zone
