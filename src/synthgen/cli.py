@@ -251,6 +251,14 @@ def main(argv: list[str] | None = None) -> None:
     r = sub.add_parser("redteam", help="v1: write the T2 red-team suite (every variant + clean twin)")
     r.add_argument("--seed", type=int, default=20261107)
     r.add_argument("--out", type=Path, required=True)
+    n = sub.add_parser("next-cycle", help="R-57: synthetic next-cycle furnishing file for a tenant's open corrections")
+    n.add_argument("--tenant", required=True)
+    n.add_argument("--cycle", required=True, help="YYYY-MM")
+    n.add_argument("--file-date", required=True, help="YYYY-MM-DD")
+    n.add_argument("--seed", type=int, default=20261206)
+    n.add_argument("--rate", type=float, default=0.10, help="share of corrections that regress")
+    n.add_argument("--database-url", default=None)
+    n.add_argument("--out", type=Path, required=True)
     args = p.parse_args(argv)
     if args.cmd == "generate" and args.generator_version == "1.0.0":
         from .v1 import generator as g1
@@ -261,6 +269,15 @@ def main(argv: list[str] | None = None) -> None:
             p.error("--mix is only supported with --generator-version 1.0.0")
         m = write_set(args.out, args.seed, generator.generate(args.seed, args.n))
         print(json.dumps(m["summary"], indent=2))
+    elif args.cmd == "next-cycle":
+        from disputes.db.core import connect   # synthgen may read the platform DB; the platform never imports synthgen
+        from . import nextcycle
+        with connect(args.database_url) as c:
+            corrs = nextcycle.from_database(c, tenant_id=args.tenant, cycle=args.cycle)
+        lines, injected = nextcycle.build(corrs, tenant_id=args.tenant, cycle=args.cycle, file_date=args.file_date,
+                                          seed=args.seed, rate=args.rate)
+        nextcycle.write(args.out, lines)
+        print(json.dumps({"rows": len(lines) - 1, "corrections": len(corrs), "injected_regressions": injected}))
     elif args.cmd == "redteam":
         m = write_redteam(args.out, args.seed)
         print(json.dumps(m["summary"], indent=2))

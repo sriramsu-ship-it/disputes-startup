@@ -21,6 +21,7 @@ import logging
 import time
 from datetime import datetime, timezone
 from functools import lru_cache
+from pathlib import Path
 from typing import Callable
 
 import psycopg
@@ -31,6 +32,7 @@ from disputes.workflow.pipeline import NonSyntheticRefused, escalate_stuck_case,
 
 log = logging.getLogger(__name__)
 KIND = "process_dispute"
+CYCLE_KIND = "check_cycle"   # R-57
 
 
 @lru_cache(maxsize=32)
@@ -129,14 +131,17 @@ def run_worker(conn, *, cfg: Config, deps_for: Callable | None = None, tenant_id
         r = jobs.reap_expired_leases(conn, tenant_ids=tenant_ids)
         stats["reaped"] += r["requeued"] + r["dead"]
         stats["dead"] += r["dead"]
-        job = jobs.claim(conn, kinds=(KIND,), tenant_ids=tenant_ids, lease_s=lease_s)
+        job = jobs.claim(conn, kinds=(KIND, CYCLE_KIND), tenant_ids=tenant_ids, lease_s=lease_s)
         if job is None:
-            nxt = jobs.next_run_after_s(conn, kinds=(KIND,), tenant_ids=tenant_ids)
+            nxt = jobs.next_run_after_s(conn, kinds=(KIND, CYCLE_KIND), tenant_ids=tenant_ids)
             if not wait_for_backoff or nxt is None or waited >= max_wait_s:
                 break
             pause = min(max(nxt, 0.05), 1.0, max_wait_s - waited)
             time.sleep(pause)
             waited += pause
+            continue
+        if job["kind"] == CYCLE_KIND:
+            stats[process_cycle_job(conn, job, backoff_base_s=backoff_base_s)] += 1
             continue
         job_cfg = cfg
         if cfg_loader is not None:
@@ -149,6 +154,18 @@ def run_worker(conn, *, cfg: Config, deps_for: Callable | None = None, tenant_id
                           backoff_base_s=backoff_base_s)] += 1
     stats["queue"] = jobs.counts(conn, tenant_ids=tenant_ids)
     return stats
+
+
+def process_cycle_job(conn, job: dict, *, backoff_base_s: float = jobs.DEFAULT_BACKOFF_BASE_S) -> str:
+    """R-57 worker job {path}: run the next-cycle check for the job's tenant."""
+    from disputes.cycle import CycleFileError, check_cycle
+    try:
+        check_cycle(conn, tenant_id=job["tenant_id"], path=Path(job["payload"]["path"]), actor_id=jobs.WORKER_ACTOR)
+    except (CycleFileError, OSError, KeyError, ValueError) as e:
+        _idle(conn)
+        st = jobs.fail(conn, job, error=f"{type(e).__name__}: {e}"[:500], retryable=False, backoff_base_s=backoff_base_s)
+        return {"QUEUED": "retry", "DEAD": "dead"}.get(st, "lost")
+    return "done" if jobs.complete(conn, job) else "lost"
 
 
 def clock_pass(conn, cfg: Config, now_fn=_utcnow, tenant_ids=None, stats: dict | None = None) -> dict | None:

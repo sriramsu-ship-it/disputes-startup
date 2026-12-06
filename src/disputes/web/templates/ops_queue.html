@@ -25,9 +25,20 @@
 <nav class="view-bar" aria-label="Queue views" data-testid="queue-views">
   <a href="/ops/t/{{ tenant_id }}/queue" {% if view != 'corrections' %}aria-current="page"{% endif %}>Review queue</a>
   <a href="/ops/t/{{ tenant_id }}/queue?view=corrections" {% if view == 'corrections' %}aria-current="page"{% endif %} data-testid="view-corrections">Corrections not confirmed <span class="chip" data-testid="corrections-count">{{ corrections_n }}</span></a>
+  {% if sees_alerts %}<a href="/ops/t/{{ tenant_id }}/queue?view=alerts" {% if view == 'alerts' %}aria-current="page"{% endif %} data-testid="view-alerts">Re-reporting alerts <span class="chip" data-testid="alerts-count">{{ alerts_n }}</span></a>{% endif %}
 </nav>
 
-{% if rows %}
+{% macro alert_row(a) %}
+  <tr class="alert-row" data-testid="alert-row" data-case-id="{{ a.case_id }}">
+    <td><a class="case-link" href="/ops/t/{{ tenant_id }}/cases/{{ a.case_id }}#alert">{{ a.case_id }}</a>
+        <span class="muted small">{{ a.bureau }}</span></td>
+    <td class="num">{{ a.account }}</td>
+    <td colspan="2"><strong data-testid="alert-head">{{ a.head }}</strong><br><span class="small">{{ a.detail }}</span></td>
+    <td class="num" colspan="2">File {{ a.file_day }}</td>
+    <td colspan="2" data-testid="alert-with">{{ a.with }}</td>
+  </tr>
+{% endmacro %}
+{% if rows or alerts %}
 <table class="queue" data-testid="queue">
   <thead><tr>
     <th scope="col">Case</th><th scope="col">Account</th>{% if view == 'corrections' %}<th scope="col">Where it is</th><th scope="col">Next cycle</th>{% else %}<th scope="col">State</th><th scope="col">Deadline</th>{% endif %}
@@ -35,6 +46,7 @@
     <th scope="col">Flags</th><th scope="col">Proposed</th>
   </tr></thead>
   <tbody>
+  {% if alert_at == 0 %}{% for a in alerts %}{{ alert_row(a) }}{% endfor %}{% endif %}
   {% for r in rows %}
   <tr class="edge-{{ r.clock_state or 'NONE' }}{% if r.priority >= 100 %} is-priority{% endif %}" data-case-id="{{ r.case_id }}">
     <td><a class="case-link" href="/ops/t/{{ tenant_id }}/cases/{{ r.case_id }}">{{ r.case_id }}</a>
@@ -58,6 +70,7 @@
     </td>
     <td>{{ label('outcome', r.proposed_outcome) }}</td>
   </tr>
+  {% if loop.index == alert_at %}{% for a in alerts %}{{ alert_row(a) }}{% endfor %}{% endif %}
   {% endfor %}
   </tbody>
 </table>

@@ -278,3 +278,8 @@ pre.json { white-space: pre-wrap; font-size: .8rem; background: var(--wash); pad
 .aud-stub .demo-band .banner-line { margin: 0 0 .3rem; font-weight: 700; letter-spacing: .02em; }
 .view-bar { display: flex; gap: .8rem; margin: 0 0 .8rem; }
 .view-bar a[aria-current="page"] { font-weight: 700; text-decoration: none; }
+/* R-57 re-reporting alerts */
+tr.alert-row td:first-child { box-shadow: inset 4px 0 0 var(--breached); }
+.alert-banner { border-left: 4px solid var(--breached); background: var(--breached-bg); padding: .6rem .8rem; border-radius: var(--radius-s); margin: 0 0 1rem; }
+.alert-banner.closed { border-left-color: var(--ontrack); background: var(--ontrack-bg); }
+.alert-banner p { margin: .3rem 0; }

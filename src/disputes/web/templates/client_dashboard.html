@@ -13,7 +13,10 @@
 </form></div>
 
 <section class="panel needs-action" aria-labelledby="na-h" data-testid="needs-action">
-  <h2 id="na-h">Needs your action{% if needs_action %} ({{ needs_action | length }}){% endif %}</h2>
+  {% set na_n = (needs_action | length) + (raised | length) %}
+  <h2 id="na-h">Needs your action{% if na_n %} ({{ na_n }}){% endif %}</h2>
+  {% for r in raised %}<div class="alert-banner" data-testid="raised-alert-item"><p><a href="/client/cases/{{ r.case_id }}">{{ r.case_id }}</a> <span class="num">{{ r.account }}</span>: {{ r.what }} Fix in your next furnishing file.</p>
+    {% if r.text %}<p class="small">{{ r.text }}</p>{% endif %}<p class="small muted">{{ r.meta }}</p></div>{% endfor %}
   {% if needs_action %}
   <p class="hint">We have handed these disputes to you. Reply to your account team outside this portal; the bureau due date still applies.</p>
   <table class="queue compact"><thead><tr><th scope="col">Case</th><th scope="col">Account</th><th scope="col">Why</th><th scope="col" class="num">Bureau due date</th><th scope="col">Deadline</th><th scope="col">Handed to you</th></tr></thead>
@@ -21,7 +24,7 @@
       <td>{{ h.reason_label }}{% if h.reason_text %}<br><span class="muted small">{{ h.reason_text }}</span>{% endif %}</td>
       <td class="num">{{ h.cra_due_date or '—' }}</td>
       <td>{% if h.clock_state %}<span class="chip clock-{{ h.clock_state }}" data-testid="needs-action-deadline">{{ label('clock', h.clock_state) }}{% if h.days_text %} · {{ h.days_text }}{% endif %}</span>{% else %}—{% endif %}</td><td>{{ h.opened_at.strftime('%Y-%m-%d') }}</td></tr>{% endfor %}</tbody></table>
-  {% else %}<p class="muted">Nothing needs your action.</p>{% endif %}
+  {% elif not raised %}<p class="muted">Nothing needs your action.</p>{% endif %}
 </section>
 
 <section class="sla-strip" aria-label="Deadline status of open disputes" data-testid="sla">
@@ -33,7 +36,8 @@
 <p class="hint" data-testid="completed-definition">{{ dash.completed_definition }}</p>
 <p data-testid="corrections-summary">Corrections waiting for next cycle: <a href="/client?corr=waiting#cases" data-testid="corr-waiting">{{ corr.waiting }}</a>
   · older than one cycle: {% if corr.older %}<a href="/client?corr=older#cases" class="chip clock-AT_RISK" data-testid="corr-older">{{ corr.older }}</a>{% else %}<span data-testid="corr-older">0</span>{% endif %}
-  <span class="muted small">(each is an instruction or placeholder record, not sent)</span></p>
+  <span class="muted small">(each is an instruction or placeholder record, not sent)</span>
+  <br>Corrections that did not hold next cycle: <span data-testid="corr-mismatched" {% if mismatched_n %}class="chip clock-BREACHED"{% endif %}>{{ mismatched_n }}</span></p>
 
 <div class="two-panels">
 <section class="panel">

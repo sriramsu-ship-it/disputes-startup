@@ -227,3 +227,22 @@ def client_timeline(entries: list[dict]) -> list[dict]:
             continue
         out.append({**e, "from_status": frm, "to_status": to})
     return out
+
+
+def raised_alert_items(conn, *, tenant_id: str) -> list[dict]:
+    """R-57: open re-reporting alerts a supervisor raised with the client (Needs your action items)."""
+    from disputes import corrections as co
+    from disputes.cycle import raised_for_client
+    from disputes.web.views import _day, month_words, rating_words
+    out = []
+    for a in raised_for_client(conn, tenant_id=tenant_id):
+        cra = co.cra_display(a["cra"])
+        if a["kind"] == "REAPPEARED":
+            what = f"Re-reporting: account reappears for {cra} in the {_day(a['file_date'])} file after deletion."
+        else:
+            found = rating_words(a["found"]) if a["found"] != "not in file" else "missing"
+            what = (f"Re-reporting: {month_words(a['month'])} still reported {found} to {cra} in the "
+                    f"{_day(a['file_date'])} file. Expected {rating_words(a['expected'])}.")
+        out.append({"case_id": a["case_id"], "account": mask_account(a["account_number"]), "what": what,
+                    "text": a["raised_text"], "meta": f"Raised {_day(a['raised_at'])} · next check after the next cycle"})
+    return out

@@ -407,6 +407,21 @@ def cmd_restore(url: str, args) -> int:
     return 0
 
 
+def cmd_check_cycle(url: str, args) -> int:
+    """R-57: compare open corrections with a next-cycle file (or queue it for the worker with --enqueue)."""
+    from disputes.cycle import KIND, check_cycle
+    from disputes.db.core import connect
+    with connect(url) as c:
+        if args.enqueue:
+            from disputes.workflow import jobs
+            print(json.dumps({"job_id": jobs.enqueue(c, tenant_id=args.tenant, kind=KIND,
+                                                      payload={"path": str(Path(args.file).resolve())})}))
+            return 0
+        print(json.dumps(check_cycle(c, tenant_id=args.tenant, path=Path(args.file), actor_id="system:cli"),
+                         sort_keys=True))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="disputes.cli", description="Disputes platform operator CLI (SYNTHETIC)")
     p.add_argument("--database-url", default=None)
@@ -449,6 +464,10 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("restore")
     s.add_argument("--file", required=True)
     s.add_argument("--target-db", required=True)
+    s = sub.add_parser("check-cycle", help="R-57: next-cycle consistency check")
+    s.add_argument("--tenant", required=True)
+    s.add_argument("--file", required=True)
+    s.add_argument("--enqueue", action="store_true", help="queue a worker job instead of running now")
     args = p.parse_args(argv)
     from disputes.hosting import UnsafeHostedConfig, enforce_hosted_safety
     try:
@@ -459,7 +478,8 @@ def main(argv: list[str] | None = None) -> int:
     url = args.database_url or settings().database_url
     handlers = {"migrate": cmd_migrate, "seed-demo": cmd_seed_demo, "seed-guided": cmd_seed_guided, "ingest": cmd_ingest, "work": cmd_work,
                 "verify": cmd_verify, "anchor": cmd_anchor, "backup": cmd_backup, "restore": cmd_restore,
-                "serve": cmd_serve, "refresh-clocks": cmd_refresh_clocks, "invite-admin": cmd_invite_admin}
+                "serve": cmd_serve, "refresh-clocks": cmd_refresh_clocks, "invite-admin": cmd_invite_admin,
+                "check-cycle": cmd_check_cycle}
     return handlers[args.cmd](url, args)
 
 

@@ -585,10 +585,21 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
                 states = (views.OPEN_STATES if state == "OPEN" else None if state == "ALL"
                           else [state] if state in views.STATE_LABELS else views.OPEN_STATES)
                 rows = repo.list_cases(conn, tenant_id=tenant_id, states=states, flag=flag or None)
+            # R-57: re-reporting alerts are queue rows for SUPERVISOR/ADMIN, after ID fraud and BREACHED.
+            sees_alerts = ctx.principal.role.value in ("SUPERVISOR", "ADMIN")
+            alerts = views.alert_rows(conn, tenant_id=tenant_id) if sees_alerts else []
+            if view == "alerts" and sees_alerts:
+                rows, alert_at = [], 0
+            elif view in ("", None) and sees_alerts:
+                alert_at = sum(1 for r in rows if r["priority"] >= 100 or r["clock_state"] == "BREACHED")
+            else:
+                alerts, alert_at = [], 0
             rows = demo_labels.with_labels(conn, tenant_id=tenant_id, rows=rows)
             tname = conn.execute("SELECT display_name FROM tenants WHERE tenant_id = %s", (tenant_id,)).fetchone()
             return Page("ops_queue.html", {"tenant_id": tenant_id, "tenant_name": tname["display_name"],
                                            "rows": rows, "state": state, "flag": flag, "view": view,
+                                           "alerts": alerts, "alert_at": alert_at, "sees_alerts": sees_alerts,
+                                           "alerts_n": len(views.alert_rows(conn, tenant_id=tenant_id)) if sees_alerts else 0,
                                            "corrections_n": len(unconfirmed),
                                            "states": list(views.STATE_LABELS), "flags": _flags()})
         return await handle(request, work)
@@ -678,6 +689,21 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
                                      actor_type=ActorType.HUMAN, actor_id=actor.user_id,
                                      actor_role=ctx.principal.role.value, payload={"field": "account_number"})
                     return case_page(conn, ctx, tenant_id, case_id, revealed=True)
+                elif action in ("alert_ack", "alert_raise"):     # R-57 supervisor actions; neither closes the alert
+                    from disputes import cycle
+                    aid = _int(form.get("alert_id"))
+                    try:
+                        cycle.add_note(conn, tenant_id=tenant_id, alert_id=aid or 0,
+                                       kind="ACKNOWLEDGE" if action == "alert_ack" else "RAISE_WITH_CLIENT",
+                                       text=form.get("text") or "", actor_id=actor.user_id,
+                                       actor_role=ctx.principal.role.value)
+                    except cycle.AlertForbidden as e:
+                        access_denied(conn, ctx, request, tenant_id=tenant_id, case_id=case_id)
+                        raise HttpError(403, str(e))
+                    except cycle.AlertError as e:
+                        return case_page(conn, ctx, tenant_id, case_id, error_field=e.field, status=400,
+                                         mform={"text": form.get("text") or ""}, mform_error=str(e),
+                                         mform_for=f"{action}_{aid}")
                 elif action in ("handoff_open", "handoff_close"):   # R-42; values kept on error (UX review #33)
                     keys = ("reason", "reason_text") if action == "handoff_open" else ("result", "note")
                     try:
@@ -888,7 +914,7 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
     @app.get("/client", response_class=HTMLResponse)
     async def client_home(request: Request, period: str = "", corr: str = ""):
         def work(conn, ctx):
-            from disputes import corrections as co
+            from disputes import corrections as co, cycle
             t = client_only(ctx)
             tname = conn.execute("SELECT display_name FROM tenants WHERE tenant_id = %s", (t,)).fetchone()
             key = portal.parse_period(period or portal.current_period())[0]
@@ -899,6 +925,8 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
                                                   "corr": co.client_summary(conn, tenant_id=t, today=views.local_today()),
                                                   "corr_filter": corr if corr in ("waiting", "older") else None,
                                                   "needs_action": portal.needs_action(conn, tenant_id=t),
+                                                  "raised": portal.raised_alert_items(conn, tenant_id=t),
+                                                  "mismatched_n": cycle.mismatched_cases(conn, tenant_id=t),
                                                   "periods": portal.period_options(), "period": key,
                                                   # R-40: computed live on each request, so never stale
                                                   "as_of": datetime.now(timezone.utc).strftime("%H:%M UTC")})
@@ -944,7 +972,9 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
 
 
 # ---------------------------------------------------------------- form parsing helpers
-_NOTICES = {"handoff_open": "Handed to the client. It shows first in their portal under Needs your action.",
+_NOTICES = {"alert_ack": "Alert acknowledged. It stays open until a later cycle check confirms the correction.",
+            "alert_raise": "Raised with the client. It shows in their portal under Needs your action.",
+            "handoff_open": "Handed to the client. It shows first in their portal under Needs your action.",
             "handoff_close": "Client handoff closed.", "note": "Note added for the supervisor.", "edit": "Edits saved. Approve when the case is ready.", "approve": "Approved.",
             "second_approve": "Second approval given. The package was written to the stub sink.",
             "reject_second": "Second approval rejected; the case is back in review.",
