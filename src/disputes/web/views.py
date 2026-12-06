@@ -235,6 +235,7 @@ def case_view(conn, b: cd.CaseBundle, *, role: Role, cfg) -> dict:
         "demo": demo_labels.label_for(conn, tenant_id=b.case["tenant_id"], case_id=b.case["case_id"]),
         "inv": investigation_panel(b, role=role, skip=cfg.investigation_checklist_skip),
         "corr": corrections_panel(conn, b.case),
+        "alert": alert_banner(conn, b.case, role),
         "esc": escalation_panel(conn, b, role),
         "handoff": handoff_view(conn, b.case, role),
     }
@@ -469,6 +470,8 @@ def corrections_panel(conn, case: dict, *, client: bool = False) -> dict | None:
         if sor:
             what = [", ".join(month_words(m) for m in r["record"].get("months") or []) or "Account"]
             what[0] += f"; next cycle (expected {_day(r['expected_file_date'])})"
+            if r["record"].get("furnishing_missing"):
+                what.append(co.FURNISHING_MISSING)
         return {"id": r["correction_id"], "bureau": bureau, "how": co.CHANNEL_LABELS[r["channel"]], "what": what,
                 "state": r["state"], "status": co.STATE_LABELS[r["state"]], "chip": CORRECTION_CHIP[r["state"]],
                 "since": _day(r["state_at"]), "version": r["package_version"], "stub": r["channel"] == "AUD_STUB",
@@ -485,6 +488,67 @@ def corrections_panel(conn, case: dict, *, client: bool = False) -> dict | None:
     od = overdue_text(min(exp)) if exp else None
     heading = f"Corrections: {t['bureaus']} bureau{'s' if t['bureaus'] != 1 else ''}, {t['confirmed']} confirmed"
     heading += f"; next cycle overdue since {_day(min(exp))}" if od else " next cycle"
-    return {"tally": t, "heading": heading, "overdue": od, "rating_note": RATING_NOTE,
+    sor_cur = next((r for r in rows if r["package_version"] == t["version"] and not r["cra"]), None)
+    missing = co.FURNISHING_MISSING if sor_cur and sor_cur["record"].get("furnishing_missing") else None
+    return {"tally": t, "heading": heading, "overdue": od, "rating_note": RATING_NOTE, "furnishing_missing": missing,
             "rows": current, "earlier": [{"version": v, "rows": rs, "cancelled": sum(x["state"] == "CANCELLED" for x in rs)}
                                          for v, rs in sorted(earlier.items())]}
+
+
+# ---------------------------------------------------------------- R-57 re-reporting alerts (design note R-57)
+def alert_text(a: dict) -> dict:
+    from disputes import corrections as co
+    if a["kind"] == "REAPPEARED":
+        head = "Re-reporting: account reappears after deletion"
+        detail = f"Account reappears in the next-cycle file for {co.cra_display(a['cra'])}"
+    else:
+        found = rating_words(a["found"]) if a["found"] != "not in file" else "not in the file"
+        head = f"Re-reporting: {month_words(a['month'])} back to {found}" if a["kind"] == "REVERTED" \
+            else f"Re-reporting: {month_words(a['month'])} missing from the file"
+        detail = f"Expected {rating_words(a['expected'])}, found {found}"
+    return {"head": head, "detail": detail}
+
+
+def alert_rows(conn, *, tenant_id: str) -> list[dict]:
+    from disputes import corrections as co
+    from disputes.cycle import open_alerts
+    from disputes.web.pii import mask_account
+    out = []
+    for a in open_alerts(conn, tenant_id=tenant_id):
+        ack = conn.execute("SELECT by_user, at FROM reporting_alert_notes WHERE alert_id = %s AND kind = 'ACKNOWLEDGE' "
+                           "ORDER BY note_id DESC LIMIT 1", (a["alert_id"],)).fetchone()
+        out.append({**a, **alert_text(a), "account": mask_account(a["account_number"]), "bureau": co.cra_display(a["cra"]),
+                    "file_day": _day(a["file_date"]),
+                    "with": f"Acknowledged by {ack['by_user']}, {_day(ack['at'])}" if ack else "Supervisor queue"})
+    return out
+
+
+def alert_banner(conn, case: dict, role) -> dict | None:
+    """The case page banner: open alerts (red) or, if none open, the latest closed one (green)."""
+    from disputes import corrections as co
+    from disputes.cycle import ACTION_ROLES, alerts_for_case
+    rows = alerts_for_case(conn, tenant_id=case["tenant_id"], case_id=case["case_id"])
+    if not rows:
+        return None
+    open_ = [r for r in rows if r["closed_at"] is None]
+    items = []
+    for a in open_:
+        t = alert_text(a)
+        if a["kind"] == "REAPPEARED":
+            text = f"{t['detail']}. Expected the account to stay deleted."
+        else:
+            found = rating_words(a["found"]) if a["found"] != "not in file" else "not in the file"
+            yr = f" {a['file_date'].year}" if a["file_date"].year != local_today().year else ""
+            text = (f"Next-cycle file of {_day(a['file_date'])}{yr} (sha256 …{a['file_sha256'][-4:]}) "
+                    f"still reports {month_words(a['month'])} as {found} to {co.cra_display(a['cra'])}. "
+                    f"Expected {rating_words(a['expected'])} after this case's correction.")
+        items.append({**a, "text": text, "expected_words": "deleted" if a["kind"] == "REAPPEARED" else rating_words(a["expected"]),
+                      "found_words": t["detail"].split("found ")[-1] if a["kind"] != "REAPPEARED" else "reported",
+                      "rechecked": _day(a["rechecked_at"]) if a["rechecked_at"] else None,
+                      "raised": _day(a["raised_at"]) if a["raised_at"] else None,
+                      "notes": [{**n, "day": _day(n["at"])} for n in a["notes"]]})
+    closed = None
+    if not open_:
+        last = rows[-1]
+        closed = f"Correction held in the {_day(last['closed_file_date'])} file. Alert closed."
+    return {"open": items, "closed": closed, "can_act": getattr(role, "value", role) in ACTION_ROLES}

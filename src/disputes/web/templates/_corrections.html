@@ -1,5 +1,6 @@
 {# R-56 corrections table (docs/ux/r56-r57-r59-design-notes.md). Shared by /ops and /client. #}
 {% macro corrections_table(corr, stub_base=None) %}
+{% if corr.furnishing_missing %}<p class="alert alert-warn" data-testid="furnishing-missing">{{ corr.furnishing_missing }}. Only the bureau that raised the dispute has a correction; check which other bureaus receive this account in the furnishing file.</p>{% endif %}
 <table class="grid" data-testid="corrections">
   <thead><tr><th scope="col">Bureau</th><th scope="col">How</th><th scope="col">What changes</th><th scope="col">Status</th><th scope="col">Since</th></tr></thead>
   <tbody>{% for r in corr.rows %}{{ correction_row(r, stub_base) }}{% endfor %}</tbody>

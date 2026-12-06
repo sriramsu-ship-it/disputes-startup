@@ -86,7 +86,7 @@
 <h2 id="corr-h">Corrections</h2>
 <p class="small">One per bureau the account is furnished to, plus an instruction for the client's system of record. None leaves the platform: this is a synthetic demonstration. Rating labels are placeholders until the Metro 2 mapping is verified; the JSON keeps the codes.</p>
 <table class="t compact"><thead><tr><th scope="col">Package</th><th scope="col">Bureau</th><th scope="col">How</th><th scope="col">What changes</th><th scope="col">Status</th></tr></thead>
-<tbody>{% for c in ex.corrections %}<tr><td class="num">v{{ c.package_version }}</td><td>{{ c.bureau }}</td><td>{{ c.channel_label }}</td><td>{{ c.changes | join('; ') }}</td><td>{{ c.state_label }}{% if c.state_reason %} ({{ c.state_reason }}){% endif %}</td></tr>{% endfor %}</tbody></table>
+<tbody>{% for c in ex.corrections %}<tr><td class="num">v{{ c.package_version }}</td><td>{{ c.bureau }}</td><td>{{ c.channel_label }}</td><td>{{ c.changes | join('; ') }}{% if c.warning %}<br><strong data-testid="export-furnishing-missing">{{ c.warning }}</strong>{% endif %}</td><td>{{ c.state_label }}{% if c.state_reason %} ({{ c.state_reason }}){% endif %}</td></tr>{% endfor %}</tbody></table>
 </section>
 {% endif %}
 

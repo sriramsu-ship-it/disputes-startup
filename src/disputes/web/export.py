@@ -125,7 +125,8 @@ def _corrections(conn, case: dict) -> list[dict]:
              "bureau": co.cra_display(r["cra"]) if r["cra"] else "Client's system of record",
              "channel": r["channel"], "channel_label": co.CHANNEL_LABELS[r["channel"]],
              "changes": change_lines(r["changes"]), "changes_codes": r["changes"], "state": r["state"], "state_label": co.STATE_LABELS[r["state"]],
-             "state_at": r["state_at"], "state_reason": r["state_reason"], "effective_cycle": r["effective_cycle"]}
+             "state_at": r["state_at"], "state_reason": r["state_reason"], "effective_cycle": r["effective_cycle"],
+             "warning": co.FURNISHING_MISSING if (r["record"] or {}).get("furnishing_missing") else None}
             for r in co.for_case(conn, tenant_id=case["tenant_id"], case_id=case["case_id"])]
 
 

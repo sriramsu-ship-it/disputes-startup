@@ -1,0 +1,35 @@
+{# R-57 re-reporting alert banner (docs/ux/r56-r57-r59-design-notes.md). Never says "resolved" on acknowledge. #}
+{% if alert %}
+{% for a in alert.open %}
+<div class="alert-banner" id="alert" role="status" data-testid="alert-banner">
+  <p><strong>Re-reporting alert.</strong> {{ a.text }}{% if a.rechecked %} <span data-testid="alert-rechecked">Re-checked {{ a.rechecked }}, unchanged.</span>{% endif %}</p>
+  <table class="grid compact"><thead><tr><th scope="col">Field</th><th scope="col">Expected</th><th scope="col">Found</th></tr></thead>
+    <tbody><tr><td>{{ 'Account' if a.kind == 'REAPPEARED' else month_words(a.month) ~ ' payment rating' }}</td><td>{{ a.expected_words }}</td><td>{{ a.found_words }}</td></tr></tbody></table>
+  <p class="small"><a href="#corrections">See the Corrections row</a></p>
+  {% for n in a.notes %}<p class="small" data-testid="alert-note">{{ 'Acknowledged' if n.kind == 'ACKNOWLEDGE' else 'Raised with client' }} by {{ n.by_user }}, {{ n.day }}: {{ n.text }}</p>{% endfor %}
+  {% if alert.can_act %}
+  {% set f = mform if mform_for == 'alert_ack_' ~ a.alert_id else {} %}{% set e = mform_error if mform_for == 'alert_ack_' ~ a.alert_id else None %}
+  <details {% if e %}open{% endif %}><summary>Acknowledge</summary>
+  <form method="post" action="/ops/t/{{ tenant_id }}/cases/{{ case.case_id }}/actions/alert_ack" class="stack" data-testid="alert-ack-form">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ case.version }}"><input type="hidden" name="alert_id" value="{{ a.alert_id }}">
+    <label for="ack-{{ a.alert_id }}">What you know so far</label>
+    <p class="hint" id="ack-hint-{{ a.alert_id }}">At least 10 characters. The alert stays open until a later cycle check confirms the correction.</p>
+    <textarea id="ack-{{ a.alert_id }}" name="text" rows="2" aria-describedby="ack-hint-{{ a.alert_id }}{% if e %} ack-err-{{ a.alert_id }}{% endif %}">{{ f.text or '' }}</textarea>
+    {% if e %}<p class="field-error" id="ack-err-{{ a.alert_id }}" role="alert">{{ e }}</p>{% endif %}
+    <button class="btn" type="submit">Acknowledge</button>
+  </form></details>
+  {% set f = mform if mform_for == 'alert_raise_' ~ a.alert_id else {} %}{% set e = mform_error if mform_for == 'alert_raise_' ~ a.alert_id else None %}
+  <details {% if e %}open{% endif %}><summary>Raise with client</summary>
+  <form method="post" action="/ops/t/{{ tenant_id }}/cases/{{ case.case_id }}/actions/alert_raise" class="stack" data-testid="alert-raise-form">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ case.version }}"><input type="hidden" name="alert_id" value="{{ a.alert_id }}">
+    <label for="raise-{{ a.alert_id }}">What the client needs to fix</label>
+    <p class="hint" id="raise-hint-{{ a.alert_id }}">At least 10 characters. It shows in the client's portal under Needs your action until a later cycle check closes the alert.</p>
+    <textarea id="raise-{{ a.alert_id }}" name="text" rows="3" aria-describedby="raise-hint-{{ a.alert_id }}{% if e %} raise-err-{{ a.alert_id }}{% endif %}">{{ f.text or (a.text ~ ' Fix in your next furnishing file.') }}</textarea>
+    {% if e %}<p class="field-error" id="raise-err-{{ a.alert_id }}" role="alert">{{ e }}</p>{% endif %}
+    <button class="btn" type="submit">Raise with client</button>
+  </form></details>
+  {% endif %}
+</div>
+{% endfor %}
+{% if alert.closed %}<div class="alert-banner closed" role="status" data-testid="alert-closed"><p>{{ alert.closed }}</p></div>{% endif %}
+{% endif %}

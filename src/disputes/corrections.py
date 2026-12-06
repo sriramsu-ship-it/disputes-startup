@@ -34,6 +34,11 @@ CHANNEL_LABELS = {"ACDV_RESPONSE": "In the dispute response package (not sent)",
 STATE_LABELS = {"GENERATED": "Generated", "CONFIRMED_NEXT_CYCLE": "Confirmed next cycle",
                 "MISMATCH_NEXT_CYCLE": "Differs next cycle", "CANCELLED": "Cancelled"}
 FIELD_LABELS = {"payment_rating": "payment rating", "account": "account"}
+FURNISHING_MISSING = "Other bureaus unknown: furnishing record missing"
+
+
+def has_furnishing(evidence: list[dict]) -> bool:
+    return any(e.get("evidence_id") == "EV-FURNISHING" for e in evidence or ())
 
 
 class CorrectionError(ValueError):
@@ -110,7 +115,12 @@ def create_for_package(conn, *, case: dict, pkg: dict, evidence: list[dict], act
         rows.append(_insert(conn, t, cid, ver, cra, channel, outcome, changes, record, cycle, expected,
                             actor_id, actor_role))
     months = sorted({c["month"] for c in changes if c.get("month")})
-    sor = {"synthetic": True, "heading": "Instruction for your team (not sent)", "account_last4": acct[-4:],
+    missing = not has_furnishing(evidence)
+    if missing:   # PM review of #35: a possible under-correction is made visible and audited
+        append_event(conn, tenant_id=t, case_id=cid, event_type="CORRECTION_FURNISHING_UNKNOWN",
+                     actor_type=ActorType.HUMAN, actor_id=actor_id, actor_role=actor_role,
+                     payload={"package_version": ver, "corrected_cras": [case.get("cra")], "warning": FURNISHING_MISSING})
+    sor = {"furnishing_missing": missing,"synthetic": True, "heading": "Instruction for your team (not sent)", "account_last4": acct[-4:],
            "what": ("Close and stop reporting the account" if outcome == "DELETE"
                     else "; ".join(f"{c['month']} {FIELD_LABELS.get(c['field'], c['field'])}: {c['from']} to {c['to']}"
                                    for c in changes)),
