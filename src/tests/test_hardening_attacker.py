@@ -114,7 +114,7 @@ def test_client_idor_by_guessing_case_ids(conn, seeded, app_factory):
     for path in ("/client/cases/XB", "/client/cases/XB/export.json", "/client/cases/XB/export.html",
                  f"/ops/t/{B}/cases/XB", f"/ops/t/{B}/cases/XB/export.json"):
         assert c.get(path).status_code in (403, 404), path
-    assert "XB" not in c.get("/client").text
+    assert "XB" not in c.get("/client?period=all").text
 
 
 # ------------------------------------------------------------------ stored XSS

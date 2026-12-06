@@ -140,7 +140,7 @@ def test_guided_label_shows_in_the_queue_case_view_and_client_portal(conn, app_f
     v = staff.get(f"/ops/t/{A}/cases/{out['G4']}")
     assert v.status_code == 200 and "Forbearance evidence conflict." in v.text
     client = login(TestClient(app_factory()), secrets, "u-client-a")
-    d = client.get("/client")
+    d = client.get("/client?period=all")
     assert d.status_code == 200 and d.text.count('data-testid="demo-label"') == 9
     c = client.get(f"/client/cases/{out['G1']}")
     assert c.status_code == 200 and "Clean verify." in c.text

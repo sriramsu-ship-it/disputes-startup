@@ -5,9 +5,10 @@
   <div class="case-title">
     <p class="crumb"><a href="/client">Overview</a></p>
     <h1>{{ c.case_id }}</h1>
-    <p class="case-meta"><span class="chip state-{{ c.state }}" data-testid="client-status">{{ c.status }}</span>{% if c.status_detail %}<span class="muted">{{ c.status_detail }}</span>{% endif %}
+    <p class="case-meta"><span class="chip {{ 'chip-human' if c.handoff else 'state-' ~ c.state }}" data-testid="client-status">{{ c.status }}</span>{% if c.status_detail %}<span class="muted">{{ c.status_detail }}</span>{% endif %}
       <span>Account {{ c.account }}</span><span>{{ c.cra or '' }}</span>
       <span>Outcome {{ label('outcome', c.outcome) if c.outcome else 'pending' }}</span></p>
+    {% if c.handoff %}<p class="alert alert-human" data-testid="client-handoff">We handed this dispute to you on {{ c.handoff.opened_at.strftime('%Y-%m-%d') }}: {{ c.status_detail }}{% if c.handoff.reason_text %} ({{ c.handoff.reason_text }}){% endif %}. Bureau due date {{ c.handoff.cra_due_date or '—' }}. Reply to your account team; this portal is read-only.</p>{% endif %}
     {% if c.demo %}<p class="demo-note" data-testid="demo-label"><span class="chip chip-demo">Demo: {{ c.demo.label }}</span> <strong>{{ c.demo.title }}.</strong> {{ c.demo.description }}</p>{% endif %}
   </div>
   {% if ruler %}

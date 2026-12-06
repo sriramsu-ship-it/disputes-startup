@@ -29,6 +29,7 @@ import secrets
 import time
 import traceback
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -582,14 +583,14 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
     def case_page(conn, ctx: Ctx, tenant_id: str, case_id: str, *, error: str | None = None,
                   error_field: str | None = None, status: int = 200, notice: str | None = None,
                   mform: dict | None = None, mform_error: str | None = None, revealed: bool = False,
-                  open_manual: bool = False) -> Page:
+                  open_manual: bool = False, mform_for: str | None = None) -> Page:
         b = cd.load_bundle(conn, tenant_id=tenant_id, case_id=case_id)
         vm = views.case_view(conn, b, role=ctx.principal.role, cfg=ctx.cfg)
         tname = conn.execute("SELECT display_name FROM tenants WHERE tenant_id = %s", (tenant_id,)).fetchone()
         return Page("ops_case.html", {**vm, "tenant_id": tenant_id, "tenant_name": tname["display_name"],
                                       "error": error, "error_field": error_field, "notice": notice,
                                       "mform": mform or {}, "mform_error": mform_error, "revealed": revealed,
-                                      "open_manual": open_manual,
+                                      "open_manual": open_manual, "mform_for": mform_for,
                                       **({"evidence": views.evidence_rows(b, reveal=True)} if revealed else {}),
                                       "idle_cutoff_s": ctx.cfg.idle_cutoff_s}, status)
 
@@ -646,6 +647,19 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
                                      actor_type=ActorType.HUMAN, actor_id=actor.user_id,
                                      actor_role=ctx.principal.role.value, payload={"field": "account_number"})
                     return case_page(conn, ctx, tenant_id, case_id, revealed=True)
+                elif action in ("handoff_open", "handoff_close"):   # R-42; values kept on error (UX review #33)
+                    keys = ("reason", "reason_text") if action == "handoff_open" else ("result", "note")
+                    try:
+                        if action == "handoff_open":
+                            act.open_client_handoff(conn, **common, reason=form.get("reason") or "",
+                                                    reason_text=form.get("reason_text") or "")
+                        else:
+                            act.close_client_handoff(conn, **common, result=form.get("result") or "",
+                                                     note=form.get("note") or "")
+                    except act.ActionError as e:
+                        return case_page(conn, ctx, tenant_id, case_id, error_field=e.field or keys[1], status=400,
+                                         mform={k: form.get(k) or "" for k in keys}, mform_error=str(e),
+                                         mform_for=action)
                 elif action == "note":                  # UXF-2
                     try:
                         act.add_note(conn, **common, text=form.get("note") or "")
@@ -841,13 +855,18 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
         return s
 
     @app.get("/client", response_class=HTMLResponse)
-    async def client_home(request: Request):
+    async def client_home(request: Request, period: str = ""):
         def work(conn, ctx):
             t = client_only(ctx)
             tname = conn.execute("SELECT display_name FROM tenants WHERE tenant_id = %s", (t,)).fetchone()
+            key = portal.parse_period(period or portal.current_period())[0]
             return Page("client_dashboard.html", {"tenant_name": tname["display_name"],
-                                                  "dash": portal.dashboard(conn, tenant_id=t),
-                                                  "cases": portal.case_list(conn, tenant_id=t)})
+                                                  "dash": portal.dashboard(conn, tenant_id=t, period=key),
+                                                  "cases": portal.case_list(conn, tenant_id=t, period=key),
+                                                  "needs_action": portal.needs_action(conn, tenant_id=t),
+                                                  "periods": portal.period_options(), "period": key,
+                                                  # R-40: computed live on each request, so never stale
+                                                  "as_of": datetime.now(timezone.utc).strftime("%H:%M UTC")})
         return await handle(request, work)
 
     @app.get("/client/cases/{case_id}", response_class=HTMLResponse)
@@ -889,7 +908,8 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
 
 
 # ---------------------------------------------------------------- form parsing helpers
-_NOTICES = {"note": "Note added for the supervisor.", "edit": "Edits saved. Approve when the case is ready.", "approve": "Approved.",
+_NOTICES = {"handoff_open": "Handed to the client. It shows first in their portal under Needs your action.",
+            "handoff_close": "Client handoff closed.", "note": "Note added for the supervisor.", "edit": "Edits saved. Approve when the case is ready.", "approve": "Approved.",
             "second_approve": "Second approval given. The package was written to the stub sink.",
             "reject_second": "Second approval rejected; the case is back in review.",
             "escalate": "Case escalated to a supervisor.", "out_of_scope": "Case marked out of scope.",

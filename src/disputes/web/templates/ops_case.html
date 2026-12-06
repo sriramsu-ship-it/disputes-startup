@@ -197,7 +197,27 @@
   <p class="tally" data-testid="decision-tally"><a href="#investigation">Required for {{ inv.category }}: {{ inv.required_recorded }} of {{ inv.required_total }} recorded</a></p>
   {% if blockers %}<div class="blockers" data-testid="blockers"><p><strong>Before you can approve</strong></p><ul>{% for b in blockers %}<li>{{ b }}</li>{% endfor %}</ul></div>{% endif %}
 
-  {% if esc %}
+  {% if handoff.open %}
+  <div class="handoff-panel" data-testid="handoff-open">
+    <p><strong>Handed to the client</strong> since {{ handoff.open.opened_at.strftime('%-d %b, %H:%M') }} UTC by {{ 'the system' if handoff.open.opened_by.startswith('system') else handoff.open.opened_by }}: {{ handoff.open.reason_label }}{% if handoff.open.reason_text %} ({{ handoff.open.reason_text }}){% endif %}.{% if esc %} <span data-testid="handoff-esc">{% if handoff.open.reason in (case.escalation_reasons or []) %}Escalated for the same reason.{% else %}Also escalated: {{ esc.reasons | join('; ') }}.{% endif %}</span>{% endif %}</p>
+    <p class="muted">Approval and the response package are blocked until a supervisor closes it. Bureau due date {{ handoff.open.cra_due_date or '—' }}.</p>
+    {% if handoff.can_close %}
+    {% set hc = mform if mform_for == 'handoff_close' else {} %}{% set hc_err = mform_error if mform_for == 'handoff_close' else None %}
+    <details {% if hc_err %}open{% endif %}><summary>Close the client handoff</summary>
+    <form method="post" action="/ops/t/{{ tenant_id }}/cases/{{ case.case_id }}/actions/handoff_close" class="stack" data-testid="handoff-close-form">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ case.version }}">
+      <label for="hc-result">What happens next</label>
+      <select id="hc-result" name="result"><option value="CONTINUE">Continue: take it for review</option><option value="OUT_OF_SCOPE" {% if hc.result == 'OUT_OF_SCOPE' %}selected{% endif %}>Close as out of scope</option></select>
+      <label for="hc-note">What the client decided</label>
+      <p class="hint" id="hc-hint">At least 10 characters. It goes in the audit record.</p>
+      <textarea id="hc-note" name="note" rows="2" aria-describedby="hc-hint{% if hc_err %} hc-err{% endif %}">{{ hc.note or '' }}</textarea>
+      {% if hc_err %}<p class="field-error" id="hc-err" role="alert" data-testid="handoff-close-error">{{ hc_err }}</p>{% endif %}
+      <button class="btn" type="submit">Close handoff</button>
+    </form></details>
+    {% endif %}
+  </div>
+  {% endif %}
+  {% if esc and not handoff.open %}{# UX review #33: the handoff panel replaces the escalated panel while open #}
   <div class="esc-panel" data-testid="escalated-panel">
     <p class="esc-holder"><strong>{{ esc.holder }}</strong></p>
     <p>Escalated{% if esc.at %} on {{ esc.at }}{% endif %} by {{ esc.by }}: <strong>{{ esc.reasons | join('; ') }}</strong>.{% if esc.evidence %} <span class="muted" data-testid="esc-evidence">Triggered by: {{ esc.evidence }}.</span>{% endif %} <a href="#flags">See why</a></p>
@@ -243,7 +263,7 @@
   </form></details>
   {% endif %}
 
-  {% if 'take' in actions %}
+  {% if 'take' in actions and not handoff.open %}
   <form method="post" action="/ops/t/{{ tenant_id }}/cases/{{ case.case_id }}/actions/take" class="stack">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ case.version }}">
     <button class="btn btn-primary" type="submit">Take for review</button>
@@ -320,6 +340,23 @@
     <button class="btn" type="submit">Reopen for a change</button>
   </form></details>
   {% endif %}
+
+  {% if handoff.can_open %}
+  {% set ho = mform if mform_for == 'handoff_open' else {} %}{% set ho_err = mform_error if mform_for == 'handoff_open' else None %}
+  <details {% if ho_err %}open{% endif %}><summary>Hand to the client</summary>
+  <form method="post" action="/ops/t/{{ tenant_id }}/cases/{{ case.case_id }}/actions/handoff_open" class="stack" data-testid="handoff-open-form">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ case.version }}">
+    <p class="hint" id="ho-hint">The case moves to Escalated and shows first in the client's portal under Needs your action.</p>
+    <label for="ho-reason">Reason</label>
+    <select id="ho-reason" name="reason" aria-describedby="ho-hint">{% for v, l in handoff.reasons %}<option value="{{ v }}" {% if ho.reason == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+    <label for="ho-text">Details for the client</label>
+    <p class="hint" id="ho-text-hint">Required for Other, at least 10 characters.</p>
+    <textarea id="ho-text" name="reason_text" rows="2" aria-describedby="ho-text-hint{% if ho_err %} ho-err{% endif %}">{{ ho.reason_text or '' }}</textarea>
+    {% if ho_err %}<p class="field-error" id="ho-err" role="alert" data-testid="handoff-open-error">{{ ho_err }}</p>{% endif %}
+    <button class="btn" type="submit">Hand to the client</button>
+  </form></details>
+  {% endif %}
+  {% if handoff.history %}<p class="small muted" data-testid="handoff-history">Earlier client handoffs: {% for h in handoff.history %}{{ h.reason_label }}, closed {{ h.closed_at.strftime('%-d %b') }} ({{ 'continued' if h.close_result == 'CONTINUE' else 'out of scope' }}){% if not loop.last %}; {% endif %}{% endfor %}.</p>{% endif %}
 
   {% if reviews %}
   <h3>Reviewer record</h3>

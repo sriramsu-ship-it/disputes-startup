@@ -207,7 +207,7 @@ def test_client_portal_is_own_tenant_only_and_masked(conn, seeded, app_factory):
     case(conn, "A-DONE", "submitted")
     case(conn, "B-DONE", "submitted", tenant=B)
     ca = login(TestClient(app_factory()), seeded, "u-client-a")
-    h = ca.get("/client").text
+    h = ca.get("/client?period=all").text
     assert "A-OPEN" in h and "A-DONE" in h and "B-DONE" not in h
     assert "SYNACCT" not in h and "••••" in h                                    # last 4 only
     assert 'data-testid="sla"' in h and "Verified as reported" in h
@@ -224,7 +224,7 @@ def test_client_portal_is_own_tenant_only_and_masked(conn, seeded, app_factory):
     assert ca.get("/client/cases/A-DONE/export.html").status_code == 200
     cb = login(TestClient(app_factory()), seeded, "u-client-b")
     assert cb.get("/client/cases/A-DONE").status_code == 404
-    assert "B-DONE" in cb.get("/client").text
+    assert "B-DONE" in cb.get("/client?period=all").text
 
 
 def test_client_dashboard_counts(conn, seeded, app_factory):

@@ -4,7 +4,25 @@
 <div class="page-head"><div>
   <h1>{{ tenant_name }}</h1>
   <p class="sub">Disputes we are handling for you, with deadline status. Account numbers show the last four digits only.</p>
-</div></div>
+</div>
+<form method="get" action="/client" class="inline-form" data-testid="period-form">
+  <label for="period">Disputes received in
+    <select id="period" name="period">{% for v, l in periods %}<option value="{{ v }}" {% if v == period %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
+  <button class="btn" type="submit">Show</button>
+  <span class="muted small" data-testid="as-of">As of {{ as_of }}</span>
+</form></div>
+
+<section class="panel needs-action" aria-labelledby="na-h" data-testid="needs-action">
+  <h2 id="na-h">Needs your action{% if needs_action %} ({{ needs_action | length }}){% endif %}</h2>
+  {% if needs_action %}
+  <p class="hint">We have handed these disputes to you. Reply to your account team outside this portal; the bureau due date still applies.</p>
+  <table class="queue compact"><thead><tr><th scope="col">Case</th><th scope="col">Account</th><th scope="col">Why</th><th scope="col" class="num">Bureau due date</th><th scope="col">Deadline</th><th scope="col">Handed to you</th></tr></thead>
+    <tbody>{% for h in needs_action %}<tr data-testid="needs-action-row"><td><a href="/client/cases/{{ h.case_id }}">{{ h.case_id }}</a> <span class="muted small">{{ h.cra or '' }}</span></td><td class="num">{{ h.account }}</td>
+      <td>{{ h.reason_label }}{% if h.reason_text %}<br><span class="muted small">{{ h.reason_text }}</span>{% endif %}</td>
+      <td class="num">{{ h.cra_due_date or '—' }}</td>
+      <td>{% if h.clock_state %}<span class="chip clock-{{ h.clock_state }}" data-testid="needs-action-deadline">{{ label('clock', h.clock_state) }}{% if h.days_text %} · {{ h.days_text }}{% endif %}</span>{% else %}—{% endif %}</td><td>{{ h.opened_at.strftime('%Y-%m-%d') }}</td></tr>{% endfor %}</tbody></table>
+  {% else %}<p class="muted">Nothing needs your action.</p>{% endif %}
+</section>
 
 <section class="sla-strip" aria-label="Deadline status of open disputes" data-testid="sla">
   <div class="sla clock-ON_TRACK"><span class="n">{{ dash.sla.ON_TRACK }}</span><span class="l">open and on track</span></div>
@@ -35,11 +53,11 @@
     <thead><tr><th scope="col">Case</th><th scope="col">Account</th><th scope="col">Status</th><th scope="col">Deadline</th>
       <th scope="col" class="num">Our internal target</th><th scope="col" class="num">Bureau due date</th><th scope="col">Outcome</th><th scope="col">Audit record</th></tr></thead>
     <tbody>{% for c in cases %}
-      <tr class="edge-{{ c.clock_state or 'NONE' }}">
+      <tr class="edge-{{ c.clock_state or 'NONE' }}{{ ' needs-action-case' if c.needs_action }}" data-testid="client-case-row">
         <td><a href="/client/cases/{{ c.case_id }}">{{ c.case_id }}</a> <span class="muted small">{{ c.cra or '' }}</span>
           {% if c.demo %}<br><span class="chip chip-demo" data-testid="demo-label">Demo: {{ c.demo.title }}</span>{% endif %}</td>
         <td class="num">{{ c.account }}</td>
-        <td><span class="chip state-{{ c.state }}" data-testid="client-status">{{ c.status }}</span>{% if c.status_detail %}<br><span class="muted small">{{ c.status_detail }}</span>{% endif %}</td>
+        <td><span class="chip {{ 'chip-human' if c.needs_action else 'state-' ~ c.state }}" data-testid="client-status">{{ c.status }}</span>{% if c.status_detail %}<br><span class="muted small">{{ c.status_detail }}</span>{% endif %}</td>
         <td>{% if not c.completed %}<span class="chip clock-{{ c.clock_state or 'NONE' }}">{{ label('clock', c.clock_state) }}</span>{% else %}<span class="muted">Closed</span>{% endif %}</td>
         <td class="num">{{ c.internal_target_date or '—' }}</td><td class="num">{{ c.response_due_date or '—' }}</td>
         <td>{{ label('outcome', c.outcome) if c.outcome else '—' }}</td>

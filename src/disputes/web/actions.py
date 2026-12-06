@@ -157,6 +157,9 @@ def take_for_review(conn, *, tenant_id: str, case_id: str, actor: Actor, expecte
     with conn.transaction():
         case = _lock(conn, tenant_id, case_id, expected_version)
         _require_state(case, S.ESCALATED)
+        from disputes import handoff
+        if handoff.open_for(conn, tenant_id=tenant_id, case_id=case_id):
+            raise ActionError("Close the client handoff first: choose Continue to take it for review.", field="result")
         new = _move(conn, case, S.IN_REVIEW, actor, reason="supervisor took escalated case for review")
         return _bump(conn, new, assigned_to=actor.user_id)
 
@@ -309,6 +312,43 @@ def edit(conn, *, tenant_id: str, case_id: str, actor: Actor, reason_code: str |
         return w
 
 
+def _no_open_handoff(conn, tenant_id: str, case_id: str) -> None:
+    """R-42: while a client handoff is open, approval and package generation are refused."""
+    from disputes import handoff
+    if handoff.open_for(conn, tenant_id=tenant_id, case_id=case_id):
+        raise ActionError("Approval refused: client handoff open.", field="approval")
+
+
+# ---------------------------------------------------------------- R-42 client handoff (supervisor)
+def open_client_handoff(conn, *, tenant_id: str, case_id: str, actor: Actor, reason: str, reason_text: str = "",
+                        expected_version: int | None = None) -> dict:
+    from disputes import handoff
+    try:
+        with conn.transaction():
+            _lock(conn, tenant_id, case_id, expected_version)
+            return handoff.open_handoff(conn, tenant_id=tenant_id, case_id=case_id, reason=reason,
+                                        reason_text=reason_text, actor_type=ActorType.HUMAN, actor_id=actor.user_id,
+                                        actor_role=actor.role)
+    except handoff.HandoffForbidden as e:
+        raise ActionForbidden(str(e)) from None
+    except handoff.HandoffError as e:
+        raise ActionError(str(e), field=e.field) from None
+
+
+def close_client_handoff(conn, *, tenant_id: str, case_id: str, actor: Actor, result: str, note: str,
+                         expected_version: int | None = None) -> dict:
+    from disputes import handoff
+    try:
+        with conn.transaction():
+            _lock(conn, tenant_id, case_id, expected_version)
+            return handoff.close_handoff(conn, tenant_id=tenant_id, case_id=case_id, result=result, note=note,
+                                         actor_id=actor.user_id, actor_role=actor.role)
+    except handoff.HandoffForbidden as e:
+        raise ActionForbidden(str(e)) from None
+    except handoff.HandoffError as e:
+        raise ActionError(str(e), field=e.field) from None
+
+
 # ---------------------------------------------------------------- APPROVE (first)
 def approve(conn, *, tenant_id: str, case_id: str, actor: Actor, sink, cfg: Config | None = None,
             expected_version: int | None = None) -> dict:
@@ -318,6 +358,7 @@ def approve(conn, *, tenant_id: str, case_id: str, actor: Actor, sink, cfg: Conf
     with conn.transaction():
         case = _lock(conn, tenant_id, case_id, expected_version)
         _require_state(case, S.IN_REVIEW)
+        _no_open_handoff(conn, tenant_id, case_id)
         b = cd.load_bundle(conn, tenant_id=tenant_id, case_id=case_id, case=case)
         w = cd.working_state(b)
         blockers = cd.approval_blockers(b, narrative_max_words=cfg.narrative_max_words, w=w,
@@ -365,6 +406,7 @@ def second_approve(conn, *, tenant_id: str, case_id: str, actor: Actor, sink, cf
     with conn.transaction():
         case = _lock(conn, tenant_id, case_id, expected_version)
         _require_state(case, S.AWAITING_SECOND_APPROVAL)
+        _no_open_handoff(conn, tenant_id, case_id)
         b = cd.load_bundle(conn, tenant_id=tenant_id, case_id=case_id, case=case)
         _separation_of_duties(b, actor)
         first = next(r["data"] for r in reversed(b.reviews) if r["data"].get("action") == ReviewAction.APPROVE.value)
@@ -387,6 +429,7 @@ def reject_second_approval(conn, *, tenant_id: str, case_id: str, actor: Actor, 
     with conn.transaction():
         case = _lock(conn, tenant_id, case_id, expected_version)
         _require_state(case, S.AWAITING_SECOND_APPROVAL)
+        _no_open_handoff(conn, tenant_id, case_id)
         b = cd.load_bundle(conn, tenant_id=tenant_id, case_id=case_id, case=case)
         _separation_of_duties(b, actor)
         new = _move(conn, case, S.IN_REVIEW, actor, reason="second approval rejected")

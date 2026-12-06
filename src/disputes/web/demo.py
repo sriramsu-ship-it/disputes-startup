@@ -216,6 +216,9 @@ def make_case(conn, *, tenant_id: str, case_id: str, scenario: str = "verify", r
             put(ArtifactKind.DRAFT, draft, "model:demo")
         if scenario not in ("fraud", "out_of_scope"):
             _demo_steps(conn, tenant_id, case_id, outcome, skip_steps)
+    if scenario == "fraud":                     # R-42: routed ID_FRAUD_SUSPECTED -> handed to the client
+        from disputes import handoff
+        handoff.open_handoff(conn, tenant_id=tenant_id, case_id=case_id, reason="ID_FRAUD_SUSPECTED")
     if scenario == "submitted":
         from disputes.contracts_bridge import StubResponseSink
         from disputes.web import actions as act
