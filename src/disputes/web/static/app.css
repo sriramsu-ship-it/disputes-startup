@@ -251,7 +251,7 @@ pre.json { white-space: pre-wrap; font-size: .8rem; background: var(--wash); pad
 .res-chip-missing { background: transparent; color: var(--atrisk); border: 1px dashed var(--atrisk); }
 .steps-all summary, .manual-step summary { cursor: pointer; }
 .field-error { color: var(--breached); font-size: .88rem; margin: .2rem 0; }
-.btn[disabled] { opacity: .55; cursor: not-allowed; }
+.btn[disabled], .btn-primary[disabled] { background: var(--wash); color: var(--ink-2); border-color: var(--rule); opacity: 1; cursor: not-allowed; }
 :focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
 #investigation { padding-top: .6rem; padding-bottom: .55rem; }
 #investigation .inv-clean, #investigation summary { line-height: 1.35; }

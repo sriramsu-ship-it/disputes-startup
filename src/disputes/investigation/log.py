@@ -94,6 +94,11 @@ def checklist(categories, *, has_letter: bool, skip: str = "") -> list[dict]:
     return out
 
 
+def nothing_found_is_normal() -> set[str]:
+    """Step types whose NOT_FOUND is routine (UX review of PR #30): shown neutral, not as an exception."""
+    return {e["step_type"] for e in reference.load(TABLE)["entries"] if e.get("nothing_found_is_normal")}
+
+
 def recorded_types(steps: list[dict]) -> set[str]:
     """Step types that count as recorded: a system step of that type whose result is not UNAVAILABLE,
     or a MANUAL_CHECK covering that type (any result; R-54 item 7)."""

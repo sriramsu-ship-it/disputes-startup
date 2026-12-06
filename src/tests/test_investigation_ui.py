@@ -117,3 +117,20 @@ def test_export_section_follows_summary_with_lead_sentence(conn, staff):
     assert lead.startswith("10 steps recorded, 9 of 9 required for payment history.")
     assert "Nothing found in 3 sources" in lead
     assert "placeholder, not verified (R-35)" in h
+
+
+def test_routine_nothing_found_and_rule_step_are_not_exceptions(conn, staff):
+    from disputes.investigation import log as inv
+    case(conn, "U7", "modify")        # notes and earlier disputes are NOT_FOUND; rule step is MISMATCH
+    inv.record(conn, tenant_id=A, case_id="U7", step_type="LEDGER_WINDOW", source="SYSTEM_OF_RECORD",
+               action="Re-read", result="NOT_FOUND")
+    conn.commit()
+    h = staff.get(f"{Q}/cases/U7").text
+    exc = h[h.index('data-testid="inv-exceptions"'):h.index("Show all")]
+    assert "Ledger for the disputed months" in exc and "Nothing found" in exc     # still amber for the ledger
+    for routine in ("Servicing notes", "Earlier disputes", "Outcome rule", "Differs"):
+        assert routine not in exc, routine
+    full = h[h.index('data-testid="inv-all"'):]
+    assert "None on file" in full and "Proposes Modify" in full
+    ex = staff.get(f"{Q}/cases/U7/export.html").text                               # export unchanged
+    assert "Nothing found" in ex[ex.index('id="inv-h"'):]

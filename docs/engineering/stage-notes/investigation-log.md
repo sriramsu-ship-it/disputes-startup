@@ -55,3 +55,5 @@ Every case now carries an ordered, insert-only log of what was checked, where, a
 Also: the export now uses the effective config, so an approved skip is not listed as missing (`test_export_uses_the_approved_checklist_skip`), and a case with no attachments logs ATTACHMENT as NOT_APPLICABLE, which counts as recorded (`test_no_attachments_is_not_applicable_counts_as_recorded_and_does_not_block`).
 
 Not built: the optional evidence file upload on the manual step form (needs R-33 file storage) and linking evidence IDs from the form. Manual steps (any result) are shown with the exceptions so a reviewer always sees human-added steps.
+
+UX review of PR #30 (change 1): the checklist table now carries `nothing_found_is_normal: true` for NOTES_STRUCTURED, NOTES_FREE_TEXT and PRIOR_DISPUTES. In /ops their NOT_FOUND shows as a neutral "None on file" and is not an exception; the outcome rule step is never an exception and reads "Proposes Verify / Modify / escalation". The export is unchanged. Test: `test_routine_nothing_found_and_rule_step_are_not_exceptions`.

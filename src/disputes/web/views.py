@@ -214,6 +214,7 @@ RESULT_LABELS = {"FOUND": "Found", "MATCH": "Matches", "NOT_APPLICABLE": "Not ap
                  "UNAVAILABLE": "Couldn't check"}
 RESULT_STYLE = {"FOUND": "neutral", "MATCH": "neutral", "NOT_APPLICABLE": "plain", "NOT_FOUND": "amber",
                 "MISMATCH": "red", "CONFLICT": "red", "UNAVAILABLE": "red"}
+RULE_PROPOSES = {"MATCH": "Proposes Verify", "MISMATCH": "Proposes Modify", "CONFLICT": "Proposes escalation"}
 EXCEPTION_RESULTS = ("NOT_FOUND", "MISMATCH", "CONFLICT", "UNAVAILABLE")
 CATEGORY_WORDS = {"PAYMENT_HISTORY": "payment history", "IDENTITY_FRAUD": "identity fraud",
                   "BALANCE": "balance", "ACCOUNT_STATUS": "account status", "OWNERSHIP": "account ownership"}
@@ -247,15 +248,22 @@ def investigation_panel(b: cd.CaseBundle, *, role: Role, skip: str = "") -> dict
     req_types = {e["step_type"] for e in required}
     missing = inv.missing_required(b.steps, cats, has_letter=has_letter, skip=skip)
     unavailable = {s["step_type"] for s in b.steps if s["result"] == "UNAVAILABLE"}
+    routine = inv.nothing_found_is_normal()
     rows = []
     for s in b.steps:
         human = s["actor_type"] == "HUMAN"
+        result, style = RESULT_LABELS.get(s["result"], s["result"]), RESULT_STYLE.get(s["result"], "neutral")
+        exception = s["result"] in EXCEPTION_RESULTS
+        if s["step_type"] in routine and s["result"] == "NOT_FOUND":
+            result, style, exception = "None on file", "neutral", False
+        if s["step_type"] == "RULE_EVALUATION":       # a proposal, never an exception (UX review of PR #30)
+            result, style, exception = RULE_PROPOSES.get(s["result"], result), "neutral", False
         rows.append({
             "anchor": f"step-{s['seq']}", "seq": s["seq"], "label": _step_label(s),
             "source": SOURCE_LABELS.get(s["source"], s["source"].replace("_", " ").capitalize()),
-            "result": RESULT_LABELS.get(s["result"], s["result"]), "style": RESULT_STYLE.get(s["result"], "neutral"),
+            "result": result, "style": style,
             "required": s["step_type"] in req_types or (s.get("covers_step_type") in req_types),
-            "exception": s["result"] in EXCEPTION_RESULTS or human, "human": human,
+            "exception": exception or human, "human": human,
             "evidence": list(s.get("evidence_ids") or ()), "detail": s.get("detail") or "",
             "by": f"{s['actor_id']} ({(s.get('actor_role') or '').lower()})" if human else "System",
             "when": _when(s.get("at"))})
