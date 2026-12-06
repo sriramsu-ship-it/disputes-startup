@@ -70,13 +70,13 @@ On the registry page and the block detail, a `<details>` "Release block" with: R
 ### Registry page `/ops/t/<tenant>/blocks` (SUPERVISOR, ADMIN read-only, AUDITOR read-only)
 - Tabs: Active N · Released N.
 - Table: Account (masked) · Bureaus · What is blocked · Source · Since · Recorded by · Related cases (count, linked) · Status.
-- "Record a block" (SUPERVISOR only) above the table.
+- "Record a block" (SUPERVISOR only) above the table. **Without a case (PM, 2026-12-06):** the Source select offers only Bureau block notice (605B) and Consumer identity theft report (Client decision needs a case), and Reference and Received become required. The form says: "Recording without a case: a notice reference and received date are required."
 
 ### Blocked-data alert (queue)
 The R-57 alert row pattern with a stronger label: purple edge, Dispute column "**Blocked data refurnished:** whole tradeline to SYNTH-CRA-1 in the 3 Dec file", sorted first after ID fraud. The case banner and actions are the same as R-57 (Acknowledge, Raise with client). The client item reads: "Blocked data refurnished: account ••••4332 appears in your 3 Dec file to SYNTH-CRA-1 despite an active identity-theft block. Remove it from your next furnishing file."
 
 ### Client portal: active blocks
-A panel below Needs your action: "Active identity-theft blocks (N)", with a table of Account (masked) · Bureaus · What is blocked · Since. No staff names and no notes. Empty state: "No active blocks." Plus the same counsel line in muted text.
+A panel below Needs your action: "Identity-theft blocks", with tabs **Active N · Released in the last 90 days N** (PM, 2026-12-06), and a table of Account (masked) · Bureaus · What is blocked · Since (and Released on, in the Released tab). No staff names and no notes. Empty state: "No active blocks." Plus the same counsel line in muted text.
 
 ### UI acceptance criteria
 - **UX-62.1** A case on a blocked account shows the purple block banner as the first element of the main column, with bureaus, scope, source in words, the since-date and "cannot be proposed as Verified".
@@ -92,6 +92,8 @@ A panel below Needs your action: "Active identity-theft blocks (N)", with a tabl
 
 ### Section layout (inside its category `<details>`)
 1. **Field table first (the truth):**
+
+**Cycles (PM, 2026-12-06):** every cycle in the disputed period is compared. The table headlines the **latest** cycle (as below), and under it lists only the other cycles with a Differs or No record result ("Also differs: Jul 2026 status, Aug 2026 status"), each linked to its timeline position. The timeline shows all cycles.
 
 | Field | We report (SYNTH-CRA-1, Sep 2026 cycle) | Our record | Result |
 |---|---|---|---|
@@ -120,6 +122,7 @@ After the payment history section. It contains the same field table (words, not 
 - **UX-60.2** A DOFD mismatch shows "Differs, never changed by the system" and the amber supervisor-and-counsel note; no control on the page offers to change DOFD.
 - **UX-60.3** A policy-heavy event in the period shows an amber row note naming the event and date, linked to its source.
 - **UX-60.4** The timeline is server-rendered SVG with no `style` attributes, is `aria-hidden`, and every fact in it is also in the table.
+- **UX-60.6** The table headlines the latest disputed cycle and lists every other disputed cycle with a Differs or No record result; the timeline shows all cycles.
 - **UX-60.5** The export has a "Status and dates" section with the same rows, the DOFD note when it applies, and the placeholder footer.
 
 ---
@@ -145,7 +148,8 @@ After the payment history section. It contains the same field table (words, not 
    - **When the ledger doesn't reconcile:** the "Ledger vs our record" row is red, "−$41.00 · our records disagree", and a red note follows: "The ledger and the cycle record disagree. The system never picks one; a supervisor decides." No MODIFY wording appears.
    - **Claims mapped to postings:** a consumer quote such as "I paid it off on 3 Aug" appears as a serif quote above the table, and the matching posting row is highlighted (teal tint) with "Matches the consumer's claim". If no posting matches: the amber row "No posting found for the claimed payment of 3 Aug", with the CLAIM_UNRESOLVED blocker linked to the R-54 manual-step form.
    - Tolerance: when it isn't zero, the footer reads "Differences under $0.50 are treated as equal (tenant setting)."
-3. Long windows: more than 8 postings collapse into "12 more postings" `<details>`; the claimed posting and any posting the rule cited always stay visible.
+3. **No last agreed balance (PM, 2026-12-06):** "last agreed balance" is our record's balance at the last cycle before the earliest disputed month. If none exists (for example, the account opened inside the disputed period), the table isn't drawn. Instead, an amber panel says: "No cycle before the disputed period, so there is no agreed starting balance. Escalated: a record we need is missing." It shows the reported value and our cycle value side by side for reference only, with no difference row, and links to the R-54 manual-step form.
+4. Long windows: more than 8 postings collapse into "12 more postings" `<details>`; the claimed posting and any posting the rule cited always stay visible.
 
 ### Export: "Balance" section
 The same table in the same order, with evidence IDs per row and the generated headline line.
@@ -157,10 +161,11 @@ The same table in the same order, with evidence IDs per row and the generated he
 - **UX-61.4** A claimed payment is shown as the consumer's quote, with its matching posting highlighted, or with an amber "No posting found" row linked to the manual-step form.
 - **UX-61.5** More than 8 postings fold, except claimed and cited postings.
 - **UX-61.6** The export's Balance section mirrors the table, with evidence IDs.
+- **UX-61.7** With no cycle before the disputed period, the section shows the amber "no agreed starting balance" panel, with no difference row, and links to the manual-step form.
 
 ---
 
-## Open questions for PM
+## Open questions for PM (answered 2026-12-06, folded in above)
 1. **R-62:** Can a SUPERVISOR record a block from the registry page without a case (for example, a 605B notice that arrives outside any dispute)? I've designed for both entry points.
 2. **R-62:** Should the client see blocks released in the last 90 days (a "Released" tab), or only active ones?
 3. **R-60:** Which cycle is "reported status" taken from on a multi-month dispute: the latest cycle in the disputed period, or each cycle? I assumed the latest, with the timeline showing the rest.
