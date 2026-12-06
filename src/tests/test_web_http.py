@@ -63,7 +63,7 @@ def test_case_view_shows_everything_the_reviewer_needs(conn, staff):
     assert '<mark id="q-C1" title="Claim C1">My February 2026 payment was made on time.</mark>' in h
     assert 'id="ev-EV-CYCLE-2026-02"' in h and "days_past_due" in h               # evidence side by side
     assert 'data-testid="comparison"' in h and "2026-02" in h                     # per-month comparison
-    assert 'data-testid="claims"' in h and "Contradicted" in h                    # claim map
+    assert 'data-testid="claims"' in h and "Our record holds" in h                   # claim map
     assert "src-chip-LLM" in h and "src-chip-TEMPLATE" in h and "T-VERIFY-1" in h  # sentence sources
     assert "R-10.VERIFY" in h                                                     # R-29 rule ID
     assert 'href="/ops/t/synthetic-tenant-0/cases/C-PRIOR"' in h                  # prior linked case

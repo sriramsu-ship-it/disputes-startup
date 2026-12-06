@@ -27,10 +27,15 @@ STATE_LABELS = {
 OUTCOME_LABELS = {"VERIFIED_AS_REPORTED": "Verified as reported", "MODIFY": "Modify", "DELETE": "Delete",
                   "ESCALATED": "Escalated", "OUT_OF_SCOPE": "Out of scope"}
 CLOCK_LABELS = {"ON_TRACK": "On track", "AT_RISK": "At risk", "BREACHED": "Breached"}
+# UXF-1 (docs/ux/uxf-chips-and-escalated-copy.md): from the furnisher's side; the enum stays in the export.
+FINDING_LABELS = {"CONTRADICTED": "Our record holds", "SUPPORTED": "Consumer is right: correct it",
+                  "NOT_ADDRESSABLE": "Records can't tell"}
+MONTH_LABELS = {"MATCH": "Matches", "MISMATCH": "Differs", "NO_DATA": "No record"}
 
 
 def label(kind: str, v) -> str:
-    table = {"state": STATE_LABELS, "outcome": OUTCOME_LABELS, "clock": CLOCK_LABELS}[kind]
+    table = {"state": STATE_LABELS, "outcome": OUTCOME_LABELS, "clock": CLOCK_LABELS, "finding": FINDING_LABELS,
+             "month": MONTH_LABELS}[kind]
     return table.get(v, v or "—")
 
 
@@ -121,11 +126,19 @@ def evidence_rows(b: cd.CaseBundle) -> list[dict]:
     for e in b.evidence:
         content = e.get("content") or {}
         fields = []
+        acct = str(b.case.get("account_number") or "")
         for k, v in content.items() if isinstance(content, dict) else []:
-            fields.append((k, v if isinstance(v, (str, int, float, bool)) or v is None
-                           else json.dumps(v, sort_keys=True, ensure_ascii=False)))
+            v = v if isinstance(v, (str, int, float, bool)) or v is None else json.dumps(v, sort_keys=True,
+                                                                                      ensure_ascii=False)
+            if acct and isinstance(v, str) and acct in v:      # UXF-4: masked in /ops unless revealed
+                v = v.replace(acct, mask_account(acct))
+            fields.append((k, v))
         out.append({**e, "fields": fields})
     return out
+
+
+REVEAL_ROLES = (Role.SPECIALIST, Role.SUPERVISOR, Role.AUDITOR)   # UXF-4 PM ruling; CLIENT_VIEWER never
+EVENT_LABELS = {"CASE_FIELD_REVEALED": "Account number shown", "INVESTIGATION_STEP": "Investigation step"}
 
 
 def timeline(conn, case: dict, *, client_view: bool = False) -> list[dict]:
@@ -136,6 +149,8 @@ def timeline(conn, case: dict, *, client_view: bool = False) -> list[dict]:
         if client_view and e["event_type"] != "STATE_CHANGED":
             continue
         out.append({"event_id": e["event_id"], "at": e["occurred_at"], "type": e["event_type"],
+                    "type_label": EVENT_LABELS.get(e["event_type"],
+                                                   e["event_type"].replace("_", " ").lower().capitalize()),
                     "actor": None if client_view else e["actor_id"],
                     "actor_role": e["actor_role"] if not client_view else (
                         "Our analyst team" if e["actor_type"] == "HUMAN" else "Platform"),
@@ -195,9 +210,11 @@ def case_view(conn, b: cd.CaseBundle, *, role: Role, cfg) -> dict:
         "packages": [{**r["data"], "at": r["created_at"], "sha256": r["data_sha256"]} for r in b.packages],
         "attachments": b.attachments, "actions": available_actions(b.case, role),
         "account_masked": mask_account(b.case.get("account_number")),
+        "can_reveal": role in REVEAL_ROLES, "revealed": False,
         "timeline": timeline(conn, b.case),
         "demo": demo_labels.label_for(conn, tenant_id=b.case["tenant_id"], case_id=b.case["case_id"]),
         "inv": investigation_panel(b, role=role, skip=cfg.investigation_checklist_skip),
+        "esc": escalation_panel(conn, b, role),
     }
 
 
@@ -280,4 +297,60 @@ def investigation_panel(b: cd.CaseBundle, *, role: Role, skip: str = "") -> dict
         "sources": [(s, SOURCE_LABELS[s]) for s in inv.MANUAL_SOURCES],
         "results": [(r, RESULT_LABELS[r]) for r in MANUAL_RESULTS],
         "min_chars": inv.MANUAL_MIN_CHARS,
+    }
+
+
+# ---------------------------------------------------------------- UXF-2 escalated case, specialist view
+REASON_LABELS = {
+    "INTAKE_INVALID": "Bureau request is incomplete", "DOC_UNREADABLE": "An attachment can't be read",
+    "BREACHED": "Past the bureau due date", "CLASS_CONFLICT": "Dispute type is unclear",
+    "ID_FRAUD_SUSPECTED": "Possible identity theft", "MULTI_ISSUE": "More than one issue",
+    "MONTHS_UNDETERMINED": "Disputed months are unclear", "EVIDENCE_MISSING": "A record we need is missing",
+    "EVIDENCE_CONFLICT": "Our records disagree", "CLAIM_UNRESOLVED": "A claim needs a finding",
+    "QUOTE_UNLOCATED": "A quote can't be found in the letter", "UNADDRESSED_CLAIM": "A claim needs a finding",
+    "DRAFT_INVALID": "The draft response failed its checks", "LLM_UNAVAILABLE": "The letter reader was unavailable",
+    "SYSTEM_ERROR": "A system error stopped processing",
+}
+_NEXT = {
+    "ID_FRAUD_SUSPECTED": "identity theft cases go to the client's fraud team",
+    "BREACHED": "a supervisor decides today",
+    "CLAIM_UNRESOLVED": "add a finding or a manual step, and the supervisor approves",
+    "UNADDRESSED_CLAIM": "add a finding or a manual step, and the supervisor approves",
+    "INTAKE_INVALID": "a supervisor checks the request with the bureau",
+    "DOC_UNREADABLE": "a supervisor checks the request with the bureau",
+    "MULTI_ISSUE": "a supervisor splits or decides it",
+    "CLASS_CONFLICT": "a supervisor splits or decides it",
+}
+_NEXT_DEFAULT = "a supervisor reviews it and returns it to you with a decision"
+_NEXT_ORDER = ("ID_FRAUD_SUSPECTED", "BREACHED", "MULTI_ISSUE", "CLASS_CONFLICT", "INTAKE_INVALID", "DOC_UNREADABLE",
+               "CLAIM_UNRESOLVED", "UNADDRESSED_CLAIM")
+
+
+def _short_dt(at) -> str:
+    if not isinstance(at, datetime):
+        return ""
+    return at.astimezone(timezone.utc).strftime("%-d %b, %H:%M") + " UTC"
+
+
+def escalation_panel(conn, b: cd.CaseBundle, role: Role) -> dict | None:
+    """Who holds an escalated case, why, and what happens next (UXF-2). None unless ESCALATED."""
+    if b.case["state"] != S.ESCALATED.value:
+        return None
+    rows = escalation_rows(b)
+    reasons = [r["reason"] for r in rows]
+    evs = repo.audit_events_for_case(conn, tenant_id=b.case["tenant_id"], case_id=b.case["case_id"])
+    esc = [e for e in evs if e["event_type"] == "STATE_CHANGED" and (e["payload"] or {}).get("to") == S.ESCALATED.value]
+    last = esc[-1] if esc else None
+    by = "the system" if not last or last["actor_type"] != "HUMAN" else f"{last['actor_id']} ({(last['actor_role'] or '').lower()})"
+    at = last["occurred_at"] if last else b.case.get("updated_at") or b.case.get("created_at")
+    evidence = next((f["detail"] for r in rows for f in r["firings"] if f.get("detail")), None)
+    lead = next((r for r in _NEXT_ORDER if r in reasons), None)
+    nxt = _NEXT.get(lead, _NEXT_DEFAULT)
+    due = b.case.get("response_due_date")
+    days = (due - date.today()).days if isinstance(due, date) else None
+    return {
+        "holder": "With a supervisor", "by": by, "at": _short_dt(at),
+        "reasons": [REASON_LABELS.get(r, r.replace("_", " ").capitalize()) for r in reasons],
+        "evidence": evidence, "next": nxt, "due": due.strftime("%-d %b") if isinstance(due, date) else None,
+        "days": days, "can_note": role in (Role.SPECIALIST, Role.SUPERVISOR),
     }

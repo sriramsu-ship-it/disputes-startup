@@ -65,8 +65,8 @@
       <label for="ms-result">Result</label>
       <select id="ms-result" name="result">{% for v, l in inv.results %}<option value="{{ v }}" {% if mform.result == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
       <label for="ms-text">What you checked and what you saw</label>
-      <textarea id="ms-text" name="text" rows="3" aria-describedby="ms-text-hint{% if error_field == 'text' %} ms-text-err{% endif %}">{{ mform.text or '' }}</textarea>
       <p class="hint" id="ms-text-hint">At least {{ inv.min_chars }} characters. This text appears in the audit record.</p>
+      <textarea id="ms-text" name="text" rows="3" aria-describedby="ms-text-hint{% if error_field == 'text' %} ms-text-err{% endif %}">{{ mform.text or '' }}</textarea>
       {% if error_field == 'text' %}<p class="field-error" id="ms-text-err">{{ mform_error }}</p>{% endif %}
       <button class="btn" type="submit">Add step</button>
     </form>

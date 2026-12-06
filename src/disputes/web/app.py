@@ -581,13 +581,13 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
 
     def case_page(conn, ctx: Ctx, tenant_id: str, case_id: str, *, error: str | None = None,
                   error_field: str | None = None, status: int = 200, notice: str | None = None,
-                  mform: dict | None = None, mform_error: str | None = None) -> Page:
+                  mform: dict | None = None, mform_error: str | None = None, revealed: bool = False) -> Page:
         b = cd.load_bundle(conn, tenant_id=tenant_id, case_id=case_id)
         vm = views.case_view(conn, b, role=ctx.principal.role, cfg=ctx.cfg)
         tname = conn.execute("SELECT display_name FROM tenants WHERE tenant_id = %s", (tenant_id,)).fetchone()
         return Page("ops_case.html", {**vm, "tenant_id": tenant_id, "tenant_name": tname["display_name"],
                                       "error": error, "error_field": error_field, "notice": notice,
-                                      "mform": mform or {}, "mform_error": mform_error,
+                                      "mform": mform or {}, "mform_error": mform_error, "revealed": revealed,
                                       "idle_cutoff_s": ctx.cfg.idle_cutoff_s}, status)
 
     @app.get("/ops/t/{tenant_id}/cases/{case_id}", response_class=HTMLResponse)
@@ -633,6 +633,22 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
                     act.take_for_review(conn, **common)
                 elif action == "reopen":
                     act.reopen_submitted(conn, **common, reason_code=rc, reason_text=rt)
+                elif action == "reveal_account":        # UXF-4: one audited reveal, re-masked on the next load
+                    if ctx.principal.role not in views.REVEAL_ROLES:
+                        access_denied(conn, ctx, request, tenant_id=tenant_id, case_id=case_id)
+                        raise HttpError(403, "You can't show the full account number.")
+                    repo.get_case(conn, tenant_id=tenant_id, case_id=case_id)
+                    with conn.transaction():
+                        append_event(conn, tenant_id=tenant_id, case_id=case_id, event_type="CASE_FIELD_REVEALED",
+                                     actor_type=ActorType.HUMAN, actor_id=actor.user_id,
+                                     actor_role=ctx.principal.role.value, payload={"field": "account_number"})
+                    return case_page(conn, ctx, tenant_id, case_id, revealed=True)
+                elif action == "note":                  # UXF-2
+                    try:
+                        act.add_note(conn, **common, text=form.get("note") or "")
+                    except act.ActionForbidden:
+                        access_denied(conn, ctx, request, tenant_id=tenant_id, case_id=case_id)
+                        raise
                 elif action == "manual_step":           # R-54
                     try:
                         step = act.add_manual_step(conn, **common, source=form.get("source") or "",
@@ -867,7 +883,7 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
 
 
 # ---------------------------------------------------------------- form parsing helpers
-_NOTICES = {"edit": "Edits saved. Approve when the case is ready.", "approve": "Approved.",
+_NOTICES = {"note": "Note added for the supervisor.", "edit": "Edits saved. Approve when the case is ready.", "approve": "Approved.",
             "second_approve": "Second approval given. The package was written to the stub sink.",
             "reject_second": "Second approval rejected; the case is back in review.",
             "escalate": "Case escalated to a supervisor.", "out_of_scope": "Case marked out of scope.",

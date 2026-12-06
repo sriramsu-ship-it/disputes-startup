@@ -205,6 +205,29 @@ def add_manual_step(conn, *, tenant_id: str, case_id: str, actor: Actor, source:
         return step
 
 
+# ---------------------------------------------------------------- UXF-2 note for the supervisor
+NOTE_ROLES = MANUAL_STEP_ROLES
+NOTE_MIN_CHARS = 10
+
+
+def add_note(conn, *, tenant_id: str, case_id: str, actor: Actor, text: str,
+             expected_version: int | None = None) -> dict:
+    """A specialist or supervisor leaves a note on an open case (audited REVIEW_ACTION NOTE). It changes no
+    state, outcome or finding; it shows in the reviewer record and the history."""
+    if actor.role not in NOTE_ROLES:
+        raise ActionForbidden("only a specialist or supervisor can add a note")
+    text = (text or "").strip()
+    if len(text) < NOTE_MIN_CHARS:
+        raise ActionError(f"Write at least {NOTE_MIN_CHARS} characters (you wrote {len(text)}).", field="note")
+    with conn.transaction():
+        case = _lock(conn, tenant_id, case_id, expected_version)
+        _require_state(case, *MANUAL_STEP_STATES)
+        rec = _review(conn, case, actor, ReviewAction.NOTE.value, from_state=case["state"], to_state=case["state"],
+                      reason_text=text)
+        _bump(conn, case)
+        return rec
+
+
 # ---------------------------------------------------------------- EDIT
 def _clean_corrections(corrections) -> list[dict]:
     out = []
