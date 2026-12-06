@@ -142,6 +142,7 @@
   {% if corr %}{% from "_corrections.html" import corrections_table %}
   <section class="panel" id="corrections" aria-labelledby="corr-h">
     <h2 id="corr-h" data-testid="corrections-heading">{{ corr.heading }}</h2>
+    {% if corr.overdue %}<p><span class="chip clock-AT_RISK" data-testid="corr-overdue">{{ corr.overdue }}</span></p>{% endif %}
     {{ corrections_table(corr, "/ops/t/" ~ tenant_id ~ "/cases/" ~ case.case_id ~ "/corrections") }}
   </section>
   {% endif %}

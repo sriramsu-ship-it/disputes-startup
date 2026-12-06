@@ -42,7 +42,7 @@
     <td class="num">{{ mask_account(r.account_number) }}</td>
     {% if r.corr %}
     <td data-testid="corr-where">{{ r.corr.where }}</td>
-    <td>Next cycle {{ r.corr.next }}</td>
+    <td>{% if r.corr.overdue %}<span class="chip clock-AT_RISK" data-testid="corr-overdue">{{ r.corr.overdue }}</span>{% else %}Next cycle {{ r.corr.next }}{% endif %}</td>
     {% else %}
     <td><span class="chip state-{{ r.state }}">{{ label('state', r.state) }}</span></td>
     <td><span class="chip clock-{{ r.clock_state or 'NONE' }}">{{ label('clock', r.clock_state) }}</span></td>

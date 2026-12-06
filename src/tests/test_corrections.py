@@ -128,6 +128,12 @@ def test_no_furnishing_record_corrects_the_sending_cra_only():
     assert co.furnished_to(ev, "SYNTH-CRA-3") == ["SYNTH-CRA-1", "SYNTH-CRA-3"]
 
 
+def test_rating_words_are_plain():
+    assert views.rating_words("PH_R30") == "30 days late" and views.rating_words("PH_R0_CURRENT") == "Current"
+    assert views.rating_words("0") == "Current" and views.rating_words("2") == "60 days late"
+    assert views.rating_words("XYZ") == "XYZ"
+
+
 def test_next_cycle_uses_the_cycle_day_or_month_end():
     from datetime import date
     assert co.next_cycle(date(2026, 12, 6), 15) == ("2026-12", date(2026, 12, 15))
@@ -145,12 +151,13 @@ def test_ops_panel_after_claims_with_tally_rows_and_not_sent(conn, seeded, app_f
     assert "Corrections: 3 bureaus, 0 confirmed next cycle" in h and 'data-testid="corrections-tally"' in h
     rows = re.findall(r'data-testid="correction-row" data-state="(\w+)"', h)
     assert rows == ["GENERATED"] * 4
-    assert "SYNTH-CRA-1 (sent the dispute)" in h and "Client&#39;s system of record" in h
-    assert h.count("(not sent)") >= 4 and "Feb 2026: payment rating 2 → 1" in h
+    assert "SYNTH-CRA-1 · sent the dispute" in h and "Client&#39;s system of record" in h
+    assert h.count("(not sent)") >= 4 and "Feb 2026: 60 days late → 30 days late" in h and "Metro 2 mapping is verified" in h
     assert 'id="corrections"' not in sup.get(f"{Q}/cases/P2").text
     stub = re.search(rf'href="({Q}/cases/P1/corrections/COR-P1-v1-SYNTH-CRA-2)"', h).group(1)
     s = sup.get(stub).text
     assert "NOT SENT" in s and 'data-testid="r47-banner"' in s and "placeholder-aud-0.1" in s
+    assert 'class="demo-band"' in s and "60 days late → 30 days late" in s
     assert sup.get(f"{Q}/cases/P1/corrections/COR-P1-v1-SOR").status_code == 404
 
 
@@ -169,6 +176,13 @@ def test_queue_view_corrections_not_confirmed_count_matches_rows(conn, seeded, a
     ids = re.findall(r'data-case-id="([^"]+)"', h)
     assert n == len(ids) == 1 and ids == ["Q1"]
     assert "Correction generated, 3 of 3 bureaus unconfirmed" in h and "Next cycle " in h
+    conn.execute("UPDATE cra_corrections SET expected_file_date = %s WHERE case_id = 'Q1'",
+                 (views.local_today() - timedelta(days=3),))
+    conn.commit()
+    h = sup.get(f"{Q}/queue?view=corrections").text
+    assert 'data-testid="corr-overdue">Next cycle overdue · 3 days<' in h
+    p = sup.get(f"{Q}/cases/Q1").text
+    assert "next cycle overdue since" in p and 'data-testid="corr-overdue"' in p
 
 
 # ---------------------------------------------------------------- UX-56.5 portal + AC-56.4 isolation
@@ -189,7 +203,7 @@ def test_portal_counts_link_to_lists_with_matching_rows_and_tenant_isolation(con
         assert len(rows) == n and "C3" not in rows
     assert "3 bureaus, 0 confirmed" in h
     page = c.get("/client/cases/C1").text
-    assert "Corrections: 3 bureaus, 0 confirmed next cycle" in page and "Your system of record" in page
+    assert "Corrections: 3 bureaus, 0 confirmed; next cycle overdue since" in page and "Your system of record" in page
     assert "/corrections/COR-" not in page and "u-spec" not in page and "(specialist)" not in page
     assert c.get("/client/cases/C3").status_code == 404
     assert c.get(f"{Q}/cases/C1/corrections/COR-C1-v1-SYNTH-CRA-2").status_code in (403, 404)

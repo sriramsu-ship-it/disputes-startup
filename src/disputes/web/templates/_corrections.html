@@ -4,7 +4,7 @@
   <thead><tr><th scope="col">Bureau</th><th scope="col">How</th><th scope="col">What changes</th><th scope="col">Status</th><th scope="col">Since</th></tr></thead>
   <tbody>{% for r in corr.rows %}{{ correction_row(r, stub_base) }}{% endfor %}</tbody>
 </table>
-<p class="small muted">Package v{{ corr.tally.version }}. Nothing on this list leaves the platform: this is a synthetic demonstration.</p>
+<p class="small muted">Package v{{ corr.tally.version }}. Nothing on this list leaves the platform: this is a synthetic demonstration. {{ corr.rating_note }}</p>
 {% for g in corr.earlier %}
 <details class="corrections-earlier" data-testid="corrections-earlier"><summary>Earlier corrections (package v{{ g.version }}, cancelled {{ g.cancelled }})</summary>
 <table class="grid"><tbody>{% for r in g.rows %}{{ correction_row(r, stub_base) }}{% endfor %}</tbody></table>
@@ -14,10 +14,10 @@
 
 {% macro correction_row(r, stub_base) %}
 <tr data-testid="correction-row" data-state="{{ r.state }}">
-  <td>{{ r.bureau }}</td>
+  <td class="nowrap">{{ r.bureau }}</td>
   <td>{% if r.stub and stub_base %}<a href="{{ stub_base }}/{{ r.id }}">{{ r.how }}</a>{% else %}{{ r.how }}{% endif %}</td>
   <td>{% for w in r.what %}{{ w }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
   <td><span class="chip {{ r.chip }}">{{ r.status }}</span>{% if r.reason %}<br><span class="muted small">{{ r.reason }}{% if r.by %} ({{ r.by }}){% endif %}</span>{% endif %}</td>
-  <td>{{ r.since }}</td>
+  <td class="nowrap">{{ r.since }}</td>
 </tr>
 {% endmacro %}

@@ -412,6 +412,23 @@ def _day(d) -> str:
     return f"{d.day} {_MON[d.month - 1]}" if isinstance(d, (date, datetime)) else ""
 
 
+_PH_WORDS = {"PH_R0_CURRENT": "Current", "PH_R30": "30 days late", "PH_R60": "60 days late", "PH_R90": "90 days late",
+             "PH_R120": "120 days late", "PH_R150": "150 days late", "PH_R180P": "180+ days late"}
+RATING_NOTE = "Rating labels are placeholders until the Metro 2 mapping is verified."
+
+
+def rating_words(code) -> str:
+    """Plain words for a placeholder payment rating (payment_rating_map, verified=false). Single-digit
+    demo codes read as 30-day buckets. Unknown codes are shown as they are."""
+    if code is None or code == "":
+        return "—"
+    if code in _PH_WORDS:
+        return _PH_WORDS[code]
+    if isinstance(code, str) and code.isdigit() and len(code) == 1:
+        return "Current" if code == "0" else f"{int(code) * 30} days late"
+    return str(code)
+
+
 def change_lines(changes: list[dict]) -> list[str]:
     from disputes.corrections import FIELD_LABELS
     out = []
@@ -419,9 +436,20 @@ def change_lines(changes: list[dict]) -> list[str]:
         if c.get("field") == "account":
             out.append("Account: reported → deleted")
         else:
-            out.append(f"{month_words(c.get('month'))}: {FIELD_LABELS.get(c.get('field'), c.get('field'))} "
-                       f"{c.get('from') or '—'} → {c.get('to')}")
+            if (c.get("field") or "payment_rating") == "payment_rating":
+                out.append(f"{month_words(c.get('month'))}: {rating_words(c.get('from'))} → {rating_words(c.get('to'))}")
+            else:
+                out.append(f"{month_words(c.get('month'))}: {FIELD_LABELS.get(c.get('field'), c.get('field'))} "
+                           f"{c.get('from') or '—'} → {c.get('to')}")
     return out
+
+
+def overdue_text(expected) -> str | None:
+    """'Next cycle overdue · 3 days' when the expected next-cycle date has passed (UX review of #35)."""
+    if not isinstance(expected, date):
+        return None
+    days = (local_today() - expected).days
+    return f"Next cycle overdue · {days} day{'s' if days != 1 else ''}" if days > 0 else None
 
 
 def corrections_panel(conn, case: dict, *, client: bool = False) -> dict | None:
@@ -436,7 +464,7 @@ def corrections_panel(conn, case: dict, *, client: bool = False) -> dict | None:
         sor = r["channel"] == "SOR_UPDATE_INSTRUCTION"
         bureau = ("Your system of record" if client else "Client's system of record") if sor else co.cra_display(r["cra"])
         if r["cra"] and r["cra"] == case.get("cra"):
-            bureau += " (sent the dispute)"
+            bureau += " · sent the dispute"
         what = change_lines(r["changes"])
         if sor:
             what = [", ".join(month_words(m) for m in r["record"].get("months") or []) or "Account"]
@@ -452,7 +480,11 @@ def corrections_panel(conn, case: dict, *, client: bool = False) -> dict | None:
     for r in rows:
         if r["package_version"] != t["version"]:
             earlier.setdefault(r["package_version"], []).append(view(r))
-    return {"tally": t, "heading": f"Corrections: {t['bureaus']} bureau{'s' if t['bureaus'] != 1 else ''}, "
-                                   f"{t['confirmed']} confirmed next cycle",
+    exp = [r["expected_file_date"] for r in rows if r["package_version"] == t["version"] and r["cra"]
+           and r["state"] in co.OPEN_STATES and r["expected_file_date"]]
+    od = overdue_text(min(exp)) if exp else None
+    heading = f"Corrections: {t['bureaus']} bureau{'s' if t['bureaus'] != 1 else ''}, {t['confirmed']} confirmed"
+    heading += f"; next cycle overdue since {_day(min(exp))}" if od else " next cycle"
+    return {"tally": t, "heading": heading, "overdue": od, "rating_note": RATING_NOTE,
             "rows": current, "earlier": [{"version": v, "rows": rs, "cancelled": sum(x["state"] == "CANCELLED" for x in rs)}
                                          for v, rs in sorted(earlier.items())]}

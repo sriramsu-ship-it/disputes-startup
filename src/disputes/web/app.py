@@ -579,7 +579,7 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
                     u = unconfirmed[r["case_id"]]
                     r["corr"] = {**u, "where": f"Correction generated, {u['open_n']} of {u['n']} bureau"
                                                f"{'s' if u['n'] != 1 else ''} unconfirmed",
-                                 "next": views._day(u["expected"])}
+                                 "next": views._day(u["expected"]), "overdue": views.overdue_text(u["expected"])}
                 rows.sort(key=lambda r: (r["corr"]["expected"] or date.max, r["case_id"]))
             else:
                 states = (views.OPEN_STATES if state == "OPEN" else None if state == "ALL"
@@ -621,6 +621,7 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
             return Page("ops_aud_stub.html", {"tenant_id": tenant_id, "c": c, "r": r["record"],
                                               "cra": co.cra_display(r["cra"]),
                                               "what": views.change_lines(r["changes"]),
+                                              "rating_note": views.RATING_NOTE,
                                               "status": co.STATE_LABELS[r["state"]]})
         return await handle(request, work)
 
