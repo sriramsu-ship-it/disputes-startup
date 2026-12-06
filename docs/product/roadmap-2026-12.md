@@ -60,6 +60,11 @@ All synthetic. All new tables `verified=false` with `source`. All new events go 
 4. APPROVE is blocked while any required step is missing or UNAVAILABLE, unless a human adds a **manual step** (step_type MANUAL_CHECK, source from a closed list {CLIENT_SERVICING, CLIENT_COLLECTIONS, DOCUMENT_REQUEST, OTHER}, result, text ≥10 characters, optional evidence upload per R-33). A missing required step never lets the rules propose VERIFY (existing EVIDENCE_MISSING behaviour holds).
 5. Shown in the `/ops` case view as a checklist above the decision, in the R-22 export as section "Investigation steps" right after the case summary, and in the client copy (masked per R-27/R-41).
 6. Every step is an audit event; manual steps are review artifacts with the user and role.
+7. **Rulings on the UX questions (PM, 2026-12-06; design note `docs/ux/r54-investigation-log-design-note.md`, UI criteria UX-54.1 to UX-54.11 are part of this spec):**
+   - A MANUAL_CHECK carries `covers_step_type` (nullable). A required step counts as recorded only when a system step of that type exists or a MANUAL_CHECK with that `covers_step_type` exists. A manual step with null `covers_step_type` is recorded but clears no blocker.
+   - A manual step with result NOT_FOUND or UNAVAILABLE clears the *missing-step* blocker (the check was done and recorded), and the rules re-run; it can never turn an EVIDENCE_MISSING escalation into a VERIFY proposal.
+   - A required step that cannot apply (e.g. "every attachment" with no attachments) is written by the system as NOT_APPLICABLE with a detail line ("no attachments") and counts as recorded.
+   - Only SPECIALIST and SUPERVISOR may add manual steps; ADMIN, AUDITOR and CLIENT_VIEWER get 403 (audited).
 
 **Acceptance criteria.**
 - AC-54.1 On every T1 fixture case that reaches DRAFT_READY, the log contains every required step for its category; a test fails if any is absent.
@@ -68,6 +73,7 @@ All synthetic. All new tables `verified=false` with `source`. All new events go 
 - AC-54.4 The rendered export of a sampled case lists the steps in order with result and evidence IDs; G5 test extended so a reader can answer "which sources were checked and what did each show" from the export alone.
 - AC-54.5 Removing a step type from the checklist table is an audited ADMIN config change with two approvals (R-18 Q23); the table carries `verified=false` and the app refuses non-synthetic mode (R-35).
 - AC-54.6 `audit verify` passes after a full fixture run; step events carry `tenant_id`.
+- AC-54.7 A MANUAL_CHECK with `covers_step_type` = the missing type clears that blocker; one with null or another type does not (test both).
 
 ### R-55 Furnishing record per CRA (mock SoR)
 **Problem.** Propagation needs to know which CRAs the furnisher reports each account to and what it last sent each one.
@@ -119,6 +125,14 @@ All synthetic. All new tables `verified=false` with `source`. All new events go 
 - AC-59.2 With no completed run, the page says so and shows no numbers.
 - AC-59.3 The caveat block is present on page and PDF (test); R-51 scan passes.
 - AC-59.4 CLIENT_VIEWER gets 403 (audited).
+
+### UX fixes from the UI audit (batch 0, small; UX canvas https://claude.ai/artifact/U9PUZvmtecBuzm9uscKvaz)
+| ID | Issue | Ruling | Acceptance |
+|---|---|---|---|
+| UXF-1 | Finding chips colour "Contradicted" green and "Supported" red | Bug. Colour by meaning for the reviewer, with text always present; UX designer gives the mapping | Template test: each finding value renders its label text; mapping matches the UX note |
+| UXF-2 | Specialists hit "No actions are available" on ESCALATED cases (64% of cases on the offline stand-in) | Supervisor-only resolution stays (R-17, §6.1 Q10). The page must say why and what happens next: "Escalated: <reasons>. A supervisor decides the next step." and let the specialist add a note or a manual step (R-54). The 64% is the known over-escalation of the offline model (STATUS, B12), not a UI fix | Specialist on an escalated case sees the reasons, the next-step line and the note/manual-step form; no empty action area |
+| UXF-3 | Client portal lacks the "Needs your action" list (R-42) and the period selector (R-40) | Spec gaps against R-40/R-42; build them | R-40 period selector (default current month) changes every count; open handoffs listed first with reason and CRA due date |
+| UXF-4 | Full account number shown in the /ops case view while the queue masks it | **PM ruling:** mask to last 4 everywhere in /ops by default; SPECIALIST and SUPERVISOR can reveal the full number on a case with one click, which writes a CASE_FIELD_REVEALED audit event; AUDITOR reveal is audited the same way; CLIENT_VIEWER never sees it unmasked (R-41). Data minimisation; not a legal determination | Default render masked (test); reveal writes the event; client views never contain the full number |
 
 ## 5. Founder track (Sriram; not code)
 1. **Batch order** (decision card 2026-12-06).
