@@ -25,3 +25,9 @@ starlette==1.10.0
 typing-inspection==0.4.5
 typing_extensions==4.16.0
 uvicorn==0.54.0
+# R-15 schema validation of model output (disputes/agents/llm.py); was only in requirements-dev.txt
+jsonschema==4.23.0
+attrs==26.1.0
+jsonschema-specifications==2025.9.1
+referencing==0.37.0
+rpds-py==2026.9.1

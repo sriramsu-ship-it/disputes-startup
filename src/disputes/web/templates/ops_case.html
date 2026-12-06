@@ -20,12 +20,12 @@
   </div>
   {% if ruler %}
   <div class="ruler" aria-label="Deadline">
-    <div class="ruler-track clock-{{ case.clock_state or 'NONE' }}">
+    <div class="ruler-track clock-{{ ruler.clock or 'NONE' }}">
       {% if ruler.target_pct is not none %}<span class="ruler-mark target" data-at="{{ ruler.target_pct }}"><span>Internal target {{ ruler.target }}</span></span>{% endif %}
       {% if ruler.today_pct is not none %}<span class="ruler-mark today" data-at="{{ ruler.today_pct }}"><span>Today</span></span>{% endif %}
     </div>
     <div class="ruler-ends"><span>Received {{ ruler.received }}</span><span>Due {{ ruler.due }}</span></div>
-    <p class="ruler-status"><span class="chip clock-{{ case.clock_state or 'NONE' }}">{{ label('clock', case.clock_state) }}</span>
+    <p class="ruler-status"><span class="chip clock-{{ ruler.clock or 'NONE' }}">{{ label('clock', ruler.clock) }}</span>
       {% if ruler.past_due %}Due date has passed.{% else %}{{ ruler.days_to_due }} calendar days to the due date{% if ruler.days_to_target is not none %}, {{ ruler.days_to_target }} to the internal target{% endif %}.{% endif %}</p>
   </div>
   {% endif %}

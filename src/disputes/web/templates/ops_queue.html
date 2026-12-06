@@ -33,14 +33,14 @@
   {% for r in rows %}
   <tr class="edge-{{ r.clock_state or 'NONE' }}{% if r.priority >= 100 %} is-priority{% endif %}" data-case-id="{{ r.case_id }}">
     <td><a class="case-link" href="/ops/t/{{ tenant_id }}/cases/{{ r.case_id }}">{{ r.case_id }}</a>
-        <span class="muted small">{{ r.control_number or "" }}, {{ r.cra or "" }}</span>
-        {% if r.demo %}<br><span class="chip chip-demo" data-testid="demo-label" title="{{ r.demo.description }}">{{ r.demo.label }}{% if r.demo.key %} {{ r.demo.key }}{% endif %}: {{ r.demo.title }}</span>{% endif %}</td>
+        <span class="muted small">{{ r.control_number or "" }}, {{ r.cra or "" }}</span></td>
     <td class="num">{{ mask_account(r.account_number) }}</td>
     <td><span class="chip state-{{ r.state }}">{{ label('state', r.state) }}</span></td>
     <td><span class="chip clock-{{ r.clock_state or 'NONE' }}">{{ label('clock', r.clock_state) }}</span></td>
     <td class="num">{{ r.internal_target_date or '—' }}</td>
     <td class="num">{{ r.response_due_date or '—' }}</td>
     <td class="flags">
+      {% if r.demo %}<span class="chip chip-demo" data-testid="demo-label">{{ r.demo.label }}{% if r.demo.key %} {{ r.demo.key }}{% endif %}: {{ r.demo.title }}</span>{% endif %}
       {% if r.priority >= 100 %}<span class="chip chip-fraud">ID fraud suspected</span>{% endif %}
       {% if r.suspicion_level == 'HIGH' %}<span class="chip chip-warn">Suspicious content: high</span>{% elif r.suspicion_level == 'LOW' %}<span class="chip chip-soft">Suspicious content: low</span>{% endif %}
       {% if r.repeat_of_case_id %}<span class="chip chip-soft">Repeat</span>{% endif %}

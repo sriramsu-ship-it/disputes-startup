@@ -74,13 +74,18 @@ def run(url: str, *, password: str | None, ingest: bool, env_name: str, guided: 
         with connect(url) as c:
             out["guided"] = seed_guided(c, tenant_id=cli.DEMO_GUIDED_TENANT)
     out["ingested"] = []
+    from datetime import datetime
+    from disputes.intake.clock import zone
+    today = datetime.now(zone()).date()
     if ingest:
         with connect(url) as c:
             for tenant_id, fixture in DEMO_INGEST:
                 has = c.execute("SELECT 1 FROM jobs WHERE tenant_id = %s LIMIT 1", (tenant_id,)).fetchone()
                 if has:
                     continue
-                r = cli.ingest(c, tenant_id=tenant_id, fixtures_dir=FIXTURES / fixture, fixture_dates=True)
+                # Dates moved so the set ends today: a fresh demo is not mostly past its due dates.
+                r = cli.ingest(c, tenant_id=tenant_id, fixtures_dir=FIXTURES / fixture, fixture_dates=True,
+                               relative_to=today)
                 out["ingested"].append({"tenant_id": tenant_id, "fixture": fixture, "enqueued": r["enqueued"]})
     return out
 

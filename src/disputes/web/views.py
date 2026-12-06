@@ -83,7 +83,11 @@ def deadline_ruler(case: dict, today: date | None = None) -> dict | None:
         return None if d is None else max(0.0, min(100.0, (d - rec).days * 100.0 / span))
     return {"received": rec, "due": due, "target": tgt, "today": today, "target_pct": pct(tgt),
             "today_pct": pct(today), "days_to_due": (due - today).days,
-            "days_to_target": (tgt - today).days if tgt else None, "past_due": today > due}
+            "days_to_target": (tgt - today).days if tgt else None, "past_due": today > due,
+            # One value for the chip and the sentence (UX audit): an open case past its due date shows
+            # BREACHED even if the periodic clock refresh has not run yet.
+            "clock": "BREACHED" if today > due and case.get("state") not in COMPLETED_STATES
+            else case.get("clock_state")}
 
 
 # ---------------------------------------------------------------- escalations with R-29 rule IDs
