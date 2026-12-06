@@ -43,6 +43,9 @@ class Config:
     # R-54 / AC-54.5: comma-separated step types removed from the investigation checklist for this deployment
     # (ADMIN proposal + a different ADMIN's approval, audited). Empty = the full table.
     investigation_checklist_skip: str = ""
+    # R-50 try your own letter (sandbox tenants only): per sandbox per UTC day, and at most this many in flight
+    sandbox_letters_per_day: int = 20
+    sandbox_letters_in_flight: int = 1
     # R-30 pinned model (ADR-006 proposes Anthropic API with ZDR; Sriram to confirm)
     # Default backend is "offline" (no network). The anthropic backend stays off until ZDR is
     # confirmed in writing for the key-holding org (ADR-006 §Consequences, Sriram action).

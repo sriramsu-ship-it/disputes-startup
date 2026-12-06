@@ -334,3 +334,10 @@ tr.alert-row td:first-child { box-shadow: inset 4px 0 0 var(--breached); }
 .print .quality-facts { margin: .2rem 0 .4rem; }
 .print .quality-table th[scope="row"] { min-width: 17rem; }
 .print .meets-cell .small { max-width: 26rem; }
+
+/* R-50 try your own letter */
+.letter-warning { font-weight: 600; margin-bottom: 1rem; }
+.letter-scenarios { border: 1px solid var(--rule); border-radius: var(--radius-m); padding: .6rem 1rem; margin: 0 0 1rem; }
+.letter-scenarios legend { font-weight: 600; padding: 0 .3rem; }
+.radio-row, .check-row { display: flex; gap: .5rem; align-items: baseline; margin: .3rem 0; }
+.letter-text { width: 100%; font: inherit; padding: .5rem; border: 1px solid var(--rule); border-radius: var(--radius-s); margin: .3rem 0 .6rem; }

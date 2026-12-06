@@ -21,6 +21,8 @@
     backup --out FILE            pg_dump -Fc of the database
     restore --file FILE --target-db NAME
                                  create NAME and pg_restore FILE into it
+    letter-tool on|off [--tenant T]
+                                 R-50: switch "try your own letter" for a sandbox tenant (audited)
     import-quality-run --t1 FILE [--t2 FILE] | --dir DIR | --started RUN_ID
                                  R-59: store a Stage 4 eval run for the quality scorecard (/ops/quality)
 
@@ -448,6 +450,20 @@ def cmd_quality_run(url: str, args) -> int:
     return 0
 
 
+def cmd_letter_tool(url: str, args) -> int:
+    """R-50: switch "try your own letter" on or off for a sandbox tenant (audited, local config)."""
+    from disputes.db.core import connect
+    from disputes.demo import letter
+    with connect(url) as c:
+        try:
+            letter.set_enabled(c, tenant_id=args.tenant, on=args.state == "on", actor_id="system:cli", actor_role=None)
+        except letter.LetterRefused as e:
+            print(f"ERROR: {e}", file=sys.stderr)
+            return 1
+    print(json.dumps({"tenant_id": args.tenant, "letter_tool_enabled": args.state == "on"}))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="disputes.cli", description="Disputes platform operator CLI (SYNTHETIC)")
     p.add_argument("--database-url", default=None)
@@ -499,6 +515,9 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--t2", default=None, help="T2 result file of the same code version (B5)")
     s.add_argument("--dir", default=None, help="import every t1-*.json (with its t2 twin) in a directory")
     s.add_argument("--started", default=None, metavar="RUN_ID", help="only record that a run has started")
+    s = sub.add_parser("letter-tool", help="R-50: switch try-your-own-letter on/off for a sandbox tenant")
+    s.add_argument("state", choices=["on", "off"])
+    s.add_argument("--tenant", default=DEMO_GUIDED_TENANT)
     args = p.parse_args(argv)
     from disputes.hosting import UnsafeHostedConfig, enforce_hosted_safety
     try:
@@ -510,7 +529,8 @@ def main(argv: list[str] | None = None) -> int:
     handlers = {"migrate": cmd_migrate, "seed-demo": cmd_seed_demo, "seed-guided": cmd_seed_guided, "ingest": cmd_ingest, "work": cmd_work,
                 "verify": cmd_verify, "anchor": cmd_anchor, "backup": cmd_backup, "restore": cmd_restore,
                 "serve": cmd_serve, "refresh-clocks": cmd_refresh_clocks, "invite-admin": cmd_invite_admin,
-                "check-cycle": cmd_check_cycle, "import-quality-run": cmd_quality_run}
+                "check-cycle": cmd_check_cycle, "import-quality-run": cmd_quality_run,
+                "letter-tool": cmd_letter_tool}
     return handlers[args.cmd](url, args)
 
 

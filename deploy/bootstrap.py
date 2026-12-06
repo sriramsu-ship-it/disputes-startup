@@ -80,6 +80,15 @@ def run(url: str, *, password: str | None, ingest: bool, env_name: str, guided: 
         from disputes import quality
         with connect(url) as c:
             out["quality_runs"] = quality.import_dir(c, quality_dir)
+    # R-50: "try your own letter" stays off unless the local config asks for it (DISPUTES_DEMO_LETTERS=1)
+    if os.environ.get("DISPUTES_DEMO_LETTERS") == "1":
+        from disputes.demo import letter
+        with connect(url) as c:
+            st_ = letter.tenant_state(c, cli.DEMO_GUIDED_TENANT)
+            if st_ and st_["is_sandbox"] and not st_["letter_tool_enabled"]:
+                letter.set_enabled(c, tenant_id=cli.DEMO_GUIDED_TENANT, on=True, actor_id="system:bootstrap",
+                                   actor_role=None)
+        out["letter_tool"] = "on"
     out["ingested"] = []
     from datetime import datetime
     from disputes.intake.clock import zone
