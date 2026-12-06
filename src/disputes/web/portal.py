@@ -12,21 +12,24 @@ always sums to the "completed" tile (tested).
 """
 from __future__ import annotations
 
+from datetime import date
+
 from disputes.demo import labels as demo_labels
 from disputes.web.pii import mask_account
 from disputes.web.views import COMPLETED_STATES, OPEN_STATES
 
 
 # Client-facing status (PRD v1.3 §6.1 Q11): a headline, plus one plain-English line under "In review".
-# The audit export keeps the internal states unchanged. Open handoffs ("Needs your action", R-42)
-# are not built yet.
+# The audit export keeps the internal states unchanged. An open handoff (R-42) overrides the headline:
+# "Needs your action".
 CLIENT_HEADLINE = {
     "RECEIVED": "Received", "CLASSIFIED": "Received", "INVESTIGATING": "Received",
     "DRAFT_READY": "In review", "IN_REVIEW": "In review", "ESCALATED": "In review",
     "AWAITING_SECOND_APPROVAL": "In review", "APPROVED": "In review",
     "SUBMITTED_STUB": "Response ready (not sent)", "OUT_OF_SCOPE": "Out of scope: returned to you",
 }
-CLIENT_HEADLINE_ORDER = ("Received", "In review", "Response ready (not sent)", "Out of scope: returned to you")
+NEEDS_ACTION = "Needs your action"
+CLIENT_HEADLINE_ORDER = (NEEDS_ACTION, "Received", "In review", "Response ready (not sent)", "Out of scope: returned to you")
 _STEP = {"DRAFT_READY": "Waiting for an analyst", "IN_REVIEW": "Analyst review",
          "AWAITING_SECOND_APPROVAL": "Waiting for a second supervisor approval",
          "APPROVED": "Approved; response being prepared"}
@@ -42,8 +45,11 @@ _REASON_TEXT = {
 }
 
 
-def client_status(state: str, escalation_reasons=()) -> tuple[str, str | None]:
-    """(headline, detail) for the client portal."""
+def client_status(state: str, escalation_reasons=(), handoff: dict | None = None) -> tuple[str, str | None]:
+    """(headline, detail) for the client portal. An open R-42 handoff wins."""
+    if handoff:
+        from disputes.handoff import REASON_LABELS
+        return NEEDS_ACTION, REASON_LABELS.get(handoff["reason"], "Needs a decision from you")
     head = CLIENT_HEADLINE.get(state, "In review")
     if state == "ESCALATED":
         why = []
@@ -62,42 +68,114 @@ COMPLETED_DEFINITION = ("Completed = closed: we sent the response (submitted) or
                         "scope. Each completed dispute is counted once under its outcome.")
 
 
-def dashboard(conn, *, tenant_id: str) -> dict:
-    by_state = {r["state"]: r["n"] for r in conn.execute(
-        "SELECT state, count(*) AS n FROM cases WHERE tenant_id = %s GROUP BY state", (tenant_id,)).fetchall()}
-    by_outcome = {r["o"]: r["n"] for r in conn.execute(
-        f"SELECT {OUTCOME_SQL} AS o, count(*) AS n FROM cases WHERE tenant_id = %s "
-        "AND state = ANY(%s) GROUP BY 1", (tenant_id, COMPLETED_STATES)).fetchall()}
-    sla = {r["clock_state"] or "UNKNOWN": r["n"] for r in conn.execute(
-        "SELECT clock_state, count(*) AS n FROM cases WHERE tenant_id = %s AND state = ANY(%s) GROUP BY clock_state",
-        (tenant_id, OPEN_STATES)).fetchall()}
-    total = sum(by_state.values())
+def _open_handoffs(conn, tenant_id: str) -> dict[str, dict]:
+    return {r["case_id"]: dict(r) for r in conn.execute(
+        "SELECT * FROM client_handoffs WHERE tenant_id = %s AND closed_at IS NULL", (tenant_id,)).fetchall()}
+
+
+# ---------------------------------------------------------------- R-40 period selector
+def current_period() -> str:
+    from disputes.web.views import local_today
+    return local_today().strftime("%Y-%m")
+
+
+def period_options(n: int = 12) -> list[tuple[str, str]]:
+    from disputes.web.views import local_today
+    t = local_today()
+    y, m = t.year, t.month
+    out = []
+    for _ in range(n):
+        out.append((f"{y:04d}-{m:02d}", date(y, m, 1).strftime("%B %Y")))
+        y, m = (y, m - 1) if m > 1 else (y - 1, 12)
+    return out + [("all", "All time")]
+
+
+def parse_period(p: str | None) -> tuple[str, date | None, date | None]:
+    """'YYYY-MM' -> (key, first day, first day of next month); 'all' -> no bounds; bad or empty -> current month."""
+    if p == "all":
+        return "all", None, None
+    try:
+        y, m = (int(x) for x in (p or "").split("-"))
+        start = date(y, m, 1)
+    except (ValueError, TypeError):
+        return parse_period(current_period())
+    end = date(y + (m == 12), 1 if m == 12 else m + 1, 1)
+    return f"{y:04d}-{m:02d}", start, end
+
+
+def _period_sql(start, end) -> tuple[str, list]:
+    if start is None:
+        return "", []
+    return " AND date_received >= %s AND date_received < %s", [start, end]
+
+
+def dashboard(conn, *, tenant_id: str, period: str | None = "all") -> dict:
+    """R-40 counts for cases received in the period ('all' by default here; the page defaults to this month).
+    Every count reconciles with case_list(period=...) for the same period (tested)."""
+    key, start, end = parse_period(period)
+    where, args = _period_sql(start, end)
+    rows = conn.execute(
+        f"SELECT case_id, state, clock_state, {OUTCOME_SQL} AS o FROM cases WHERE tenant_id = %s{where}",
+        [tenant_id, *args]).fetchall()
+    handoffs = _open_handoffs(conn, tenant_id)
+    by_state: dict[str, int] = {}
+    by_outcome: dict[str, int] = {}
+    sla = {"ON_TRACK": 0, "AT_RISK": 0, "BREACHED": 0}
     by_status: dict[str, int] = {}
-    for st_, n in by_state.items():
-        h = CLIENT_HEADLINE.get(st_, "In review")
-        by_status[h] = by_status.get(h, 0) + n
-    return {"total": total, "open": sum(by_state.get(s, 0) for s in OPEN_STATES),
+    for r in rows:
+        by_state[r["state"]] = by_state.get(r["state"], 0) + 1
+        if r["state"] in COMPLETED_STATES:
+            by_outcome[r["o"]] = by_outcome.get(r["o"], 0) + 1
+        elif r["state"] in OPEN_STATES and r["clock_state"] in sla:
+            sla[r["clock_state"]] += 1
+        h = NEEDS_ACTION if r["case_id"] in handoffs else CLIENT_HEADLINE.get(r["state"], "In review")
+        by_status[h] = by_status.get(h, 0) + 1
+    total = len(rows)
+    return {"total": total, "open": sum(by_state.get(s, 0) for s in OPEN_STATES), "period": key,
             "by_status": [(h, by_status[h]) for h in CLIENT_HEADLINE_ORDER if h in by_status],
+            "needs_action": by_status.get(NEEDS_ACTION, 0),
             "completed_definition": COMPLETED_DEFINITION,
             "completed": sum(by_state.get(s, 0) for s in COMPLETED_STATES),
-            "by_state": by_state, "by_outcome": by_outcome,
-            "sla": {"ON_TRACK": sla.get("ON_TRACK", 0), "AT_RISK": sla.get("AT_RISK", 0),
-                    "BREACHED": sla.get("BREACHED", 0)}}
+            "by_state": by_state, "by_outcome": by_outcome, "sla": sla}
 
 
-def case_list(conn, *, tenant_id: str, limit: int = 500) -> list[dict]:
+def needs_action(conn, *, tenant_id: str) -> list[dict]:
+    """R-42: every open handoff for the tenant, soonest bureau due date first (not limited by period)."""
+    from disputes.handoff import REASON_LABELS
+    rows = conn.execute(
+        "SELECT h.case_id, h.reason, h.reason_text, h.cra_due_date, h.opened_at, c.control_number, c.cra, "
+        "c.account_number FROM client_handoffs h JOIN cases c ON c.case_id = h.case_id AND c.tenant_id = h.tenant_id "
+        "WHERE h.tenant_id = %s AND h.closed_at IS NULL ORDER BY h.cra_due_date ASC NULLS LAST, h.case_id",
+        (tenant_id,)).fetchall()
+    out = []
+    for r in rows:
+        r = dict(r)
+        r["account"] = mask_account(r.pop("account_number"))
+        r["reason_label"] = REASON_LABELS.get(r["reason"], r["reason"])
+        out.append(r)
+    return out
+
+
+def case_list(conn, *, tenant_id: str, limit: int = 500, period: str | None = "all") -> list[dict]:
+    _, start, end = parse_period(period)
+    where, args = _period_sql(start, end)
     rows = conn.execute(
         "SELECT case_id, control_number, cra, account_number, date_received, internal_target_date, "
         f"response_due_date, clock_state, state, final_outcome, escalation_reasons, {OUTCOME_SQL} AS shown_outcome "
-        "FROM cases WHERE tenant_id = %s ORDER BY (state = ANY(%s)) DESC, response_due_date ASC NULLS LAST, case_id LIMIT %s",
-        (tenant_id, OPEN_STATES, limit)).fetchall()
+        f"FROM cases WHERE tenant_id = %s{where} "
+        "ORDER BY (case_id IN (SELECT case_id FROM client_handoffs WHERE tenant_id = %s AND closed_at IS NULL)) DESC, "
+        "(state = ANY(%s)) DESC, response_due_date ASC NULLS LAST, case_id LIMIT %s",
+        [tenant_id, *args, tenant_id, OPEN_STATES, limit]).fetchall()
+    handoffs = _open_handoffs(conn, tenant_id)
     out = []
     for r in rows:
         r = dict(r)
         r["account"] = mask_account(r.pop("account_number"))
         r["completed"] = r["state"] in COMPLETED_STATES
         r["outcome"] = r.pop("shown_outcome") if r["completed"] else None
-        r["status"], r["status_detail"] = client_status(r["state"], r.pop("escalation_reasons"))
+        r["status"], r["status_detail"] = client_status(r["state"], r.pop("escalation_reasons"),
+                                                        handoffs.get(r["case_id"]))
+        r["needs_action"] = r["case_id"] in handoffs
         out.append(r)
     return demo_labels.with_labels(conn, tenant_id=tenant_id, rows=out)
 
@@ -114,7 +192,10 @@ def case_summary(conn, *, tenant_id: str, case_id: str) -> dict | None:
     r["account"] = mask_account(r.pop("account_number"))
     r["completed"] = r["state"] in COMPLETED_STATES
     r["outcome"] = r.pop("shown_outcome") if r["completed"] else None
-    r["status"], r["status_detail"] = client_status(r["state"], r.pop("escalation_reasons"))
+    from disputes.handoff import open_for
+    h = open_for(conn, tenant_id=tenant_id, case_id=case_id)
+    r["status"], r["status_detail"] = client_status(r["state"], r.pop("escalation_reasons"), h)
+    r["handoff"] = h
     r["demo"] = demo_labels.label_for(conn, tenant_id=tenant_id, case_id=case_id)
     return r
 

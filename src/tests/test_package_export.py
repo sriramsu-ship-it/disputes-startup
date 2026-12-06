@@ -251,6 +251,6 @@ def test_pdf_has_the_same_text_as_the_html(conn, seeded, tmp_path):
 
 
 def test_a_case_without_audit_events_is_not_presented_as_trusted(conn, seeded):
-    case(conn, "NOEV", "fraud")                       # demo data inserted directly: no audit events
+    case(conn, "NOEV", "out_of_scope")                # demo data inserted directly: no audit events
     html = render.render_export_html(export.build_export(conn, tenant_id=A, case_id="NOEV"))
     assert "No audit events are recorded for this case" in html

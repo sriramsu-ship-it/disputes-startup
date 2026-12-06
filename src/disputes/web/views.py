@@ -188,6 +188,19 @@ def available_actions(case: dict, role: Role) -> list[str]:
     return acts
 
 
+def handoff_view(conn, case: dict, role: Role) -> dict:
+    """R-42 panel data: the open handoff (if any), closed history, and what this role may do."""
+    from disputes import handoff
+    hist = handoff.history(conn, tenant_id=case["tenant_id"], case_id=case["case_id"])
+    open_ = next((h for h in hist if h["closed_at"] is None), None)
+    closed_state = case["state"] in handoff.CLOSED_STATES
+    lab = lambda h: {**h, "reason_label": handoff.REASON_LABELS.get(h["reason"], h["reason"])}  # noqa: E731
+    return {"open": lab(open_) if open_ else None, "history": [lab(h) for h in hist if h["closed_at"] is not None],
+            "can_open": role == Role.SUPERVISOR and not open_ and not closed_state,
+            "can_close": role == Role.SUPERVISOR and bool(open_),
+            "reasons": [(r, handoff.REASON_LABELS[r]) for r in handoff.REASONS]}
+
+
 def case_view(conn, b: cd.CaseBundle, *, role: Role, cfg) -> dict:
     w = cd.working_state(b)
     prior = None
@@ -222,6 +235,7 @@ def case_view(conn, b: cd.CaseBundle, *, role: Role, cfg) -> dict:
         "demo": demo_labels.label_for(conn, tenant_id=b.case["tenant_id"], case_id=b.case["case_id"]),
         "inv": investigation_panel(b, role=role, skip=cfg.investigation_checklist_skip),
         "esc": escalation_panel(conn, b, role),
+        "handoff": handoff_view(conn, b.case, role),
     }
 
 

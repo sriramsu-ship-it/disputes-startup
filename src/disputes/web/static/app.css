@@ -265,3 +265,6 @@ pre.json { white-space: pre-wrap; font-size: .8rem; background: var(--wash); pad
 /* UXF-4 account reveal */
 .reveal-form { display: inline; margin: 0 0 0 .3rem; }
 .btn-link { background: none; border: 0; padding: 0; color: var(--teal); text-decoration: underline; cursor: pointer; font: inherit; }
+/* R-42 client handoff */
+.handoff-panel { border-left: 4px solid var(--human); background: var(--human-bg); padding: .6rem .8rem; border-radius: var(--radius-s); margin: .5rem 0 1rem; }
+.handoff-panel p { margin: .3rem 0; }

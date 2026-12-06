@@ -401,6 +401,7 @@ def _run_steps(run: _Run) -> None:
         with run.conn.transaction():
             run.fields(priority=FRAUD_PRIORITY)
         _finish(run, outcome=Outcome.ESCALATED)
+        _auto_handoff(run)
         return
     if route == Route.ESCALATE_MULTI_ISSUE:
         run.add_reasons([E.MULTI_ISSUE], "classify")
@@ -692,6 +693,16 @@ def _finish(run: _Run, outcome: Outcome | None = None) -> None:
             detail["rules_version"] = run.decision.rules_version
         if cur != target.value:
             run.move(target, reason=",".join(r.value for r in run.reasons) or str(outcome or target), detail=detail)
+
+
+def _auto_handoff(run: _Run) -> None:
+    """R-42 / Q14: a case routed ID_FRAUD_SUSPECTED is handed to the client automatically, with no draft."""
+    from disputes import handoff
+    with run.conn.transaction():       # never leave an implicit transaction open on the worker's connection
+        if run.state() == S.ESCALATED and not handoff.open_for(run.conn, tenant_id=run.tenant_id,
+                                                                case_id=run.case_id):
+            handoff.open_handoff(run.conn, tenant_id=run.tenant_id, case_id=run.case_id,
+                                 reason="ID_FRAUD_SUSPECTED", actor_id=SYSTEM)
 
 
 def _escalate_on_error(run: _Run, exc: Exception) -> None:

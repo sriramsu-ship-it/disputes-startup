@@ -43,7 +43,7 @@ def test_completed_tile_equals_outcome_panel_and_case_list(conn, seeded, app_fac
     rows = portal.case_list(conn, tenant_id=A)
     assert sum(r["completed"] for r in rows) == d["completed"]
     assert {r["case_id"]: r["outcome"] for r in rows if r["completed"]}["P2"] == "OUT_OF_SCOPE"
-    page = login(TestClient(app_factory()), seeded, "u-client-a").get("/client").text
+    page = login(TestClient(app_factory()), seeded, "u-client-a").get("/client?period=all").text
     assert 'data-testid="completed-definition"' in page and "out of scope" in page.lower()
     assert "None completed yet" not in page
 
@@ -207,7 +207,8 @@ def test_pipeline_records_llm_suspicious_on_the_classification(conn, tenant):
 
 
 def test_client_sees_client_facing_statuses(conn, seeded, app_factory):
-    """PRD v1.3 §6.1 Q11 mapping; the audit export keeps internal states."""
+    """PRD v1.3 §6.1 Q11 mapping; the audit export keeps internal states. A fraud case is handed to the
+    client automatically (R-42), so its headline is "Needs your action"."""
     assert portal.client_status("INVESTIGATING") == ("Received", None)
     assert portal.client_status("ESCALATED", ["EVIDENCE_CONFLICT"]) == (
         "In review", "Escalated to a supervisor: evidence conflict")
@@ -216,8 +217,8 @@ def test_client_sees_client_facing_statuses(conn, seeded, app_factory):
     case(conn, "S1", "fraud")
     case(conn, "S2", "submitted")
     c = login(TestClient(app_factory()), seeded, "u-client-a")
-    page = c.get("/client").text
-    assert "Escalated to a supervisor: possible identity fraud" in page and "Response ready (not sent)" in page
+    page = c.get("/client?period=all").text
+    assert "Needs your action" in page and "Possible identity theft" in page and "Response ready (not sent)" in page
     assert "Submitted (stub)" not in page
     case_page = c.get("/client/cases/S2").text
     assert "Response ready (not sent)" in case_page and "Submitted (stub)" not in case_page
