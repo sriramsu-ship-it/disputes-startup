@@ -36,7 +36,7 @@ USERS = (  # user_id, email, display name, role, client tenant, staff tenants
     ("u-client-b", "viewer@card-b.example", "Client Viewer B (SYNTHETIC)", "CLIENT_VIEWER", TENANT_B, ()),
 )
 SCENARIOS = ("verify", "modify", "unaddressed", "draft_invalid", "fraud", "high", "at_risk", "breached",
-             "submitted", "out_of_scope")
+             "submitted", "out_of_scope", "corrected")
 
 
 @lru_cache(maxsize=1)
@@ -123,10 +123,14 @@ def make_case(conn, *, tenant_id: str, case_id: str, scenario: str = "verify", r
                  {"month": "2026-02", "cycle_date": "2026-02-28", "days_past_due": 41, "reported_rating": "1"}),
         Evidence("EV-CYCLE-2026-01", "cycle", "mock_sor", ev_t, _sha("c2601" + acct),
                  {"month": "2026-01", "cycle_date": "2026-01-31", "days_past_due": 0, "reported_rating": "0"}),
+        Evidence("EV-FURNISHING", "furnishing", "mock_sor", ev_t, _sha("furn" + acct),   # R-55
+                 {"account_number": acct, "furnished_to": ["SYNTH-CRA-1", "SYNTH-CRA-2", "SYNTH-CRA-3"],
+                  "sending_cra": "SYNTH-CRA-1", "sending_cra_furnished": True, "by_cra": {}}),
     ]
-    reported = "2" if scenario == "modify" else "1"
+    modify = scenario in ("modify", "corrected")
+    reported = "2" if modify else "1"
     comparison = [MonthComparison("2026-02", 41, "1", reported,
-                                  MonthResult.MISMATCH if scenario == "modify" else MonthResult.MATCH,
+                                  MonthResult.MISMATCH if modify else MonthResult.MATCH,
                                   ("EV-CYCLE-2026-02",))]
     i1 = text.find(QUOTE_1)
     i2 = text.find(QUOTE_2)
@@ -143,7 +147,7 @@ def make_case(conn, *, tenant_id: str, case_id: str, scenario: str = "verify", r
     corrections: tuple = ()
     firings = [RuleFiring("R-10.VERIFY", "1.0.0", "VERIFIED_AS_REPORTED", ("EV-CYCLE-2026-02",),
                           "all disputed months MATCH; every claim CONTRADICTED")]
-    if scenario == "modify":
+    if modify:
         outcome = Outcome.MODIFY
         corrections = (Correction("2026-02", "payment_rating", "2", "1"),)
         firings = [RuleFiring("R-10.MODIFY", "1.0.0", "MODIFY", ("EV-CYCLE-2026-02",), "2026-02 MISMATCH")]
@@ -219,7 +223,7 @@ def make_case(conn, *, tenant_id: str, case_id: str, scenario: str = "verify", r
     if scenario == "fraud":                     # R-42: routed ID_FRAUD_SUSPECTED -> handed to the client
         from disputes import handoff
         handoff.open_handoff(conn, tenant_id=tenant_id, case_id=case_id, reason="ID_FRAUD_SUSPECTED")
-    if scenario == "submitted":
+    if scenario in ("submitted", "corrected"):   # corrected: MODIFY approved -> R-56 corrections for 3 bureaus
         from disputes.contracts_bridge import StubResponseSink
         from disputes.web import actions as act
         spec = act.Actor("u-spec", act.Role.SPECIALIST, "Sam Okafor (SYNTHETIC)")

@@ -234,6 +234,7 @@ def case_view(conn, b: cd.CaseBundle, *, role: Role, cfg) -> dict:
         "timeline": timeline(conn, b.case),
         "demo": demo_labels.label_for(conn, tenant_id=b.case["tenant_id"], case_id=b.case["case_id"]),
         "inv": investigation_panel(b, role=role, skip=cfg.investigation_checklist_skip),
+        "corr": corrections_panel(conn, b.case),
         "esc": escalation_panel(conn, b, role),
         "handoff": handoff_view(conn, b.case, role),
     }
@@ -392,3 +393,66 @@ def escalation_panel(conn, b: cd.CaseBundle, role: Role) -> dict | None:
         "days": days, "days_text": days_text, "can_note": role in (Role.SPECIALIST, Role.SUPERVISOR),
         "open_manual": lead in _CLAIM_REASONS,
     }
+
+
+# ---------------------------------------------------------------- R-56 corrections (docs/ux/r56-r57-r59-design-notes.md)
+_MON = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+CORRECTION_CHIP = {"GENERATED": "chip-soft", "CONFIRMED_NEXT_CYCLE": "clock-ON_TRACK chip",
+                   "MISMATCH_NEXT_CYCLE": "clock-BREACHED chip", "CANCELLED": "chip-muted"}
+
+
+def month_words(ym: str | None) -> str:
+    try:
+        return f"{_MON[int(ym[5:7]) - 1]} {ym[:4]}"
+    except (TypeError, ValueError, IndexError):
+        return ym or ""
+
+
+def _day(d) -> str:
+    return f"{d.day} {_MON[d.month - 1]}" if isinstance(d, (date, datetime)) else ""
+
+
+def change_lines(changes: list[dict]) -> list[str]:
+    from disputes.corrections import FIELD_LABELS
+    out = []
+    for c in changes or []:
+        if c.get("field") == "account":
+            out.append("Account: reported → deleted")
+        else:
+            out.append(f"{month_words(c.get('month'))}: {FIELD_LABELS.get(c.get('field'), c.get('field'))} "
+                       f"{c.get('from') or '—'} → {c.get('to')}")
+    return out
+
+
+def corrections_panel(conn, case: dict, *, client: bool = False) -> dict | None:
+    """R-56 panel for MODIFY or DELETE cases; None otherwise (no empty panel, UX-56.1)."""
+    from disputes import corrections as co
+    rows = co.for_case(conn, tenant_id=case["tenant_id"], case_id=case["case_id"])
+    if not rows:
+        return None
+    t = co.tally(rows)
+
+    def view(r):
+        sor = r["channel"] == "SOR_UPDATE_INSTRUCTION"
+        bureau = ("Your system of record" if client else "Client's system of record") if sor else co.cra_display(r["cra"])
+        if r["cra"] and r["cra"] == case.get("cra"):
+            bureau += " (sent the dispute)"
+        what = change_lines(r["changes"])
+        if sor:
+            what = [", ".join(month_words(m) for m in r["record"].get("months") or []) or "Account"]
+            what[0] += f"; next cycle (expected {_day(r['expected_file_date'])})"
+        return {"id": r["correction_id"], "bureau": bureau, "how": co.CHANNEL_LABELS[r["channel"]], "what": what,
+                "state": r["state"], "status": co.STATE_LABELS[r["state"]], "chip": CORRECTION_CHIP[r["state"]],
+                "since": _day(r["state_at"]), "version": r["package_version"], "stub": r["channel"] == "AUD_STUB",
+                "reason": r["state_reason"] if r["state"] == "CANCELLED" else None,
+                "by": None if client else f"{r['state_by']} ({(r['state_role'] or '').lower()})"}
+
+    current = [view(r) for r in rows if r["package_version"] == t["version"]]
+    earlier: dict[int, list] = {}
+    for r in rows:
+        if r["package_version"] != t["version"]:
+            earlier.setdefault(r["package_version"], []).append(view(r))
+    return {"tally": t, "heading": f"Corrections: {t['bureaus']} bureau{'s' if t['bureaus'] != 1 else ''}, "
+                                   f"{t['confirmed']} confirmed next cycle",
+            "rows": current, "earlier": [{"version": v, "rows": rs, "cancelled": sum(x["state"] == "CANCELLED" for x in rs)}
+                                         for v, rs in sorted(earlier.items())]}

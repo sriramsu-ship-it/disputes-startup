@@ -117,6 +117,18 @@ def _investigation(conn, b) -> dict:
             "table_note": f"Required-steps table: {inv.TABLE} v{table['table_version']}, placeholder, not verified (R-35)."}
 
 
+def _corrections(conn, case: dict) -> list[dict]:
+    """R-56: every correction (cancelled ones included), in the client copy too."""
+    from disputes import corrections as co
+    from disputes.web.views import change_lines
+    return [{"correction_id": r["correction_id"], "package_version": r["package_version"],
+             "bureau": co.cra_display(r["cra"]) if r["cra"] else "Client's system of record",
+             "channel": r["channel"], "channel_label": co.CHANNEL_LABELS[r["channel"]],
+             "changes": change_lines(r["changes"]), "state": r["state"], "state_label": co.STATE_LABELS[r["state"]],
+             "state_at": r["state_at"], "state_reason": r["state_reason"], "effective_cycle": r["effective_cycle"]}
+            for r in co.for_case(conn, tenant_id=case["tenant_id"], case_id=case["case_id"])]
+
+
 def _client_view(out: dict) -> dict:
     out["timeline"] = [{k: v for k, v in e.items() if k != "payload"} | {"payload": "omitted in client copy"}
                        for e in out["timeline"]]
@@ -211,6 +223,7 @@ def build_export(conn, *, tenant_id: str, case_id: str, masked: bool = False) ->
         "reference_tables": _ref_versions(),
         "hash_chain": chain_status(conn, tenant_id=tenant_id, case_id=case_id),
         "investigation": _investigation(conn, b),
+        "corrections": _corrections(conn, case),
         "anchor": anchor_status(events),
     }
     out = to_jsonable(out)

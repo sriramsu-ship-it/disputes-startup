@@ -29,7 +29,7 @@ import secrets
 import time
 import traceback
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -172,7 +172,7 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     templates = Jinja2Templates(directory=HERE / "templates")
     templates.env.globals.update(label=views.label, mask_account=mask_account,
-                                 reason_codes=act.REASON_CODES)
+                                 reason_codes=act.REASON_CODES, month_words=views.month_words)
     templates.env.filters["tojson_pretty"] = lambda v: json.dumps(v, indent=2, sort_keys=True, default=str,
                                                                   ensure_ascii=False)
     if not any(isinstance(f, PiiMaskingFilter) for f in req_log.filters):
@@ -566,17 +566,30 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
         return await handle(request, work)
 
     @app.get("/ops/t/{tenant_id}/queue", response_class=HTMLResponse)
-    async def ops_queue(request: Request, tenant_id: str, state: str = "OPEN", flag: str = ""):
+    async def ops_queue(request: Request, tenant_id: str, state: str = "OPEN", flag: str = "", view: str = ""):
         def work(conn, ctx):
+            from disputes import corrections as co
             staff(ctx)
             require_tenant(conn, ctx, request, tenant_id)
-            states = (views.OPEN_STATES if state == "OPEN" else None if state == "ALL"
-                      else [state] if state in views.STATE_LABELS else views.OPEN_STATES)
-            rows = demo_labels.with_labels(conn, tenant_id=tenant_id, rows=repo.list_cases(
-                conn, tenant_id=tenant_id, states=states, flag=flag or None))
+            unconfirmed = co.unconfirmed_by_case(conn, tenant_id=tenant_id)     # R-56 queue view (UX-56.4)
+            if view == "corrections":
+                rows = [dict(r) for r in repo.list_cases(conn, tenant_id=tenant_id, states=None)
+                        if r["case_id"] in unconfirmed]
+                for r in rows:
+                    u = unconfirmed[r["case_id"]]
+                    r["corr"] = {**u, "where": f"Correction generated, {u['open_n']} of {u['n']} bureau"
+                                               f"{'s' if u['n'] != 1 else ''} unconfirmed",
+                                 "next": views._day(u["expected"])}
+                rows.sort(key=lambda r: (r["corr"]["expected"] or date.max, r["case_id"]))
+            else:
+                states = (views.OPEN_STATES if state == "OPEN" else None if state == "ALL"
+                          else [state] if state in views.STATE_LABELS else views.OPEN_STATES)
+                rows = repo.list_cases(conn, tenant_id=tenant_id, states=states, flag=flag or None)
+            rows = demo_labels.with_labels(conn, tenant_id=tenant_id, rows=rows)
             tname = conn.execute("SELECT display_name FROM tenants WHERE tenant_id = %s", (tenant_id,)).fetchone()
             return Page("ops_queue.html", {"tenant_id": tenant_id, "tenant_name": tname["display_name"],
-                                           "rows": rows, "state": state, "flag": flag,
+                                           "rows": rows, "state": state, "flag": flag, "view": view,
+                                           "corrections_n": len(unconfirmed),
                                            "states": list(views.STATE_LABELS), "flags": _flags()})
         return await handle(request, work)
 
@@ -593,6 +606,23 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
                                       "open_manual": open_manual, "mform_for": mform_for,
                                       **({"evidence": views.evidence_rows(b, reveal=True)} if revealed else {}),
                                       "idle_cutoff_s": ctx.cfg.idle_cutoff_s}, status)
+
+    @app.get("/ops/t/{tenant_id}/cases/{case_id}/corrections/{correction_id}", response_class=HTMLResponse)
+    async def ops_aud_stub(request: Request, tenant_id: str, case_id: str, correction_id: str):
+        """R-56: the placeholder AUD record, R-47 banner and "NOT SENT" heading (R-53)."""
+        def work(conn, ctx):
+            from disputes import corrections as co
+            staff(ctx)
+            require_tenant(conn, ctx, request, tenant_id)
+            c = repo.get_case(conn, tenant_id=tenant_id, case_id=case_id)
+            r = co.get(conn, tenant_id=tenant_id, case_id=case_id, correction_id=correction_id)
+            if r is None or r["channel"] != "AUD_STUB":
+                raise HttpError(404, "No such correction record.")
+            return Page("ops_aud_stub.html", {"tenant_id": tenant_id, "c": c, "r": r["record"],
+                                              "cra": co.cra_display(r["cra"]),
+                                              "what": views.change_lines(r["changes"]),
+                                              "status": co.STATE_LABELS[r["state"]]})
+        return await handle(request, work)
 
     @app.get("/ops/t/{tenant_id}/cases/{case_id}", response_class=HTMLResponse)
     async def ops_case(request: Request, tenant_id: str, case_id: str, notice: str = "", open: str = ""):
@@ -855,14 +885,18 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
         return s
 
     @app.get("/client", response_class=HTMLResponse)
-    async def client_home(request: Request, period: str = ""):
+    async def client_home(request: Request, period: str = "", corr: str = ""):
         def work(conn, ctx):
+            from disputes import corrections as co
             t = client_only(ctx)
             tname = conn.execute("SELECT display_name FROM tenants WHERE tenant_id = %s", (t,)).fetchone()
             key = portal.parse_period(period or portal.current_period())[0]
             return Page("client_dashboard.html", {"tenant_name": tname["display_name"],
                                                   "dash": portal.dashboard(conn, tenant_id=t, period=key),
-                                                  "cases": portal.case_list(conn, tenant_id=t, period=key),
+                                                  "cases": portal.case_list(conn, tenant_id=t, period=key,
+                                                                            corr=corr or None),
+                                                  "corr": co.client_summary(conn, tenant_id=t, today=views.local_today()),
+                                                  "corr_filter": corr if corr in ("waiting", "older") else None,
                                                   "needs_action": portal.needs_action(conn, tenant_id=t),
                                                   "periods": portal.period_options(), "period": key,
                                                   # R-40: computed live on each request, so never stale
@@ -878,7 +912,8 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
             client_read(conn, ctx, t, case_id, "client_case_view")
             return Page("client_case.html", {"c": s, "timeline": portal.client_timeline(
                                                  views.timeline(conn, case, client_view=True)),
-                                             "ruler": views.deadline_ruler(case)})
+                                             "ruler": views.deadline_ruler(case),
+                                             "corr": views.corrections_panel(conn, case, client=True)})
         return await handle(request, work)
 
     @app.get("/client/cases/{case_id}/export.{fmt}")

@@ -1,0 +1,12 @@
+{
+  "table_id": "cra_labels",
+  "table_version": "0.1.0",
+  "verified": false,
+  "source": "NONE - written by the developer on 2026-12-06 per the PM ruling on R-55/R-56 (keep the synthetic CRA labels; keep the mapping in one table so a pilot can swap in real CRA identifiers). Not reviewed by counsel.",
+  "source_note": "Maps the synthetic CRA label used in fixtures, packages and AUD stubs to the text shown in the UI and, for a pilot, a real CRA identifier. real_cra_id stays null in synthetic mode; no real bureau is named anywhere in the demo.",
+  "entries": [
+    {"label": "SYNTH-CRA-1", "display": "SYNTH-CRA-1", "real_cra_id": null},
+    {"label": "SYNTH-CRA-2", "display": "SYNTH-CRA-2", "real_cra_id": null},
+    {"label": "SYNTH-CRA-3", "display": "SYNTH-CRA-3", "real_cra_id": null}
+  ]
+}

@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}AUD placeholder {{ c.cra }}{% endblock %}
+{% block content %}
+<article class="panel aud-stub" data-testid="aud-stub">
+  <p class="banner-line" data-testid="r47-banner">{{ r.banner }}</p>
+  <h1>NOT SENT</h1>
+  <p class="sub">Correction record AUD, placeholder (not sent). Schema {{ r.schema_version }} ({{ r.schema_status }}): an illustration of what would go to {{ cra }}, not the e-OSCAR format.</p>
+  <dl class="kv">
+    <dt>Case</dt><dd><a href="/ops/t/{{ tenant_id }}/cases/{{ c.case_id }}#corrections">{{ c.case_id }}</a></dd>
+    <dt>Bureau</dt><dd>{{ cra }}</dd>
+    <dt>Account</dt><dd>{{ mask_account(r.account_number) }}</dd>
+    <dt>Action</dt><dd>{{ 'Delete the account' if r.action == 'DELETE' else 'Modify' }}</dd>
+    <dt>What changes</dt><dd>{% for w in what %}{{ w }}<br>{% endfor %}</dd>
+    <dt>Effective cycle</dt><dd>{{ month_words(r.effective_cycle) }}</dd>
+    <dt>Related dispute</dt><dd class="mono">{{ r.related_control_number }}</dd>
+    <dt>Status</dt><dd>{{ status }}</dd>
+  </dl>
+</article>
+{% endblock %}
