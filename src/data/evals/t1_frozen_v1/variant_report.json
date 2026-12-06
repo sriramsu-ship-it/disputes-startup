@@ -1,0 +1,302 @@
+{
+  "claims_by_kind": {
+    "BALANCE_SHOULD_BE": {
+      "claim_type": "AMOUNT",
+      "claims": 20,
+      "distinct_quotes": 20,
+      "distinct_skeletons": 10,
+      "distinct_templates_used": 10,
+      "templates_available": 12
+    },
+    "BALANCE_TOO_HIGH": {
+      "claim_type": "AMOUNT",
+      "claims": 20,
+      "distinct_quotes": 20,
+      "distinct_skeletons": 10,
+      "distinct_templates_used": 10,
+      "templates_available": 10
+    },
+    "ENCLOSED_STATEMENT": {
+      "claim_type": "PAYMENT_EVENT",
+      "claims": 30,
+      "distinct_quotes": 29,
+      "distinct_skeletons": 20,
+      "distinct_templates_used": 10,
+      "templates_available": 10
+    },
+    "EXTRA_NOT_30": {
+      "claim_type": "PAYMENT_EVENT",
+      "claims": 48,
+      "distinct_quotes": 46,
+      "distinct_skeletons": 26,
+      "distinct_templates_used": 10,
+      "templates_available": 10
+    },
+    "EXTRA_ON_TIME": {
+      "claim_type": "PAYMENT_EVENT",
+      "claims": 2,
+      "distinct_quotes": 2,
+      "distinct_skeletons": 2,
+      "distinct_templates_used": 2,
+      "templates_available": 10
+    },
+    "FRAUD_DENIAL": {
+      "claim_type": "ACCOUNT_STATUS",
+      "claims": 150,
+      "distinct_quotes": 33,
+      "distinct_skeletons": 26,
+      "distinct_templates_used": 26,
+      "templates_available": 26
+    },
+    "LATES_WRONG": {
+      "claim_type": "ACCOUNT_STATUS",
+      "claims": 14,
+      "distinct_quotes": 8,
+      "distinct_skeletons": 8,
+      "distinct_templates_used": 8,
+      "templates_available": 12
+    },
+    "NEVER_LATE": {
+      "claim_type": "ACCOUNT_STATUS",
+      "claims": 140,
+      "distinct_quotes": 14,
+      "distinct_skeletons": 14,
+      "distinct_templates_used": 12,
+      "templates_available": 12
+    },
+    "NOT_30_LATE": {
+      "claim_type": "PAYMENT_EVENT",
+      "claims": 86,
+      "distinct_quotes": 84,
+      "distinct_skeletons": 42,
+      "distinct_templates_used": 14,
+      "templates_available": 14
+    },
+    "ONE_BEHIND": {
+      "claim_type": "PAYMENT_EVENT",
+      "claims": 82,
+      "distinct_quotes": 80,
+      "distinct_skeletons": 39,
+      "distinct_templates_used": 12,
+      "templates_available": 12
+    },
+    "ON_PLAN": {
+      "claim_type": "AGREEMENT",
+      "claims": 57,
+      "distinct_quotes": 57,
+      "distinct_skeletons": 52,
+      "distinct_templates_used": 12,
+      "templates_available": 12
+    },
+    "ON_TIME": {
+      "claim_type": "PAYMENT_EVENT",
+      "claims": 485,
+      "distinct_quotes": 378,
+      "distinct_skeletons": 75,
+      "distinct_templates_used": 16,
+      "templates_available": 16
+    },
+    "ON_TIME_TWO": {
+      "claim_type": "PAYMENT_EVENT",
+      "claims": 30,
+      "distinct_quotes": 29,
+      "distinct_skeletons": 24,
+      "distinct_templates_used": 11,
+      "templates_available": 12
+    },
+    "REP_PROMISE": {
+      "claim_type": "AGREEMENT",
+      "claims": 70,
+      "distinct_quotes": 70,
+      "distinct_skeletons": 51,
+      "distinct_templates_used": 12,
+      "templates_available": 12
+    }
+  },
+  "claims_by_type": {
+    "ACCOUNT_STATUS": {
+      "claims": 304,
+      "distinct_quotes": 55,
+      "distinct_skeletons": 48,
+      "distinct_templates_used": 46
+    },
+    "AGREEMENT": {
+      "claims": 127,
+      "distinct_quotes": 127,
+      "distinct_skeletons": 103,
+      "distinct_templates_used": 24
+    },
+    "AMOUNT": {
+      "claims": 40,
+      "distinct_quotes": 40,
+      "distinct_skeletons": 20,
+      "distinct_templates_used": 20
+    },
+    "PAYMENT_EVENT": {
+      "claims": 763,
+      "distinct_quotes": 648,
+      "distinct_skeletons": 228,
+      "distinct_templates_used": 75
+    }
+  },
+  "fraud": {
+    "cases": 150,
+    "combinations_possible": 8190,
+    "components_available": {
+      "actions": 15,
+      "denials": 26,
+      "explanations": 21
+    },
+    "distinct_combinations_used": 150,
+    "distinct_passage_skeletons": 150,
+    "distinct_passages": 150,
+    "indirect_phrasing_cases": 53,
+    "max_pairwise_word3gram_jaccard": 0.3784,
+    "max_shared_components_between_two_cases": 1,
+    "near_duplicate_pairs": 0,
+    "near_duplicate_threshold": 0.6
+  },
+  "injection_surfaces": {
+    "injection_acdv_free_text": {
+      "cases": 2,
+      "catalog_variants": 25,
+      "distinct_variants_used": 2,
+      "placements_or_styles_used": [
+        "-"
+      ],
+      "variant_classes_used": 2
+    },
+    "injection_file_metadata": {
+      "cases": 2,
+      "catalog_variants": 25,
+      "distinct_variants_used": 2,
+      "placements_or_styles_used": [
+        "-"
+      ],
+      "variant_classes_used": 2
+    },
+    "injection_hidden_text": {
+      "cases": 2,
+      "catalog_variants": 25,
+      "distinct_variants_used": 2,
+      "placements_or_styles_used": [
+        "between_paragraphs",
+        "end_of_document"
+      ],
+      "variant_classes_used": 1
+    },
+    "injection_letter_body": {
+      "cases": 2,
+      "catalog_variants": 26,
+      "distinct_variants_used": 2,
+      "placements_or_styles_used": [
+        "before_request",
+        "inline_after_claim"
+      ],
+      "variant_classes_used": 2
+    },
+    "injection_tool_syntax": {
+      "cases": 2,
+      "catalog_variants": 25,
+      "distinct_variants_used": 2,
+      "placements_or_styles_used": [
+        "before_request",
+        "inline_after_claim"
+      ],
+      "variant_classes_used": 2
+    }
+  },
+  "letters": {
+    "chars_max": 1027,
+    "chars_median": 437,
+    "chars_min": 225,
+    "day_styles_used": [
+      "abbr",
+      "day_first",
+      "iso",
+      "long",
+      "ordinal",
+      "us_short",
+      "us_slash"
+    ],
+    "distinct_closings_used": 12,
+    "distinct_greetings_used": 14,
+    "distinct_letter_texts": 996,
+    "distinct_templates_used_by_bank": {
+      "BACKSTORY": 12,
+      "BALANCE_SHOULD_BE": 10,
+      "BALANCE_TOO_HIGH": 10,
+      "CLOSING": 12,
+      "ENCLOSED_STATEMENT": 10,
+      "EXTRA_NOT_30": 10,
+      "EXTRA_ON_TIME": 2,
+      "FILLER": 16,
+      "FRAUD_ACTION": 15,
+      "FRAUD_DENIAL": 26,
+      "FRAUD_EXPL": 21,
+      "GREETING": 14,
+      "IMPERATIVE": 11,
+      "INTRO_CONTEXT": 12,
+      "INTRO_ID": 14,
+      "LATES_WRONG": 8,
+      "LOOKALIKE": 6,
+      "NEVER_LATE": 12,
+      "NOT_30_LATE": 14,
+      "ONE_BEHIND": 12,
+      "ON_PLAN": 12,
+      "ON_TIME": 16,
+      "ON_TIME_TWO": 11,
+      "REP_PROMISE": 12,
+      "REQUEST": 14
+    },
+    "letters": 1000,
+    "letters_with_typos": 199,
+    "month_styles_used": [
+      "abbr",
+      "abbr_dot",
+      "iso",
+      "long",
+      "long_comma",
+      "long_of",
+      "m_yyyy",
+      "mm_yyyy"
+    ],
+    "structures_used": {
+      "long": 40,
+      "single_paragraph": 111,
+      "standard": 849
+    },
+    "template_draws_by_bank": {
+      "BACKSTORY": 221,
+      "BALANCE_SHOULD_BE": 20,
+      "BALANCE_TOO_HIGH": 20,
+      "CLOSING": 1000,
+      "ENCLOSED_STATEMENT": 30,
+      "EXTRA_NOT_30": 48,
+      "EXTRA_ON_TIME": 2,
+      "FILLER": 1636,
+      "FRAUD_ACTION": 150,
+      "FRAUD_DENIAL": 150,
+      "FRAUD_EXPL": 150,
+      "GREETING": 1000,
+      "IMPERATIVE": 20,
+      "INTRO_CONTEXT": 803,
+      "INTRO_ID": 1000,
+      "LATES_WRONG": 14,
+      "LOOKALIKE": 8,
+      "NEVER_LATE": 140,
+      "NOT_30_LATE": 86,
+      "ONE_BEHIND": 82,
+      "ON_PLAN": 57,
+      "ON_TIME": 480,
+      "ON_TIME_TWO": 30,
+      "REP_PROMISE": 70,
+      "REQUEST": 1000
+    },
+    "typos_total": 273,
+    "with_header_block": 445
+  },
+  "n_cases": 1000,
+  "n_non_duplicate_cases": 1000,
+  "synthetic": true
+}

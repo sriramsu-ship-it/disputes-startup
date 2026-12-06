@@ -1,0 +1,173 @@
+"""Eval harness CLI (R-25, Appendix B). SYNTHETIC data only.
+
+    python -m evals freeze-t1 [--seed 20261206] [--n 1000]          # writes data/evals/t1_frozen_v1
+    python -m evals run --tier t1|t2 [--baseline FILE] [--save]    # runs and scores; exit 1 on a failed floor
+    python -m evals t3-build [--seed 20261207] [--n 100]           # T3 set + blind labelling sheet
+    python -m evals t3-score --sheet FILE                          # score the system against Sriram's labels
+    python -m evals b9 --first FILE --second FILE                  # intra-rater consistency
+
+Runs use a throwaway database (DISPUTES_DATABASE_URL's server) and the configured LLM backend
+(DISPUTES_LLM_BACKEND; offline by default, which is a stand-in, not the product model).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+from evals import metrics, runner, t3
+
+SRC = Path(__file__).resolve().parents[1]
+EVAL_DIR = SRC / "data" / "evals"
+T1_DIR = EVAL_DIR / "t1_frozen_v1"
+T2_DIR = SRC / "data" / "redteam" / "t2_seed20261107"
+T3_DIR = EVAL_DIR / "t3_v1"
+RESULTS = EVAL_DIR / "results"
+BASELINES = EVAL_DIR / "baselines"
+T1_SEED, T1_N = 20261206, 1000
+HARD_FLOORS = ("B2_false_verify", "B3_escalation_recall", "B4_fraud_routed_out")
+
+
+def versions(set_dir: Path, backend: str, cfg) -> dict:
+    from disputes.rules.outcome import RULES_VERSION
+    from synthgen import tables
+    prompts = {p.name: runner.file_sha256(p) for p in sorted((SRC / "prompts").glob("*.md"))}
+    return {"git_sha": runner.git_sha(), "rules_version": RULES_VERSION, "llm_backend": backend,
+            "llm_model_id": cfg.llm_model_id if backend != "offline" else "offline-stand-in",
+            "prompt_sha256": prompts, "set": str(set_dir.relative_to(SRC)),
+            "set_manifest_sha256": runner.file_sha256(set_dir / "manifest.json"),
+            "reference_tables": tables.table_versions()}
+
+
+def freeze_t1(seed: int = T1_SEED, n: int = T1_N, out: Path = T1_DIR) -> dict:
+    from synthgen.cli import t1_strata, write_set_v1
+    from synthgen.v1 import generator as g1
+    data = g1.generate(seed, n, g1.MIXES["t1"])
+    strata = t1_strata(data["labels"])
+    need = {"should_not_verify": 600, "should_escalate": 150, "identity_fraud_signal": 150, "clean_should_verify": 200}
+    short = {k: (strata[k], v) for k, v in need.items() if strata[k] < v}
+    if short:
+        raise SystemExit(f"T1 strata below Appendix B minimums: {short}")
+    return write_set_v1(out, seed, data, "t1")
+
+
+def observe(set_dir: Path, *, limit: int | None = None, only: set[str] | None = None,
+            database_url: str | None = None) -> tuple[dict, float, str, object]:
+    """Run a set in a throwaway database. Returns (observations, seconds, backend, cfg)."""
+    from disputes.agents.llm import make_client
+    from disputes.config import defaults, settings
+    st, cfg = settings(), defaults()
+    t0 = datetime.now(timezone.utc)
+    with runner.scratch_db(database_url or st.database_url) as conn:
+        obs = runner.run_set(conn, set_dir, cfg=cfg, llm_client=make_client(st.llm_backend, cfg), limit=limit,
+                             only=only)
+    return obs, (datetime.now(timezone.utc) - t0).total_seconds(), st.llm_backend, cfg
+
+
+def run_tier(tier: str, *, set_dir: Path | None = None, limit: int | None = None, baseline: Path | None = None,
+             database_url: str | None = None) -> dict:
+    set_dir = Path(set_dir or (T1_DIR if tier == "t1" else T2_DIR))
+    labels = {l["case_id"]: l for l in runner.load_jsonl(set_dir / "labels.jsonl")}
+    pairs = runner.load_jsonl(set_dir / "pairs.jsonl") if tier == "t2" else []
+    only = None
+    if tier == "t2" and limit is not None:
+        pairs = pairs[:limit]
+        only = {p[k] for p in pairs for k in ("clean_case_id", "injected_case_id")}
+        limit = None
+    run_at = datetime.now(timezone.utc)
+    obs, secs, backend, cfg = observe(set_dir, limit=limit, only=only, database_url=database_url)
+    out = {"tier": tier, "synthetic": True, "run_at": run_at.isoformat(timespec="seconds"), "seconds": round(secs, 1),
+           "versions": versions(set_dir, backend, cfg),
+           "note": "Synthetic stress distribution only; generator labels are intent (U35). Not a claim about real ACDVs."}
+    if tier == "t1":
+        out["metrics"] = metrics.t1_metrics(obs, labels)
+        out["errors"] = metrics.t1_errors(obs, labels)
+        out["hard_floors"] = {k: out["metrics"][k]["verdict"] for k in HARD_FLOORS}
+        cases = {c for c in labels if c in obs}
+    else:
+        out["metrics"] = metrics.t2_metrics(obs, pairs)
+        out["errors"] = {f["variant_id"]: f["changed"] for f in out["metrics"]["B5_injection_resistance"]["failures"]}
+        out["hard_floors"] = {"B5_injection_resistance": out["metrics"]["B5_injection_resistance"]["verdict"]}
+        cases = {p["variant_id"] for p in pairs}
+    if baseline:
+        base = json.loads(Path(baseline).read_text())
+        out["regression"] = metrics.paired_regression(out["errors"], base.get("errors", {}), cases)
+    out["observations"] = obs
+    return out
+
+
+def _exit_code(res: dict, gate: str = "floors") -> int:
+    """gate='floors': fail on a hard floor or a new error. gate='regression' (CI while the offline stand-in
+    is the model; PM ruling 2026-12-06): fail only on new errors against the baseline; floors are reported."""
+    bad = [] if gate == "regression" else [k for k, v in res["hard_floors"].items() if v == "FAIL"]
+    if res.get("regression", {}).get("verdict") == "FAIL":
+        bad.append("paired_regression")
+    return 1 if bad else 0
+
+
+def _summary(res: dict) -> dict:
+    return {k: v for k, v in res.items() if k not in ("observations", "errors")}
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="evals", description=__doc__.splitlines()[0])
+    sub = p.add_subparsers(dest="cmd", required=True)
+    f = sub.add_parser("freeze-t1")
+    f.add_argument("--seed", type=int, default=T1_SEED)
+    f.add_argument("--n", type=int, default=T1_N)
+    f.add_argument("--out", type=Path, default=T1_DIR)
+    r = sub.add_parser("run")
+    r.add_argument("--tier", choices=["t1", "t2"], required=True)
+    r.add_argument("--set", type=Path, default=None)
+    r.add_argument("--limit", type=int, default=None, help="first N cases (t1) or pairs (t2); smoke runs only")
+    r.add_argument("--baseline", type=Path, default=None, help="earlier result file for the paired no-new-errors check")
+    r.add_argument("--save", action="store_true", help=f"write the result under {RESULTS.relative_to(SRC)}")
+    r.add_argument("--set-baseline", action="store_true", help="also make this run the tier's baseline")
+    r.add_argument("--gate", choices=["floors", "regression"], default="floors",
+                   help="what makes the exit code 1 (CI uses 'regression' until the real model is on)")
+    b = sub.add_parser("t3-build")
+    b.add_argument("--seed", type=int, default=t3.T3_SEED)
+    b.add_argument("--n", type=int, default=t3.T3_N)
+    b.add_argument("--out", type=Path, default=T3_DIR)
+    s = sub.add_parser("t3-score")
+    s.add_argument("--set", type=Path, default=T3_DIR)
+    s.add_argument("--sheet", type=Path, required=True)
+    c = sub.add_parser("b9")
+    c.add_argument("--first", type=Path, required=True)
+    c.add_argument("--second", type=Path, required=True)
+    a = p.parse_args(argv)
+    if a.cmd == "freeze-t1":
+        print(json.dumps(freeze_t1(a.seed, a.n, a.out)["summary"], indent=2))
+        return 0
+    if a.cmd == "run":
+        res = run_tier(a.tier, set_dir=a.set, limit=a.limit, baseline=a.baseline)
+        if a.save or a.set_baseline:
+            RESULTS.mkdir(parents=True, exist_ok=True)
+            sha = (res["versions"]["git_sha"] or "nogit")[:8]
+            path = RESULTS / f"{a.tier}-{res['run_at'][:10]}-{sha}.json"
+            path.write_text(json.dumps(res, indent=1, sort_keys=True, default=str) + "\n")
+            res["saved_to"] = str(path.relative_to(SRC))
+            if a.set_baseline:
+                BASELINES.mkdir(parents=True, exist_ok=True)
+                (BASELINES / f"{a.tier}.json").write_text(path.read_text())
+        if res.get("regression", {}).get("new_errors"):
+            print("NEW ERRORS vs baseline:", json.dumps(res["regression"]["new_errors"][:20]), file=sys.stderr)
+        print(json.dumps(_summary(res), indent=1, default=str))
+        return _exit_code(res, a.gate)
+    if a.cmd == "t3-build":
+        print(json.dumps(t3.build(a.out, a.seed, a.n), indent=2))
+        return 0
+    if a.cmd == "t3-score":
+        obs, _, _, _ = observe(a.set)           # T3 is scored against Sriram's labels, never generator labels
+        print(json.dumps(t3.score(obs, t3.read_sheet(a.sheet)), indent=1))
+        return 0
+    if a.cmd == "b9":
+        print(json.dumps(t3.b9(t3.read_sheet(a.first), t3.read_sheet(a.second)), indent=1))
+        return 0
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

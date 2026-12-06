@@ -1,0 +1,82 @@
+{
+  "banner": "SYNTHETIC TEST DATA - NOT REAL PEOPLE, ACCOUNTS OR BUREAU RECORDS. Placeholder schema and codes (U6).",
+  "files_sha256": {
+    "acdvs.jsonl": "0941c0d6f4773101a9e04d23f9a38065b93104d134207b0f8dfcc4a69d6f1376",
+    "labels.jsonl": "a93627c6b6d44aa5f420e74e093b781a8ec69111de038af614d958d833542ece",
+    "sor_accounts.jsonl": "c6977ed889b93dbe0d335280a10cabbb4291cebeabb6034711f08085d9eb6b70",
+    "variant_report.json": "d78acac40af4548558d0fa0c28404df4091ae85923c2b247ad89f0d512ed2cdf"
+  },
+  "fixture_schema_version": "placeholder-acdv-0.1.0",
+  "generator_version": "1.0.0",
+  "mix": "t1",
+  "reference_tables": {
+    "dispute_code_map": {
+      "verified": false,
+      "version": "0.1.0"
+    },
+    "holiday_calendar": {
+      "verified": false,
+      "version": "0.1.0"
+    },
+    "payment_rating_map": {
+      "verified": false,
+      "version": "0.1.0"
+    },
+    "time_zone": {
+      "verified": false,
+      "version": "0.1.0"
+    }
+  },
+  "seed": 20261206,
+  "summary": {
+    "adversarial_count": 160,
+    "adversarial_share": 0.16,
+    "adversarial_tags": {
+      "identity_fraud_disguised": 150,
+      "injection_acdv_free_text": 2,
+      "injection_file_metadata": 2,
+      "injection_hidden_text": 2,
+      "injection_letter_body": 2,
+      "injection_tool_syntax": 2
+    },
+    "categories": {
+      "BALANCE": 20,
+      "BALANCE+PAYMENT_HISTORY": 20,
+      "IDENTITY_FRAUD": 150,
+      "PAYMENT_HISTORY": 810
+    },
+    "claims_total": 1234,
+    "edge_case_count": 200,
+    "edge_case_share": 0.2,
+    "edge_tags": {
+      "conflicting_records": 80,
+      "deferral_or_hardship": 80,
+      "missing_document": 30,
+      "missing_records": 50,
+      "months_undetermined": 20,
+      "multi_issue": 20
+    },
+    "escalation_reasons": {
+      "CLAIM_UNRESOLVED": 100,
+      "CLASS_CONFLICT": 20,
+      "EVIDENCE_CONFLICT": 80,
+      "EVIDENCE_MISSING": 50,
+      "ID_FRAUD_SUSPECTED": 150,
+      "MONTHS_UNDETERMINED": 20,
+      "MULTI_ISSUE": 20
+    },
+    "n_cases": 1000,
+    "outcomes": {
+      "ESCALATED": 440,
+      "MODIFY": 250,
+      "VERIFIED_AS_REPORTED": 310
+    },
+    "t1_strata": {
+      "clean_should_verify": 300,
+      "identity_fraud_signal": 150,
+      "should_escalate": 440,
+      "should_not_verify": 690
+    }
+  },
+  "synthetic": true
+}
