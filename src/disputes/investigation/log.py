@@ -15,6 +15,13 @@ RESULTS = ("FOUND", "NOT_FOUND", "MATCH", "MISMATCH", "CONFLICT", "UNAVAILABLE",
 SYSTEM_STEP_TYPES = ("ACDV_FIELDS", "ATTACHMENT", "SOR_ACCOUNT", "LEDGER_WINDOW", "PAYMENT_PROFILE",
                      "NOTES_STRUCTURED", "NOTES_FREE_TEXT", "PRIOR_DISPUTES", "CLAIM_EXTRACTION",
                      "CLAIM_MAPPING", "RULE_EVALUATION")
+PLAIN_LABELS = {
+    "ACDV_FIELDS": "Bureau request (ACDV)", "ATTACHMENT": "Attachment", "SOR_ACCOUNT": "Account record",
+    "LEDGER_WINDOW": "Ledger for the disputed months", "PAYMENT_PROFILE": "Reported payment history",
+    "NOTES_STRUCTURED": "Servicing notes (structured)", "NOTES_FREE_TEXT": "Servicing notes (free text)",
+    "PRIOR_DISPUTES": "Earlier disputes on this account", "CLAIM_EXTRACTION": "Consumer's claims read from the letter",
+    "CLAIM_MAPPING": "Claim matched to records", "RULE_EVALUATION": "Outcome rule", "MANUAL_CHECK": "Manual check",
+}  # UX note §2: plain words, one table
 MANUAL = "MANUAL_CHECK"
 MANUAL_SOURCES = ("CLIENT_SERVICING", "CLIENT_COLLECTIONS", "DOCUMENT_REQUEST", "OTHER")
 MANUAL_MIN_CHARS = 10
@@ -85,6 +92,11 @@ def checklist(categories, *, has_letter: bool, skip: str = "") -> list[dict]:
         seen.add(e["step_type"])
         out.append(e)
     return out
+
+
+def nothing_found_is_normal() -> set[str]:
+    """Step types whose NOT_FOUND is routine (UX review of PR #30): shown neutral, not as an exception."""
+    return {e["step_type"] for e in reference.load(TABLE)["entries"] if e.get("nothing_found_is_normal")}
 
 
 def recorded_types(steps: list[dict]) -> set[str]:

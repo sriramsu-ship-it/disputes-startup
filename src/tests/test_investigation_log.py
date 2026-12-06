@@ -97,7 +97,7 @@ def test_approve_blocked_until_a_manual_check_covers_the_missing_step(conn, seed
     with pytest.raises(act.ActionError) as e:
         act.approve(conn, tenant_id=A, case_id="M1", actor=actor("u-spec"), sink=sink)
     conn.rollback()
-    assert "NOTES_FREE_TEXT" in str(e.value) and "Investigation step missing" in str(e.value)
+    assert "Servicing notes (free text)" in str(e.value) and "Required step not recorded" in str(e.value)
     act.add_manual_step(conn, tenant_id=A, case_id="M1", actor=actor("u-spec"), source="CLIENT_SERVICING",
                         result="NOT_FOUND", text="Checked servicing notes by phone: none on file.",
                         covers_step_type="NOTES_FREE_TEXT")
@@ -199,3 +199,33 @@ def test_skipping_a_step_type_needs_two_admins_and_is_audited(conn, seeded, sink
     n = conn.execute("SELECT count(*) AS n FROM audit_events WHERE payload::text LIKE '%investigation_checklist_skip%'"
                      ).fetchone()["n"]
     assert n >= 2                                        # proposal and approval are both in the audit chain
+
+
+# ---------------------------------------------------------------- PM follow-up: no attachments
+def test_no_attachments_is_not_applicable_counts_as_recorded_and_does_not_block(conn, tenant, ordered_envs):
+    env = ordered_envs[0]
+    d = acdv_to_dispute(env)
+    d = replace(d, attachments=(), raw_payload_sha256="e" * 64, control_number=(d.control_number or "X") + "-NOATT")
+    res = _run(conn, tenant, env, dispute=d)
+    conn.commit()
+    steps = [s for s in inv.steps_for(conn, tenant_id=tenant, case_id=res.case_id) if s["step_type"] == "ATTACHMENT"]
+    assert [(s["result"], s["detail"]) for s in steps] == [("NOT_APPLICABLE", "no attachments")]
+    b = cd.load_bundle(conn, tenant_id=tenant, case_id=res.case_id)
+    assert "ATTACHMENT" in inv.recorded_types(b.steps)
+    assert "ATTACHMENT" not in [m["step_type"] for m in cd.missing_steps(b)]
+    assert not any("ATTACHMENT" in x or "Attachment" in x
+                   for x in cd.approval_blockers(b, narrative_max_words=defaults().narrative_max_words))
+
+
+def test_export_uses_the_approved_checklist_skip(conn, seeded):
+    from disputes.web import configsvc
+    from disputes.web.auth import load_principal
+    case(conn, "K2", "verify", skip_steps=("NOTES_FREE_TEXT",))
+    assert [m["step_type"] for m in export.build_export(conn, tenant_id=A, case_id="K2")["investigation"]["missing"]] \
+        == ["NOTES_FREE_TEXT"]
+    req = configsvc.propose_change(conn, actor=load_principal(conn, "u-admin"), key="investigation_checklist_skip",
+                                   raw_value="NOTES_FREE_TEXT", reason="pilot client keeps no free-text notes")
+    configsvc.decide_change(conn, actor=load_principal(conn, "u-admin2"), request_id=req["request_id"], approve=True)
+    conn.commit()
+    ex = export.build_export(conn, tenant_id=A, case_id="K2")["investigation"]
+    assert ex["missing"] == [] and "placeholder, not verified" in ex["table_note"]

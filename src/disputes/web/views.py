@@ -197,4 +197,87 @@ def case_view(conn, b: cd.CaseBundle, *, role: Role, cfg) -> dict:
         "account_masked": mask_account(b.case.get("account_number")),
         "timeline": timeline(conn, b.case),
         "demo": demo_labels.label_for(conn, tenant_id=b.case["tenant_id"], case_id=b.case["case_id"]),
+        "inv": investigation_panel(b, role=role, skip=cfg.investigation_checklist_skip),
+    }
+
+
+# ---------------------------------------------------------------- R-54 investigation panel (UX note §2-§4)
+from disputes.investigation.log import PLAIN_LABELS as STEP_LABELS  # noqa: E402
+SOURCE_LABELS = {
+    "ACDV": "Bureau request", "e-OSCAR": "Bureau request", "SYSTEM_OF_RECORD": "System of record",
+    "mock_sor": "System of record", "LLM": "Letter reader (model)", "MODEL": "Letter reader (model)", "model:demo": "Letter reader (model)", "RULES": "Outcome rules", "rules": "Outcome rules",
+    "PLATFORM": "Dispute history", "platform": "Dispute history", "CLIENT_SERVICING": "Client servicing team",
+    "CLIENT_COLLECTIONS": "Client collections team", "DOCUMENT_REQUEST": "Document request", "OTHER": "Other",
+}
+RESULT_LABELS = {"FOUND": "Found", "MATCH": "Matches", "NOT_APPLICABLE": "Not applicable",
+                 "NOT_FOUND": "Nothing found", "MISMATCH": "Differs", "CONFLICT": "Sources disagree",
+                 "UNAVAILABLE": "Couldn't check"}
+RESULT_STYLE = {"FOUND": "neutral", "MATCH": "neutral", "NOT_APPLICABLE": "plain", "NOT_FOUND": "amber",
+                "MISMATCH": "red", "CONFLICT": "red", "UNAVAILABLE": "red"}
+RULE_PROPOSES = {"MATCH": "Proposes Verify", "MISMATCH": "Proposes Modify", "CONFLICT": "Proposes escalation"}
+EXCEPTION_RESULTS = ("NOT_FOUND", "MISMATCH", "CONFLICT", "UNAVAILABLE")
+CATEGORY_WORDS = {"PAYMENT_HISTORY": "payment history", "IDENTITY_FRAUD": "identity fraud",
+                  "BALANCE": "balance", "ACCOUNT_STATUS": "account status", "OWNERSHIP": "account ownership"}
+MANUAL_RESULTS = ("FOUND", "NOT_FOUND", "MATCH", "MISMATCH")
+MANUAL_STEP_ROLES = (Role.SPECIALIST, Role.SUPERVISOR)
+MANUAL_STEP_STATES = (S.IN_REVIEW.value, S.ESCALATED.value, S.AWAITING_SECOND_APPROVAL.value)
+
+
+def _step_label(s: dict) -> str:
+    t = s["step_type"]
+    if t == "MANUAL_CHECK":
+        base = "Manual check: " + SOURCE_LABELS.get(s.get("source"), "other source")
+        return base + (f" (covers {STEP_LABELS.get(s['covers_step_type'], 'a step')})" if s.get("covers_step_type") else "")
+    if t == "ATTACHMENT" and s.get("evidence_ids"):
+        return "Attachment " + s["evidence_ids"][0].removeprefix("EV-ATT-")
+    return STEP_LABELS.get(t, t.replace("_", " ").capitalize())
+
+
+def _when(at) -> str:
+    if isinstance(at, datetime):
+        return at.astimezone(timezone.utc).strftime("%-d %b %H:%M")
+    return str(at or "")
+
+
+def investigation_panel(b: cd.CaseBundle, *, role: Role, skip: str = "") -> dict:
+    """View model for the /ops investigation panel: exceptions first, tally, blockers, manual step form."""
+    from disputes.investigation import log as inv
+    cats = b.case.get("categories") or ()
+    has_letter = inv.has_letter_or_free_text(b.get(ArtifactKind.DISPUTE) or {})
+    required = inv.checklist(cats, has_letter=has_letter, skip=skip)
+    req_types = {e["step_type"] for e in required}
+    missing = inv.missing_required(b.steps, cats, has_letter=has_letter, skip=skip)
+    unavailable = {s["step_type"] for s in b.steps if s["result"] == "UNAVAILABLE"}
+    routine = inv.nothing_found_is_normal()
+    rows = []
+    for s in b.steps:
+        human = s["actor_type"] == "HUMAN"
+        result, style = RESULT_LABELS.get(s["result"], s["result"]), RESULT_STYLE.get(s["result"], "neutral")
+        exception = s["result"] in EXCEPTION_RESULTS
+        if s["step_type"] in routine and s["result"] == "NOT_FOUND":
+            result, style, exception = "None on file", "neutral", False
+        if s["step_type"] == "RULE_EVALUATION":       # a proposal, never an exception (UX review of PR #30)
+            result, style, exception = RULE_PROPOSES.get(s["result"], result), "neutral", False
+        rows.append({
+            "anchor": f"step-{s['seq']}", "seq": s["seq"], "label": _step_label(s),
+            "source": SOURCE_LABELS.get(s["source"], s["source"].replace("_", " ").capitalize()),
+            "result": result, "style": style,
+            "required": s["step_type"] in req_types or (s.get("covers_step_type") in req_types),
+            "exception": exception or human, "human": human,
+            "evidence": list(s.get("evidence_ids") or ()), "detail": s.get("detail") or "",
+            "by": f"{s['actor_id']} ({(s.get('actor_role') or '').lower()})" if human else "System",
+            "when": _when(s.get("at"))})
+    gaps = [{"step_type": m["step_type"], "anchor": f"missing-{m['step_type'].lower()}",
+             "label": STEP_LABELS.get(m["step_type"], m["label"]),
+             "why": "Couldn't check" if m["step_type"] in unavailable else "Not recorded yet"} for m in missing]
+    cat_words = ", ".join(CATEGORY_WORDS.get(str(c), str(c).replace("_", " ").lower()) for c in cats) or "this dispute type"
+    can_add = role in MANUAL_STEP_ROLES and b.case["state"] in MANUAL_STEP_STATES
+    return {
+        "rows": rows, "exceptions": [r for r in rows if r["exception"]], "total": len(rows), "missing": gaps,
+        "required_total": len(required), "required_recorded": len(required) - len(gaps), "category": cat_words,
+        "blocked": bool(gaps), "can_add": can_add,
+        "covers_options": [(g["step_type"], g["label"]) for g in gaps],
+        "sources": [(s, SOURCE_LABELS[s]) for s in inv.MANUAL_SOURCES],
+        "results": [(r, RESULT_LABELS[r]) for r in MANUAL_RESULTS],
+        "min_chars": inv.MANUAL_MIN_CHARS,
     }

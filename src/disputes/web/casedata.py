@@ -219,8 +219,10 @@ def approval_blockers(b: CaseBundle, *, narrative_max_words: int, w: dict | None
     out = []
     gaps = missing_steps(b, checklist_skip=checklist_skip)
     if gaps:
-        out.append("Investigation step missing: " + "; ".join(f"{g['label']} ({g['step_type']})" for g in gaps)
-                   + ". Record it as a manual check if it was done outside the system.")
+        from disputes.investigation.log import PLAIN_LABELS
+        names = ", ".join(PLAIN_LABELS.get(g["step_type"], g["label"]) for g in gaps)
+        out.append(f"Required step{'s' if len(gaps) != 1 else ''} not recorded: {names}. "
+                   "Add a manual step that records what you checked.")
     if w["outcome"] not in APPROVABLE_OUTCOMES:
         out.append("Choose an outcome (Verify, Modify or Delete) with Edit before approving.")
     if w["outcome"] == Outcome.MODIFY.value and not w["corrections"]:

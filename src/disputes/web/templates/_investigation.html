@@ -1,0 +1,75 @@
+{# R-54 investigation panel (docs/ux/r54-investigation-log-design-note.md). No script, no style attributes. #}
+{% macro step_row(r, prefix="") %}
+<li class="step-row{{ ' is-required' if r.required }}" id="{{ prefix }}{{ r.anchor }}">
+  <span class="step-seq">#{{ r.seq }}</span>
+  <span class="step-name">{{ r.label }}{% if r.required %} <span class="tag-required">Required</span>{% endif %}{% if r.human %} <span class="chip chip-human">Written by analyst</span>{% endif %}</span>
+  <span class="step-src">{{ r.source }}</span>
+  <span class="step-res">{% if r.style == 'plain' %}<span class="muted">{{ r.result }}</span>{% else %}<span class="chip res-chip-{{ r.style }}">{{ r.result }}</span>{% endif %}</span>
+  <span class="step-ev mono">{% for e in r.evidence %}<a href="#ev-{{ e }}">{{ e }}</a>{% if not loop.last %}, {% endif %}{% else %}—{% endfor %}</span>
+  <span class="step-by muted">{{ r.by }}{% if r.when %} · {{ r.when }}{% endif %}</span>
+  {% if r.detail %}<span class="step-detail muted">{{ r.detail }}</span>{% endif %}
+</li>
+{% endmacro %}
+{% macro missing_row(g) %}
+<li class="step-row step-missing is-required" id="{{ g.anchor }}">
+  <span class="step-seq">—</span>
+  <span class="step-name">{{ g.label }} <span class="tag-required">Required</span></span>
+  <span class="step-src">—</span>
+  <span class="step-res"><span class="chip res-chip-missing">{{ g.why }}</span></span>
+  <span class="step-ev">—</span><span class="step-by muted">—</span>
+</li>
+{% endmacro %}
+<section class="panel" id="investigation" data-testid="investigation-panel" aria-labelledby="inv-h">
+  <div class="panel-head">
+    <h2 id="inv-h">Investigation steps</h2>
+    <p class="tally" data-testid="inv-tally">Required for {{ inv.category }}: {{ inv.required_recorded }} of {{ inv.required_total }} recorded</p>
+  </div>
+  {% if inv.blocked %}
+  <div class="alert alert-warn" role="status" data-testid="inv-callout">
+    Approval needs {{ inv.missing | length }} more step{{ 's' if inv.missing | length != 1 }}:
+    {% for g in inv.missing %}<a href="#{{ g.anchor }}">{{ g.label }}</a> ({{ g.why }}){% if not loop.last %}, {% endif %}{% endfor %}.
+    {% if inv.can_add %}<a href="#manual-step">Add a manual step</a> that records what you checked.{% endif %}
+  </div>
+  {% endif %}
+  {% if inv.exceptions or inv.missing %}
+  <p class="small muted">Exceptions</p>
+  <ol class="steps" data-testid="inv-exceptions">
+    {% for r in inv.exceptions %}{{ step_row(r) }}{% endfor %}
+    {% for g in inv.missing %}{{ missing_row(g) }}{% endfor %}
+  </ol>
+  {% else %}
+  <p class="inv-clean" data-testid="inv-clean">All {{ inv.total }} steps recorded. No exceptions.</p>
+  {% endif %}
+  {% if inv.total %}
+  <details class="steps-all"><summary>Show all {{ inv.total }} steps</summary>
+    <ol class="steps" data-testid="inv-all">{% for r in inv.rows %}{{ step_row(r, "all-") }}{% endfor %}</ol>
+    <p class="small muted">Required-steps table: placeholder, not verified (R-35).</p>
+  </details>
+  {% endif %}
+
+  {% if inv.can_add %}
+  <details class="manual-step" id="manual-step" {% if inv.blocked or error_field in ('source', 'result', 'text', 'covers_step_type', 'evidence_ids') %}open{% endif %}>
+    <summary>Add a manual step</summary>
+    <form method="post" action="/ops/t/{{ tenant_id }}/cases/{{ case.case_id }}/actions/manual_step" class="stack" data-testid="manual-step-form">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ case.version }}">
+      {% if mform_error %}<div class="alert alert-error" role="alert" data-testid="manual-step-errors"><p>Fix this before adding the step:</p>
+        <ul><li><a href="#ms-{{ error_field or 'text' }}">{{ mform_error }}</a></li></ul></div>{% endif %}
+      <label for="ms-covers_step_type">Which required step does this record?</label>
+      {% set want = mform.covers_step_type if mform else (inv.covers_options[0][0] if inv.covers_options else '') %}
+      <select id="ms-covers_step_type" name="covers_step_type">
+        {% for v, l in inv.covers_options %}<option value="{{ v }}" {% if want == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
+        <option value="" {% if not want %}selected{% endif %}>None, extra step</option>
+      </select>
+      <label for="ms-source">Source</label>
+      <select id="ms-source" name="source">{% for v, l in inv.sources %}<option value="{{ v }}" {% if mform.source == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+      <label for="ms-result">Result</label>
+      <select id="ms-result" name="result">{% for v, l in inv.results %}<option value="{{ v }}" {% if mform.result == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+      <label for="ms-text">What you checked and what you saw</label>
+      <textarea id="ms-text" name="text" rows="3" aria-describedby="ms-text-hint{% if error_field == 'text' %} ms-text-err{% endif %}">{{ mform.text or '' }}</textarea>
+      <p class="hint" id="ms-text-hint">At least {{ inv.min_chars }} characters. This text appears in the audit record.</p>
+      {% if error_field == 'text' %}<p class="field-error" id="ms-text-err">{{ mform_error }}</p>{% endif %}
+      <button class="btn" type="submit">Add step</button>
+    </form>
+  </details>
+  {% endif %}
+</section>

@@ -37,6 +37,8 @@
 <div class="case-grid">
 <div class="case-body">
 
+  {% include "_investigation.html" %}
+
   <section class="panel" id="flags">
     <h2>Why the system proposed this</h2>
     <dl class="kv">
@@ -190,6 +192,7 @@
     <dt>Working decision</dt><dd data-testid="working-outcome">{{ label('outcome', working.outcome) if working.outcome else 'Not chosen' }}{% if departs %} <span class="chip chip-human">changed by reviewer</span>{% endif %}</dd>
     {% if working.corrections %}<dt>Corrections</dt><dd>{% for c in working.corrections %}{{ c.month }}: {{ c.reported or '—' }} to {{ c.corrected }}<br>{% endfor %}</dd>{% endif %}
   </dl>
+  <p class="tally" data-testid="decision-tally"><a href="#investigation">Required for {{ inv.category }}: {{ inv.required_recorded }} of {{ inv.required_total }} recorded</a></p>
   {% if blockers %}<div class="blockers" data-testid="blockers"><p><strong>Before you can approve</strong></p><ul>{% for b in blockers %}<li>{{ b }}</li>{% endfor %}</ul></div>{% endif %}
 
   {% if not actions %}<p class="muted">{% if me.role.value in ('AUDITOR',) %}Read-only: auditors can view and export.{% else %}No actions are available in this state.{% endif %}</p>{% endif %}
@@ -197,8 +200,11 @@
   {% if 'approve' in actions %}
   <form method="post" action="/ops/t/{{ tenant_id }}/cases/{{ case.case_id }}/actions/approve" class="stack">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ case.version }}">
-    <button class="btn btn-primary" type="submit" {% if blockers %}aria-describedby="blocked-note"{% endif %}>Approve {{ label('outcome', working.outcome) if working.outcome else '' }}</button>
-    {% if blockers %}<p id="blocked-note" class="hint">Approval will be refused until the items above are done.</p>{% endif %}
+    <button class="btn btn-primary" type="submit" {% if blockers %}disabled aria-describedby="blocked-note"{% endif %} data-testid="approve-btn">Approve {{ label('outcome', working.outcome) if working.outcome else '' }}</button>
+    {% if blockers %}<p id="blocked-note" class="hint" data-testid="approve-blocked">Blocked:
+      {% if inv.missing %}{{ inv.missing | length }} required step{{ 's' if inv.missing | length != 1 }} not recorded
+        ({% for g in inv.missing %}<a href="#{{ g.anchor }}">{{ g.label }}</a>{% if not loop.last %}, {% endif %}{% endfor %}). See Investigation steps.{% endif %}
+      {% if blockers | length > (1 if inv.missing else 0) %}Finish the items above.{% endif %}</p>{% endif %}
   </form>
   {% endif %}
 
