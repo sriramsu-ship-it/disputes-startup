@@ -17,7 +17,9 @@ def state(conn, cid, tenant=A):
 
 
 def events(conn, cid, tenant=A):
-    return repo.audit_events_for_case(conn, tenant_id=tenant, case_id=cid)
+    """Review-side events; R-54 pipeline INVESTIGATION_STEP events from case set-up are left out."""
+    return [e for e in repo.audit_events_for_case(conn, tenant_id=tenant, case_id=cid)
+            if e["event_type"] != "INVESTIGATION_STEP" or e["actor_type"] != "SYSTEM"]
 
 
 def reviewed(conn, cid, uid="u-spec", tenant=A):
@@ -358,7 +360,7 @@ def test_every_review_action_is_in_the_audit_chain(conn, seeded, sink):
     act.edit(conn, tenant_id=A, case_id="C1", actor=actor("u-spec"), narrative="Rewritten narrative here.", **R)
     act.approve(conn, tenant_id=A, case_id="C1", actor=actor("u-spec"), sink=sink)
     prev = GENESIS
-    for e in events(conn, "C1"):
+    for e in repo.audit_events_for_case(conn, tenant_id=A, case_id="C1"):
         body = event_body(tenant_id=e["tenant_id"], case_id=e["case_id"], event_type=e["event_type"],
                           actor_type=e["actor_type"], actor_id=e["actor_id"], actor_role=e["actor_role"],
                           occurred_at=rfc3339(e["occurred_at"]), payload_sha256=e["payload_sha256"])

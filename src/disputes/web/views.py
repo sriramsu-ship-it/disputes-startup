@@ -187,7 +187,8 @@ def case_view(conn, b: cd.CaseBundle, *, role: Role, cfg) -> dict:
         "escalations": escalation_rows(b), "outcome_firings": outcome_firings(b),
         "ruler": deadline_ruler(b.case), "prior": prior,
         "proposal": cd.proposal(b), "working": w, "departs": cd.departs_from_proposal(b, w),
-        "blockers": cd.approval_blockers(b, narrative_max_words=cfg.narrative_max_words, w=w)
+        "blockers": cd.approval_blockers(b, narrative_max_words=cfg.narrative_max_words, w=w,
+                                     checklist_skip=cfg.investigation_checklist_skip)
         if b.case["state"] == S.IN_REVIEW.value else [],
         "missing_findings": cd.claims_needing_finding(b, w),
         "reviews": [r["data"] | {"at": r["created_at"], "version": r["version"]} for r in b.reviews],

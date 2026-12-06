@@ -626,6 +626,15 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
                     act.take_for_review(conn, **common)
                 elif action == "reopen":
                     act.reopen_submitted(conn, **common, reason_code=rc, reason_text=rt)
+                elif action == "manual_step":           # R-54
+                    try:
+                        act.add_manual_step(conn, **common, source=form.get("source") or "",
+                                            result=form.get("result") or "", text=form.get("text") or "",
+                                            covers_step_type=form.get("covers_step_type") or None,
+                                            evidence_ids=[e for e in form.getlist("evidence_ids") if e])
+                    except act.ActionForbidden:
+                        access_denied(conn, ctx, request, tenant_id=tenant_id, case_id=case_id)
+                        raise
                 else:
                     raise HttpError(404, "Unknown action.")
             except act.ActionError as e:

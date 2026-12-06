@@ -26,6 +26,7 @@ class CaseBundle:
     packages: list = field(default_factory=list)        # package artifact rows (oldest first)
     drafts: list = field(default_factory=list)          # all draft versions (oldest first)
     attachments: list = field(default_factory=list)
+    steps: list = field(default_factory=list)           # R-54 investigation log (ordered)
 
     def get(self, kind) -> object:
         return self.artifacts.get(str(kind))
@@ -59,7 +60,17 @@ def load_bundle(conn, *, tenant_id: str, case_id: str, case: dict | None = None)
         elif k == ArtifactKind.DRAFT.value:
             b.drafts.append(row)
     b.attachments = repo.list_attachments(conn, tenant_id=tenant_id, case_id=case_id)
+    from disputes.investigation import log as inv
+    b.steps = inv.steps_for(conn, tenant_id=tenant_id, case_id=case_id)
     return b
+
+
+def missing_steps(b: CaseBundle, *, checklist_skip: str = "") -> list[dict]:
+    """R-54: required investigation steps not yet recorded for this case's categories."""
+    from disputes.investigation import log as inv
+    return inv.missing_required(b.steps, b.case.get("categories") or (),
+                                has_letter=inv.has_letter_or_free_text(b.get(ArtifactKind.DISPUTE) or {}),
+                                skip=checklist_skip)
 
 
 # ---------------------------------------------------------------- proposal and working state
@@ -202,9 +213,14 @@ def word_count(sentences: list[dict]) -> int:
 
 
 # ---------------------------------------------------------------- approval blockers
-def approval_blockers(b: CaseBundle, *, narrative_max_words: int, w: dict | None = None) -> list[str]:
+def approval_blockers(b: CaseBundle, *, narrative_max_words: int, w: dict | None = None,
+                      checklist_skip: str = "") -> list[str]:
     w = w or working_state(b)
     out = []
+    gaps = missing_steps(b, checklist_skip=checklist_skip)
+    if gaps:
+        out.append("Investigation step missing: " + "; ".join(f"{g['label']} ({g['step_type']})" for g in gaps)
+                   + ". Record it as a manual check if it was done outside the system.")
     if w["outcome"] not in APPROVABLE_OUTCOMES:
         out.append("Choose an outcome (Verify, Modify or Delete) with Edit before approving.")
     if w["outcome"] == Outcome.MODIFY.value and not w["corrections"]:

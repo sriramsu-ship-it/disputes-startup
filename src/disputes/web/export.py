@@ -80,10 +80,27 @@ def _staff_ref(user_id, role) -> str:
     return f"staff {user_id} ({role})" if user_id else "staff (unknown)"
 
 
+def _investigation(b) -> dict:
+    """R-54 export section: the ordered steps and any required step still missing."""
+    from disputes.config import defaults
+    steps = [{**s, "by": "system" if s["actor_type"] != "HUMAN" else f"{s['actor_id']} ({s.get('actor_role')})"}
+             for s in b.steps]
+    try:
+        skip = defaults().investigation_checklist_skip
+        missing = [{"step_type": m["step_type"], "label": m["label"]} for m in cd.missing_steps(b, checklist_skip=skip)]
+    except Exception:  # noqa: BLE001 - the export must still be produced
+        missing = []
+    return {"steps": steps, "missing": missing}
+
+
 def _client_view(out: dict) -> dict:
     out["timeline"] = [{k: v for k, v in e.items() if k != "payload"} | {"payload": "omitted in client copy"}
                        for e in out["timeline"]]
     out["reviews"] = [{**r, "actor_name": _staff_ref(r.get("actor_id"), r.get("actor_role"))} for r in out["reviews"]]
+    inv = out.get("investigation") or {}
+    out["investigation"] = {**inv, "steps": [
+        {**s, "by": "system" if s.get("actor_type") != "HUMAN" else _staff_ref(s.get("actor_id"), s.get("actor_role"))}
+        for s in inv.get("steps") or []]}
     pk = []
     for p in out["packages"]:
         appr = [{**a, "display_name": _staff_ref(a.get("user_id"), a.get("role"))} for a in p.get("approvals") or []]
@@ -169,6 +186,7 @@ def build_export(conn, *, tenant_id: str, case_id: str, masked: bool = False) ->
         "versions": cd.versions_for_case(conn, b),
         "reference_tables": _ref_versions(),
         "hash_chain": chain_status(conn, tenant_id=tenant_id, case_id=case_id),
+        "investigation": _investigation(b),
         "anchor": anchor_status(events),
     }
     out = to_jsonable(out)

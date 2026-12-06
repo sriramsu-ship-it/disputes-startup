@@ -189,6 +189,13 @@ class _Run:
     def fields(self, **kw):
         return repo.update_case_fields(self.conn, tenant_id=self.tenant_id, case_id=self.case_id, **kw)
 
+    def log_step(self, step_type: str, source: str, action: str, result: str, evidence_ids=(), detail: str = ""):
+        """R-54: one investigation-log step (and its audit event). Call inside a transaction."""
+        from disputes.investigation import log as inv
+        return inv.record(self.conn, tenant_id=self.tenant_id, case_id=self.case_id, step_type=step_type,
+                          source=source, action=action, result=result, evidence_ids=tuple(evidence_ids),
+                          detail=detail, actor_id=SYSTEM)
+
     def move(self, to: S, reason: str | None = None, detail: dict | None = None):
         return state_machine.transition(self.conn, tenant_id=self.tenant_id, case_id=self.case_id, to=to,
                                         actor_type=ActorType.SYSTEM, actor_id=SYSTEM, reason=reason,
@@ -358,6 +365,7 @@ def _run_steps(run: _Run) -> None:
         run.event("SUSPICION_CHECKED", {"rule_id": "R-14", "level": suspicion.level,
                                         "patterns_version": suspicion.patterns_version,
                                         "matches": len(suspicion.matches), "artifact": a_sus})
+        _intake_steps(run, intake, findings, too_many)
     if not intake.valid:                    # R-02: escalate, no LLM call
         _finish(run)
         return
@@ -412,6 +420,10 @@ def _run_steps(run: _Run) -> None:
     run.step = "claims"
     extracted = run.llm("extract_claims", deps.extract_claims, d, run.budget)
     claims = []
+    if extracted is None:
+        with run.conn.transaction():
+            run.log_step("CLAIM_EXTRACTION", "MODEL", "Identify the consumer's factual claims", "UNAVAILABLE",
+                         detail="claim extraction unavailable (model down); a person must read the letter")
     if extracted is not None:
         claims, c_esc = extracted
         claims = list(claims)
@@ -425,6 +437,12 @@ def _run_steps(run: _Run) -> None:
             run.event("CLAIMS_EXTRACTED", {"rule_id": "R-11", "claims": len(claims),
                                            "escalations": tuple(c_esc or ()), "no_claims_guard": guard,
                                            "artifact": a})
+            has_text = bool(d.attachments) or bool(_strip(d.free_text))
+            run.log_step("CLAIM_EXTRACTION", "MODEL", "Identify the consumer's factual claims",
+                         "FOUND" if claims else ("NOT_FOUND" if has_text else "NOT_APPLICABLE"),
+                         detail=(f"{len(claims)} claim(s) identified" if claims else
+                                 "no claims identified" + ("; escalated for a person to read" if guard else "")
+                                 if has_text else "no letter or free text"))
     evidence = _investigate(run, claims)
 
     # ---- 4 mapping + decision
@@ -441,6 +459,10 @@ def _run_steps(run: _Run) -> None:
                 run.event("CLAIMS_MAPPED", {"rule_id": "R-11", "claims": len(claims),
                                             "findings": [str(c.finding) if c.finding else None for c in claims],
                                             "escalations": tuple(m_esc or ()), "artifact": a})
+                for c in claims:
+                    run.log_step("CLAIM_MAPPING", "MODEL", f"Map claim {c.claim_id} to evidence",
+                                 "FOUND" if c.evidence_ids else "NOT_FOUND", evidence_ids=c.evidence_ids,
+                                 detail=f"finding {c.finding or 'none'}" + (f": {c.reason}" if c.reason else ""))
     run.step = "decide"
     decision = _decide(run, claims, evidence)
 
@@ -487,9 +509,66 @@ def _investigate(run: _Run, claims: list) -> list:
         a_cmp = run.artifact(ArtifactKind.COMPARISON, comparisons)
         run.event("MONTHS_COMPARED", {"rule_id": "R-09", "results": {c.month: str(c.result) for c in comparisons},
                                       "artifact": a_cmp})
+        _sor_steps(run, evidence, comparisons, months)
         if E.MONTHS_UNDETERMINED in run.reasons:
             run.fields(escalation_reasons=[r.value for r in run.reasons])
     return evidence
+
+
+def _intake_steps(run: _Run, intake, findings, too_many: bool) -> None:
+    """R-54: the ACDV and every attachment, as received."""
+    d = run.dispute
+    run.log_step("ACDV_FIELDS", "ACDV", "Check the bureau request fields (R-02)",
+                 "FOUND" if intake.valid else "UNAVAILABLE",
+                 detail="required fields present" if intake.valid else "; ".join(intake.errors)[:500])
+    by_id = {str(getattr(f, "attachment_id", "")): f for f in findings}
+    if not d.attachments:
+        run.log_step("ATTACHMENT", "ACDV", "Read every attachment", "NOT_APPLICABLE", detail="no attachments")
+    for a in d.attachments or ():
+        f = by_id.get(str(a.attachment_id))
+        ok = f is None or f.readable
+        reason = ", ".join(getattr(f, "reasons", ()) or ()) if f is not None else None
+        run.log_step("ATTACHMENT", "ACDV", f"Read attachment {a.attachment_id}", "FOUND" if ok else "UNAVAILABLE",
+                     evidence_ids=(f"EV-ATT-{a.attachment_id}",),
+                     detail=f"{a.media_type or 'unknown type'}, {a.page_count or 0} page(s)"
+                            + ("" if ok else f": unreadable ({reason or 'no extractable text'})"))
+    if too_many:
+        run.log_step("ATTACHMENT", "ACDV", "Read every attachment", "UNAVAILABLE",
+                     detail=f"more than {run.cfg.max_attachments_per_case} attachments")
+
+
+def _sor_steps(run: _Run, evidence: list, comparisons: list, months: list) -> None:
+    """R-54: every system-of-record source consulted, with NOT_FOUND where a lookup returned nothing."""
+    ids = {e.evidence_id: e for e in evidence}
+    has_acct = "EV-ACCOUNT" in ids
+    no_acct = "no account with this number in the system of record"
+    run.log_step("SOR_ACCOUNT", "SYSTEM_OF_RECORD", "Look up the account", "FOUND" if has_acct else "NOT_FOUND",
+                 evidence_ids=("EV-ACCOUNT",) if has_acct else (), detail="" if has_acct else no_acct)
+    cycles = sorted(i for i in ids if i.startswith("EV-CYCLE-"))
+    txns = sum(len((ids[i].content or {}).get("ledger_transactions") or ()) for i in cycles)
+    run.log_step("LEDGER_WINDOW", "SYSTEM_OF_RECORD", "Read cycle and ledger records for the disputed months ±2",
+                 "FOUND" if cycles else "NOT_FOUND", evidence_ids=cycles,
+                 detail=(f"{len(cycles)} cycle record(s), {txns} ledger transaction(s) for {', '.join(months) or 'no months'}"
+                         if cycles else (no_acct if not has_acct else "no cycle records in the window")))
+    results = {str(c.result) for c in comparisons}
+    if not comparisons or not has_acct:
+        prof = "NOT_FOUND"
+    elif "NO_DATA" in results:
+        prof = "NOT_FOUND"
+    elif "MISMATCH" in results:
+        prof = "MISMATCH"
+    else:
+        prof = "MATCH"
+    run.log_step("PAYMENT_PROFILE", "SYSTEM_OF_RECORD", "Compare the reported payment rating with days past due",
+                 prof, evidence_ids=(["EV-PROFILE"] if "EV-PROFILE" in ids else [])
+                 + sorted({i for c in comparisons for i in (c.evidence_ids or ())}),
+                 detail="; ".join(f"{c.month} {c.result}" for c in comparisons) or "no months to compare")
+    for kind, stype, label in (("note", "NOTES_STRUCTURED", "structured notes"),
+                               ("free_text_note", "NOTES_FREE_TEXT", "free-text notes")):
+        found = sorted(e.evidence_id for e in evidence if e.kind == kind)
+        run.log_step(stype, "SYSTEM_OF_RECORD", f"Read the account's {label}", "FOUND" if found else "NOT_FOUND",
+                     evidence_ids=found,
+                     detail=f"{len(found)} note(s)" if found else (no_acct if not has_acct else f"no {label}"))
 
 
 NARRATIVE_MIN_WORDS = 25
@@ -531,6 +610,12 @@ def _decide(run: _Run, claims: list, evidence: list):
     with run.conn.transaction():
         a = run.artifact(ArtifactKind.DECISION, decision)
         run.fields(proposed_outcome=str(decision.outcome))
+        run.log_step("RULE_EVALUATION", "RULES", "Apply the outcome rules (R-10)",
+                     {"VERIFIED_AS_REPORTED": "MATCH", "MODIFY": "MISMATCH", "ESCALATED": "CONFLICT"}.get(
+                         str(decision.outcome), "FOUND"),
+                     evidence_ids=sorted({i for f in decision.firings for i in (f.evidence_ids or ())}),
+                     detail=f"rules {decision.rules_version}: " + "; ".join(
+                         f"{f.rule_id} {f.result}" for f in decision.firings)[:500])
         run.event("RULE_EVALUATED", {"rule_id": "R-10", "rules_version": decision.rules_version,
                                      "table_versions": decision.table_versions, "outcome": decision.outcome,
                                      "escalation_reasons": decision.escalation_reasons,
@@ -542,21 +627,37 @@ def _decide(run: _Run, claims: list, evidence: list):
 def _deterministic_only(run: _Run, claims: list) -> None:
     """LLM down before routing: still compute evidence + comparison so the reviewer sees them."""
     _investigate(run, claims)
+    with run.conn.transaction():
+        run.log_step("PRIOR_DISPUTES", "PLATFORM", "Look for earlier disputes on this account", "UNAVAILABLE",
+                     detail="not checked: the dispute category is unknown (classification unavailable)")
+        run.log_step("CLAIM_EXTRACTION", "MODEL", "Identify the consumer's factual claims", "UNAVAILABLE",
+                     detail="claim extraction unavailable (model down); a person must read the letter")
 
 
 def _link_repeat(run: _Run, received: date | None, classification) -> None:
     acct = _strip(run.dispute.account_number)
+    action = "Look for earlier disputes on this account"
     if not acct or received is None:
+        with run.conn.transaction():
+            run.log_step("PRIOR_DISPUTES", "PLATFORM", action, "NOT_APPLICABLE",
+                         detail="no account number or received date to search by")
         return
     with run.conn.transaction():
         prior = [p for p in repo.prior_cases_for_account(run.conn, tenant_id=run.tenant_id, account_number=acct)
                  if p["case_id"] != run.case_id]
         if not prior:
+            run.log_step("PRIOR_DISPUTES", "PLATFORM", action, "NOT_FOUND", detail="no earlier dispute on this account")
             return
         hit = run.deps.find_repeat(date_received=received, categories={str(c) for c in classification.categories},
                                    prior_cases=prior, window_days=run.cfg.repeat_window_days)
         if not hit:
+            run.log_step("PRIOR_DISPUTES", "PLATFORM", action, "NOT_FOUND",
+                         detail=f"{len(prior)} earlier dispute(s) on the account, none of the same type within "
+                                f"{run.cfg.repeat_window_days} days")
             return
+        run.log_step("PRIOR_DISPUTES", "PLATFORM", action, "FOUND",
+                     detail=f"repeat of {hit['case_id']} (outcome "
+                            f"{hit.get('final_outcome') or hit.get('proposed_outcome') or 'pending'})")
         run.fields(repeat_of_case_id=hit["case_id"])
         intake = repo.latest_artifact(run.conn, tenant_id=run.tenant_id, case_id=run.case_id,
                                       kind=ArtifactKind.INTAKE)

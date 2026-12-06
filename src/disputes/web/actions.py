@@ -161,6 +161,49 @@ def take_for_review(conn, *, tenant_id: str, case_id: str, actor: Actor, expecte
         return _bump(conn, new, assigned_to=actor.user_id)
 
 
+# ---------------------------------------------------------------- R-54 manual investigation step
+MANUAL_STEP_ROLES = frozenset({Role.SPECIALIST, Role.SUPERVISOR})
+MANUAL_STEP_STATES = (S.IN_REVIEW, S.ESCALATED, S.AWAITING_SECOND_APPROVAL)
+
+
+def add_manual_step(conn, *, tenant_id: str, case_id: str, actor: Actor, source: str, result: str, text: str,
+                    covers_step_type: str | None = None, evidence_ids=(), expected_version: int | None = None) -> dict:
+    """R-54 items 4, 6, 7: a SPECIALIST or SUPERVISOR records a check done outside the system. Writes the
+    step (with its INVESTIGATION_STEP event) and a `review` artifact (REVIEW_ACTION event) in one
+    transaction. It changes no outcome: rules never read manual steps, so a NOT_FOUND manual check can
+    clear a missing-step blocker but can never turn EVIDENCE_MISSING into a VERIFY proposal."""
+    from disputes.investigation import log as inv
+    if actor.role not in MANUAL_STEP_ROLES:
+        raise ActionForbidden("only a specialist or supervisor can record an investigation step")
+    if source not in inv.MANUAL_SOURCES:
+        raise ActionError(f"source must be one of {', '.join(inv.MANUAL_SOURCES)}", field="source")
+    if result not in inv.RESULTS:
+        raise ActionError(f"result must be one of {', '.join(inv.RESULTS)}", field="result")
+    text = (text or "").strip()
+    if len(text) < inv.MANUAL_MIN_CHARS:
+        raise ActionError(f"describe what you checked in at least {inv.MANUAL_MIN_CHARS} characters", field="text")
+    covers = (covers_step_type or "").strip() or None
+    if covers is not None and covers not in inv.SYSTEM_STEP_TYPES:
+        raise ActionError("covers_step_type must be a system step type", field="covers_step_type")
+    with conn.transaction():
+        case = _lock(conn, tenant_id, case_id, expected_version)
+        _require_state(case, *MANUAL_STEP_STATES)
+        b = cd.load_bundle(conn, tenant_id=tenant_id, case_id=case_id, case=case)
+        known = b.evidence_ids
+        bad = [e for e in evidence_ids or () if e not in known]
+        if bad:
+            raise ActionError("unknown evidence ID(s): " + ", ".join(bad), field="evidence_ids")
+        step = inv.record(conn, tenant_id=tenant_id, case_id=case_id, step_type=inv.MANUAL, source=source,
+                          action="Manual check recorded by staff", result=result, evidence_ids=tuple(evidence_ids or ()),
+                          detail=text, covers_step_type=covers, actor_type=ActorType.HUMAN.value,
+                          actor_id=actor.user_id, actor_role=actor.role.value)
+        _review(conn, case, actor, ReviewAction.MANUAL_CHECK.value, from_state=case["state"],
+                to_state=case["state"], reason_text=text,
+                extra={"step_seq": step["seq"], "source": source, "result": result, "covers_step_type": covers})
+        _bump(conn, case)
+        return step
+
+
 # ---------------------------------------------------------------- EDIT
 def _clean_corrections(corrections) -> list[dict]:
     out = []
@@ -253,7 +296,8 @@ def approve(conn, *, tenant_id: str, case_id: str, actor: Actor, sink, cfg: Conf
         _require_state(case, S.IN_REVIEW)
         b = cd.load_bundle(conn, tenant_id=tenant_id, case_id=case_id, case=case)
         w = cd.working_state(b)
-        blockers = cd.approval_blockers(b, narrative_max_words=cfg.narrative_max_words, w=w)
+        blockers = cd.approval_blockers(b, narrative_max_words=cfg.narrative_max_words, w=w,
+                                     checklist_skip=cfg.investigation_checklist_skip)
         if blockers:
             raise ActionError("Approval is blocked. " + " ".join(blockers), field="approval")
         departs = cd.departs_from_proposal(b, w)
