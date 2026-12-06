@@ -202,6 +202,8 @@ Stage 4 (PR #26) shows the offline stand-in failing B2 (7/690), B3, B4 (100/150)
 - AC-62.5 The handoff of an ID-fraud case is blocked until the IDENTITY_FRAUD required steps are recorded (system or manual).
 - AC-62.6 Counsel flag shown wherever the registry's timing rules are named; no statutory deadline computed from memory (ADR-010).
 
+**UX and rulings (PM, 2026-12-06).** Design notes `docs/ux/batch2-design-notes.md`; UX-MC.1-4, UX-62.1-6, UX-60.1-5 and UX-61.1-6 are part of these specs. Proportional graphics are server-rendered SVG with geometry attributes (CSP). Rulings: (1) R-62: a SUPERVISOR may record a block from the registry page without a case, only with source CRA_605B_NOTICE or CONSUMER_ID_THEFT_REPORT, a reference and a received date; audited like case-based blocks. (2) R-62: the client portal shows active blocks plus a "Released" tab for releases in the last 90 days (config). (3) R-60: every cycle in the disputed period is compared; the field table headlines the latest cycle and lists only cycles with MISMATCH or NO_DATA, and the timeline shows all. (4) R-61: "last agreed balance" = the SoR cycle balance at the last cycle before the earliest disputed month; if none exists in the SoR window, the case escalates EVIDENCE_MISSING.
+
 **Build order:** R-62 first (smallest, reuses R-42 and R-57), then R-60, then R-61; the shared routing and t1_frozen_v2 land with R-60.
 
 ## 5. Founder track (Sriram; not code)
