@@ -37,3 +37,13 @@ jobs:
           DISPUTES_LLM_BACKEND: offline
           PGBIN: /usr/lib/postgresql/16/bin
         run: ../.venv/bin/python -m pytest
+      # R-25 (PM ruling 2026-12-06): gate on the paired no-new-errors check against the stored stand-in
+      # baselines; the absolute floors B2-B5/B12 are printed but do not gate until the real model is on.
+      - name: evals (T1 frozen + T2 red-team, paired regression gate)
+        working-directory: src
+        env:
+          DISPUTES_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/disputes
+          DISPUTES_LLM_BACKEND: offline
+        run: |
+          ../.venv/bin/python -m evals run --tier t1 --baseline data/evals/baselines/t1.json --gate regression
+          ../.venv/bin/python -m evals run --tier t2 --baseline data/evals/baselines/t2.json --gate regression

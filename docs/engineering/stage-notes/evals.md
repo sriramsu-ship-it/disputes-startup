@@ -36,7 +36,8 @@ The harness works, and on a **fresh, frozen** T1 set the offline stand-in **fail
 Each result records the git SHA, rules version, LLM backend and model ID, the prompt file hashes, the set manifest hash and the reference-table versions (R-25, R-30). `run` exits 1 when a hard floor fails or there are new errors against the baseline.
 
 ## Not done
-- **Wiring R-25 into CI** is not done: every PR runs T0 + T2 (B5), and the nightly job and prompt, model or rules changes run the full T1/T3. The T2 gate would turn every PR red today, because the stand-in fails B5. **Sriram decides** whether CI gates on it now or reports only until the real model is on (recommendation: report only, gate once the model is switched).
+- **CI (PM ruling, 2026-12-06):** every PR runs T0 (pytest) plus the full frozen T1 and T2. It **gates on the paired no-new-errors check** against `data/evals/baselines/` (`python -m evals run --tier t1|t2 --baseline ... --gate regression`). The absolute floors B2-B5 and B12 are printed on every run but **do not gate** while the offline stand-in is the model. They gate once the real model is switched on. Updating a baseline is a deliberate commit (`--set-baseline`) and must say why.
+- Proposed deterministic guards for the B2/B4 failures: `docs/engineering/proposed-guards-b2-b4.md` (not built).
 - B6/B7 (citation validity, unsupported sentences) and B16 need Sriram's draft review, and B8 needs his T1 spot-check of ≥100 cases. The tool for both is the T3-style sheet; not generated yet.
 - T3 numbers need Sriram's labels (≈25-33 h per the Appendix B budget).
 - Runtime: T1 ≈65 s and T2 ≈9 s locally with the offline backend. A real model adds latency and cost (B17).
