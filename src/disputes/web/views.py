@@ -234,6 +234,7 @@ def case_view(conn, b: cd.CaseBundle, *, role: Role, cfg) -> dict:
         "timeline": timeline(conn, b.case),
         "demo": demo_labels.label_for(conn, tenant_id=b.case["tenant_id"], case_id=b.case["case_id"]),
         "inv": investigation_panel(b, role=role, skip=cfg.investigation_checklist_skip),
+        "corr": corrections_panel(conn, b.case),
         "esc": escalation_panel(conn, b, role),
         "handoff": handoff_view(conn, b.case, role),
     }
@@ -392,3 +393,98 @@ def escalation_panel(conn, b: cd.CaseBundle, role: Role) -> dict | None:
         "days": days, "days_text": days_text, "can_note": role in (Role.SPECIALIST, Role.SUPERVISOR),
         "open_manual": lead in _CLAIM_REASONS,
     }
+
+
+# ---------------------------------------------------------------- R-56 corrections (docs/ux/r56-r57-r59-design-notes.md)
+_MON = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+CORRECTION_CHIP = {"GENERATED": "chip-soft", "CONFIRMED_NEXT_CYCLE": "clock-ON_TRACK chip",
+                   "MISMATCH_NEXT_CYCLE": "clock-BREACHED chip", "CANCELLED": "chip-muted"}
+
+
+def month_words(ym: str | None) -> str:
+    try:
+        return f"{_MON[int(ym[5:7]) - 1]} {ym[:4]}"
+    except (TypeError, ValueError, IndexError):
+        return ym or ""
+
+
+def _day(d) -> str:
+    return f"{d.day} {_MON[d.month - 1]}" if isinstance(d, (date, datetime)) else ""
+
+
+_PH_WORDS = {"PH_R0_CURRENT": "Current", "PH_R30": "30 days late", "PH_R60": "60 days late", "PH_R90": "90 days late",
+             "PH_R120": "120 days late", "PH_R150": "150 days late", "PH_R180P": "180+ days late"}
+RATING_NOTE = "Rating labels are placeholders until the Metro 2 mapping is verified."
+
+
+def rating_words(code) -> str:
+    """Plain words for a placeholder payment rating (payment_rating_map, verified=false). Single-digit
+    demo codes read as 30-day buckets. Unknown codes are shown as they are."""
+    if code is None or code == "":
+        return "—"
+    if code in _PH_WORDS:
+        return _PH_WORDS[code]
+    if isinstance(code, str) and code.isdigit() and len(code) == 1:
+        return "Current" if code == "0" else f"{int(code) * 30} days late"
+    return str(code)
+
+
+def change_lines(changes: list[dict]) -> list[str]:
+    from disputes.corrections import FIELD_LABELS
+    out = []
+    for c in changes or []:
+        if c.get("field") == "account":
+            out.append("Account: reported → deleted")
+        else:
+            if (c.get("field") or "payment_rating") == "payment_rating":
+                out.append(f"{month_words(c.get('month'))}: {rating_words(c.get('from'))} → {rating_words(c.get('to'))}")
+            else:
+                out.append(f"{month_words(c.get('month'))}: {FIELD_LABELS.get(c.get('field'), c.get('field'))} "
+                           f"{c.get('from') or '—'} → {c.get('to')}")
+    return out
+
+
+def overdue_text(expected) -> str | None:
+    """'Next cycle overdue · 3 days' when the expected next-cycle date has passed (UX review of #35)."""
+    if not isinstance(expected, date):
+        return None
+    days = (local_today() - expected).days
+    return f"Next cycle overdue · {days} day{'s' if days != 1 else ''}" if days > 0 else None
+
+
+def corrections_panel(conn, case: dict, *, client: bool = False) -> dict | None:
+    """R-56 panel for MODIFY or DELETE cases; None otherwise (no empty panel, UX-56.1)."""
+    from disputes import corrections as co
+    rows = co.for_case(conn, tenant_id=case["tenant_id"], case_id=case["case_id"])
+    if not rows:
+        return None
+    t = co.tally(rows)
+
+    def view(r):
+        sor = r["channel"] == "SOR_UPDATE_INSTRUCTION"
+        bureau = ("Your system of record" if client else "Client's system of record") if sor else co.cra_display(r["cra"])
+        if r["cra"] and r["cra"] == case.get("cra"):
+            bureau += " · sent the dispute"
+        what = change_lines(r["changes"])
+        if sor:
+            what = [", ".join(month_words(m) for m in r["record"].get("months") or []) or "Account"]
+            what[0] += f"; next cycle (expected {_day(r['expected_file_date'])})"
+        return {"id": r["correction_id"], "bureau": bureau, "how": co.CHANNEL_LABELS[r["channel"]], "what": what,
+                "state": r["state"], "status": co.STATE_LABELS[r["state"]], "chip": CORRECTION_CHIP[r["state"]],
+                "since": _day(r["state_at"]), "version": r["package_version"], "stub": r["channel"] == "AUD_STUB",
+                "reason": r["state_reason"] if r["state"] == "CANCELLED" else None,
+                "by": None if client else f"{r['state_by']} ({(r['state_role'] or '').lower()})"}
+
+    current = [view(r) for r in rows if r["package_version"] == t["version"]]
+    earlier: dict[int, list] = {}
+    for r in rows:
+        if r["package_version"] != t["version"]:
+            earlier.setdefault(r["package_version"], []).append(view(r))
+    exp = [r["expected_file_date"] for r in rows if r["package_version"] == t["version"] and r["cra"]
+           and r["state"] in co.OPEN_STATES and r["expected_file_date"]]
+    od = overdue_text(min(exp)) if exp else None
+    heading = f"Corrections: {t['bureaus']} bureau{'s' if t['bureaus'] != 1 else ''}, {t['confirmed']} confirmed"
+    heading += f"; next cycle overdue since {_day(min(exp))}" if od else " next cycle"
+    return {"tally": t, "heading": heading, "overdue": od, "rating_note": RATING_NOTE,
+            "rows": current, "earlier": [{"version": v, "rows": rs, "cancelled": sum(x["state"] == "CANCELLED" for x in rs)}
+                                         for v, rs in sorted(earlier.items())]}

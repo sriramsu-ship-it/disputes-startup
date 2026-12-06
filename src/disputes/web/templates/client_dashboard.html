@@ -31,6 +31,9 @@
   <div class="sla" data-testid="completed-tile"><span class="n">{{ dash.completed }}</span><span class="l">completed of {{ dash.total }}</span></div>
 </section>
 <p class="hint" data-testid="completed-definition">{{ dash.completed_definition }}</p>
+<p data-testid="corrections-summary">Corrections waiting for next cycle: <a href="/client?corr=waiting#cases" data-testid="corr-waiting">{{ corr.waiting }}</a>
+  · older than one cycle: {% if corr.older %}<a href="/client?corr=older#cases" class="chip clock-AT_RISK" data-testid="corr-older">{{ corr.older }}</a>{% else %}<span data-testid="corr-older">0</span>{% endif %}
+  <span class="muted small">(each is an instruction or placeholder record, not sent)</span></p>
 
 <div class="two-panels">
 <section class="panel">
@@ -47,11 +50,12 @@
 </section>
 </div>
 
-<section class="panel">
-  <h2>Disputes</h2>
+<section class="panel" id="cases">
+  <h2>Disputes{% if corr_filter == 'waiting' %}: corrections waiting for next cycle{% elif corr_filter == 'older' %}: corrections older than one cycle{% endif %}</h2>
+  {% if corr_filter %}<p class="small"><a href="/client">Show all disputes</a></p>{% endif %}
   <table class="queue" data-testid="client-cases">
     <thead><tr><th scope="col">Case</th><th scope="col">Account</th><th scope="col">Status</th><th scope="col">Deadline</th>
-      <th scope="col" class="num">Our internal target</th><th scope="col" class="num">Bureau due date</th><th scope="col">Outcome</th><th scope="col">Audit record</th></tr></thead>
+      <th scope="col" class="num">Our internal target</th><th scope="col" class="num">Bureau due date</th><th scope="col">Outcome</th><th scope="col">Corrections</th><th scope="col">Audit record</th></tr></thead>
     <tbody>{% for c in cases %}
       <tr class="edge-{{ c.clock_state or 'NONE' }}{{ ' needs-action-case' if c.needs_action }}" data-testid="client-case-row">
         <td><a href="/client/cases/{{ c.case_id }}">{{ c.case_id }}</a> <span class="muted small">{{ c.cra or '' }}</span>
@@ -61,9 +65,10 @@
         <td>{% if not c.completed %}<span class="chip clock-{{ c.clock_state or 'NONE' }}">{{ label('clock', c.clock_state) }}</span>{% else %}<span class="muted">Closed</span>{% endif %}</td>
         <td class="num">{{ c.internal_target_date or '—' }}</td><td class="num">{{ c.response_due_date or '—' }}</td>
         <td>{{ label('outcome', c.outcome) if c.outcome else '—' }}</td>
+        <td data-testid="client-corrections">{{ c.corrections or '—' }}</td>
         <td>{% if c.completed %}<a href="/client/cases/{{ c.case_id }}/export.html">View</a>, <a href="/client/cases/{{ c.case_id }}/export.json">JSON</a>{% else %}<span class="muted">When completed</span>{% endif %}</td>
       </tr>
-    {% else %}<tr><td colspan="8" class="muted">No disputes yet.</td></tr>{% endfor %}</tbody>
+    {% else %}<tr><td colspan="9" class="muted">No disputes yet.</td></tr>{% endfor %}</tbody>
   </table>
 </section>
 {% endblock %}

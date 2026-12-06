@@ -139,6 +139,14 @@
     {% else %}<p class="muted">No claims were extracted.</p>{% endif %}
   </section>
 
+  {% if corr %}{% from "_corrections.html" import corrections_table %}
+  <section class="panel" id="corrections" aria-labelledby="corr-h">
+    <h2 id="corr-h" data-testid="corrections-heading">{{ corr.heading }}</h2>
+    {% if corr.overdue %}<p><span class="chip clock-AT_RISK" data-testid="corr-overdue">{{ corr.overdue }}</span></p>{% endif %}
+    {{ corrections_table(corr, "/ops/t/" ~ tenant_id ~ "/cases/" ~ case.case_id ~ "/corrections") }}
+  </section>
+  {% endif %}
+
   <section class="panel" id="draft">
     <h2>Response narrative</h2>
     {% if needs_human_narrative and not narrative_is_human %}
@@ -194,6 +202,7 @@
     <dt>Working decision</dt><dd data-testid="working-outcome">{{ label('outcome', working.outcome) if working.outcome else 'Not chosen' }}{% if departs %} <span class="chip chip-human">changed by reviewer</span>{% endif %}</dd>
     {% if working.corrections %}<dt>Corrections</dt><dd>{% for c in working.corrections %}{{ c.month }}: {{ c.reported or '—' }} to {{ c.corrected }}<br>{% endfor %}</dd>{% endif %}
   </dl>
+  {% if corr %}<p class="tally" data-testid="corrections-tally"><a href="#corrections">{{ corr.heading }}</a></p>{% endif %}
   <p class="tally" data-testid="decision-tally"><a href="#investigation">Required for {{ inv.category }}: {{ inv.required_recorded }} of {{ inv.required_total }} recorded</a></p>
   {% if blockers %}<div class="blockers" data-testid="blockers"><p><strong>Before you can approve</strong></p><ul>{% for b in blockers %}<li>{{ b }}</li>{% endfor %}</ul></div>{% endif %}
 

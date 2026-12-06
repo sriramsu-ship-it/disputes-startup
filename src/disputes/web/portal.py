@@ -158,7 +158,12 @@ def needs_action(conn, *, tenant_id: str) -> list[dict]:
     return out
 
 
-def case_list(conn, *, tenant_id: str, limit: int = 500, period: str | None = "all") -> list[dict]:
+def case_list(conn, *, tenant_id: str, limit: int = 500, period: str | None = "all",
+              corr: str | None = None) -> list[dict]:
+    """`corr` = 'waiting' or 'older' lists only cases with unconfirmed corrections (R-56, any period)."""
+    from disputes import corrections as co
+    if corr in ("waiting", "older"):
+        period = "all"
     _, start, end = parse_period(period)
     where, args = _period_sql(start, end)
     rows = conn.execute(
@@ -169,9 +174,19 @@ def case_list(conn, *, tenant_id: str, limit: int = 500, period: str | None = "a
         "(state = ANY(%s)) DESC, response_due_date ASC NULLS LAST, case_id LIMIT %s",
         [tenant_id, *args, tenant_id, OPEN_STATES, limit]).fetchall()
     handoffs = _open_handoffs(conn, tenant_id)
+    tallies = co.tallies_for_tenant(conn, tenant_id=tenant_id)
+    keep = None
+    if corr in ("waiting", "older"):
+        from disputes.web.views import local_today
+        summ = co.client_summary(conn, tenant_id=tenant_id, today=local_today())
+        keep = summ["waiting_ids"] if corr == "waiting" else summ["older_ids"]
     out = []
     for r in rows:
+        if keep is not None and r["case_id"] not in keep:
+            continue
         r = dict(r)
+        t = tallies.get(r["case_id"])
+        r["corrections"] = f"{t['bureaus']} bureau{'s' if t['bureaus'] != 1 else ''}, {t['confirmed']} confirmed" if t else None
         r["account"] = mask_account(r.pop("account_number"))
         r["completed"] = r["state"] in COMPLETED_STATES
         r["outcome"] = r.pop("shown_outcome") if r["completed"] else None

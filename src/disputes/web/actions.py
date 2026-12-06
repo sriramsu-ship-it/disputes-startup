@@ -492,6 +492,9 @@ def reopen_submitted(conn, *, tenant_id: str, case_id: str, actor: Actor, reason
         _review(conn, case, actor, REOPEN, from_state=case["state"], to_state=new["state"],
                 reason_code=reason_code, reason_text=reason_text, working=cd.working_state(b),
                 extra={"package_version_reopened": len(b.packages)})
+        from disputes import corrections   # R-56 item 3: open corrections are cancelled with the reopen reason
+        corrections.cancel_open_for_case(conn, tenant_id=tenant_id, case_id=case_id, actor_id=actor.user_id,
+                                         actor_role=actor.role.value, reason=reason_text)
         return _bump(conn, new, final_outcome=None)
 
 
@@ -511,6 +514,9 @@ def _finalise(conn, b: cd.CaseBundle, w: dict, *, approvals: list[dict], authori
                           "sink": "StubResponseSink", "sink_receipt": receipt,
                           "content_sha256": sha256_hex(canonical(pkg)), "outcome": w["outcome"],
                           "change_reason": change_reason})
+    from disputes import corrections   # R-56: one correction per CRA furnished + the SoR instruction
+    corrections.create_for_package(conn, case=case, pkg=pkg, evidence=b.evidence, actor_id=authorised_by.user_id,
+                                   actor_role=authorised_by.role.value)
     _bump(conn, case, final_outcome=w["outcome"])
     return _move(conn, repo.get_case(conn, tenant_id=case["tenant_id"], case_id=case["case_id"]),
                  S.SUBMITTED_STUB, authorised_by, reason=f"package v{pkg['package_version']} written to stub sink")

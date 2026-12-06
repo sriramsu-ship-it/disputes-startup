@@ -269,3 +269,12 @@ pre.json { white-space: pre-wrap; font-size: .8rem; background: var(--wash); pad
 /* R-42 client handoff */
 .handoff-panel { border-left: 4px solid var(--human); background: var(--human-bg); padding: .6rem .8rem; border-radius: var(--radius-s); margin: .5rem 0 1rem; }
 .handoff-panel p { margin: .3rem 0; }
+/* R-56 corrections */
+.chip-muted { background: transparent; color: var(--ink-2); border: 1px dashed var(--rule); }
+.corrections-earlier { margin-top: .6rem; }
+.nowrap { white-space: nowrap; }
+.aud-stub .demo-band { border: 2px solid #3d3168; background: repeating-linear-gradient(135deg, #f3f0fa 0 12px, #ebe6f6 12px 24px);
+  color: #2a2150; padding: .55rem .9rem; margin-bottom: 1.1rem; font-size: .88rem; }
+.aud-stub .demo-band .banner-line { margin: 0 0 .3rem; font-weight: 700; letter-spacing: .02em; }
+.view-bar { display: flex; gap: .8rem; margin: 0 0 .8rem; }
+.view-bar a[aria-current="page"] { font-weight: 700; text-decoration: none; }
