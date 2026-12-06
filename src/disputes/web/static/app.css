@@ -310,3 +310,27 @@ tr.alert-row td:first-child { box-shadow: inset 4px 0 0 var(--breached); }
 .print .quality-defs .kv dd { margin: 0; }
 .print p { margin: .3rem 0; }
 .print .quality-table th[scope="row"] { white-space: nowrap; }
+.ivcell { white-space: nowrap; }
+.scale-end { display: inline-block; min-width: 2.4rem; vertical-align: middle; }
+.scale-end[data-testid="scale-lo"] { text-align: right; padding-right: .2rem; }
+.ivchart { vertical-align: middle; }
+.meets-cell .small { display: inline-block; max-width: 16rem; line-height: 1.3; }
+.quality-twosided, .quality-hashes { border-collapse: collapse; margin: .5rem 0; }
+.quality-twosided td, .quality-twosided th, .quality-hashes td, .quality-hashes th { padding: .1rem .6rem .1rem 0; text-align: left; }
+.print .quality-defs > summary { list-style: none; font-weight: 600; }
+.print .quality-defs > summary::-webkit-details-marker { display: none; }
+.print .quality-defs .kv { font-size: 8pt; }
+.print .quality-defs p, .print .quality-twosided, .print .quality-hashes { font-size: 8pt; }
+.print .print-cols { display: grid; grid-template-columns: 1fr 1.6fr; gap: 0 1.2rem; align-items: start; }
+.print .quality-hashes td.mono { font-size: 7.5pt; }
+.print .quality-defs > summary { display: block; }
+.print .quality-defs .kv { grid-template-columns: 11rem 1fr; }
+.print .meets-cell .small { max-width: 22rem; }
+.print .quality-table th[scope="row"] { white-space: normal; min-width: 13rem; }
+.print .quality-defs > summary::marker { content: ""; }
+.print .quality-table th, .print .quality-table td { padding: .12rem .35rem; line-height: 1.25; }
+.print .quality-twosided, .print .quality-hashes { margin: .2rem 0; }
+.print .quality-hashes td, .print .quality-hashes th, .print .quality-twosided td, .print .quality-twosided th { padding: 0 .5rem 0 0; }
+.print .quality-facts { margin: .2rem 0 .4rem; }
+.print .quality-table th[scope="row"] { min-width: 17rem; }
+.print .meets-cell .small { max-width: 26rem; }

@@ -33,11 +33,11 @@ def _main(h: str) -> str:
 
 
 def _rows(h: str) -> dict[str, str]:
-    return {m.group(1): m.group(2) for m in re.finditer(r'data-code="(B\d+)">(.*?)</tr>', h, re.S)}
+    return {m.group(1): m.group(2) for m in re.finditer(r'data-testid="measure-row" data-code="(B\d+)">(.*?)</tr>', h, re.S)}
 
 
 def _cell(row: str, testid: str) -> str:
-    m = re.search(rf'data-testid="{testid}"[^>]*>(.*?)</td>', row, re.S)
+    m = re.search(rf'data-testid="{testid}"[^>]*>(.*?)</(td|span)>', row, re.S)
     return htmlmod.unescape(re.sub(r"<[^>]+>", "", m.group(1))).strip()
 
 
@@ -53,6 +53,12 @@ def test_interval_is_exact_two_sided_clopper_pearson(k, n):
     assert lo == pytest.approx(stats.lower(k, n, 0.975), abs=1e-9)   # each tail 2.5%
     assert hi == pytest.approx(stats.upper(k, n, 0.975), abs=1e-9)
     assert lo <= k / n <= hi
+
+
+@pytest.mark.parametrize("k,n", [(7, 690), (437, 440), (150, 150), (185, 300), (0, 598)])
+def test_one_sided_bound_is_appendix_b(k, n):
+    assert quality.one_sided(k, n, "failure") == pytest.approx(stats.upper(k, n), abs=1e-9)
+    assert quality.one_sided(k, n, "success") == pytest.approx(stats.lower(k, n), abs=1e-9)
 
 
 def test_known_values():
@@ -89,8 +95,15 @@ def test_every_figure_equals_the_stored_run(conn, seeded, app_factory):
             continue
         measured += 1
         assert _cell(row, "result") == f"{m['k']} of {m['n']} ({quality.pct(m['point'])})"
-        assert _cell(row, "interval") == f"{quality.pct(m['lo'])} to {quality.pct(m['hi'])}"
-        assert _cell(row, "meets").startswith("Yes" if m["meets"] else "No")
+        assert _cell(row, "bound") == f"{m['bound_kind']} {quality.pct(m['bound'])}"      # the gate's own bound
+        two = re.search(rf'data-testid="two-sided-row" data-code="{code}">.*?</tr>', h, re.S).group(0)
+        assert _cell(two, "interval") == f"{quality.pct(m['lo'])} to {quality.pct(m['hi'])}"
+        assert _cell(row, "meets") == ("Yes" if m["meets"] else "No")
+        assert _cell(row, "why") == quality.why(code, m, floor)
+        lo, hi = quality.scale(m["point"], m["bound"], floor["tick"])
+        assert lo <= min(m["point"], m["bound"], floor["tick"]) and hi >= max(m["point"], m["bound"], floor["tick"])
+        assert _cell(row, "scale-lo") == quality.pct_floor(lo) and _cell(row, "scale-hi") == quality.pct_floor(hi)
+        assert 'data-testid="first-run">First run<' in row
         assert 'aria-hidden="true"' in row.split('class="ivchart"')[1][:120]   # UX-59.2: chart decorative
     # the stored run itself matches the source file (k, n) and Appendix B
     t1 = json.loads(T1.read_text())["metrics"]
@@ -99,7 +112,14 @@ def test_every_figure_equals_the_stored_run(conn, seeded, app_factory):
     assert stored["measures"]["B7"]["measured"] is False
     met = sum(bool(stored["measures"][c].get("meets")) for c in rows)
     title = re.search(r'data-testid="quality-title">(.*?)</h1>', h).group(1)
-    assert title == f"Quality on frozen run 2026-12-06-37e198cf: {met} of {measured} measures meet their floor"
+    assert title == (f"Quality on frozen run 2026-12-06-37e198cf: {met} of {measured} measured meet their floor"
+                     " · 1 not measured yet")
+    assert ">Last 5 runs<" in h
+    whys = {c: _cell(r, "why") for c, r in rows.items() if c != "B7"}
+    assert whys["B2"] == "7 found; the floor allows none. Upper bound 1.9% is above 0.5%."
+    assert whys["B3"] == "3 missed; the floor allows none." and whys["B12"] == "61.7% is above 20%."
+    assert whys["B5"] == "7 changed by the attack; the floor allows none."
+    assert _cell(rows["B2"], "scale-hi") == "2%" and _cell(rows["B12"], "scale-lo") == "0%"
     assert not re.search(r"\b(pass|passed|certified|validated|compliant)\b", title, re.I)   # UX-59.4
     facts = _main(h)
     for want in ("t1_frozen_v1 (1000 cases)", "t2_seed20261107 (126 variant pairs)", "offline-stand-in",
@@ -138,8 +158,24 @@ def test_trend_import_is_idempotent_and_a_running_run_is_not_included(conn, seed
     rows = _rows(h)
     assert _cell(rows["B2"], "result") == "3 of 690 (0.4%)"
     assert re.search(r'data-testid="trend-values">1\.0%, 0\.4%<', rows["B2"])
+    assert 'class="trend"' in rows["B2"] and "First run" not in rows["B2"]
     assert "Not in this run." in rows["B5"]                                  # T2 not given for the later run
     assert "t2_seed20261107" not in h.split('data-testid="quality-facts"')[1].split("</p>")[0]
+
+
+def test_headline_is_the_one_sided_bound_even_where_the_two_sided_interval_crosses_the_floor(
+        conn, seeded, app_factory, tmp_path):
+    t1 = json.loads(T1.read_text())
+    t1["metrics"]["B3_escalation_recall"].update(k=150, n=150)
+    p = tmp_path / "t1-2026-12-06-37e198cf.json"
+    p.write_text(json.dumps(t1))
+    _import(conn, t1=p, t2=None)
+    m = conn.execute("SELECT measures FROM quality_runs").fetchone()["measures"]["B3"]
+    assert m["meets"] and m["bound"] >= 0.98 > m["lo"]          # one-sided meets, two-sided lower end crosses
+    row = _rows(login(TestClient(app_factory()), seeded, "u-sup1").get("/ops/quality").text)["B3"]
+    assert _cell(row, "bound") == "lower 98.0%" and _cell(row, "meets") == "Yes"
+    assert _cell(row, "why") == "None missed; lower bound 98.0%."
+    assert quality.pct(m["lo"]) not in _cell(row, "bound")
 
 
 def test_import_refuses_a_wrong_file(conn, tmp_path):
@@ -179,13 +215,14 @@ def test_pdf_carries_the_caveat_top_and_footer_and_copy_is_claim_safe(conn, seed
     app = app_factory()
     sup = login(TestClient(app), seeded, "u-sup1")
     page = sup.get("/ops/quality").text
-    data = {**quality.scorecard(conn), "pct": quality.pct, "tenant_id": None}
+    data = {**quality.scorecard(conn), "pct": quality.pct, "pct_floor": quality.pct_floor, "tenant_id": None}
     ph = app.state.quality_print_html(data)
     main = _main(ph)
     assert main.split(">", 1)[1].lstrip().split(">", 1)[0].startswith('<div class="quality-caveat"')
     assert 'data-testid="quality-caveat-footer">' + quality.CAVEAT in main
     assert "<script" not in ph and "default-src 'none'" in ph
     assert re.search(r'data-testid="trend-values">\d', ph)                  # values printed in the PDF
+    assert 'data-testid="hash-table"' in ph and 'data-testid="hash-table"' not in page
     for text in (page, ph, *(p.read_text() for p in TEMPLATES.glob("*quality*.html")),
                  Path(quality.__file__).read_text()):
         for pat in BANNED:

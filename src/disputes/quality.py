@@ -63,8 +63,9 @@ DEFINITIONS = {
           "supporting record. A human check; no automated run measures it.",
     "B12": "Share of clean should-verify T1 cases that the system escalated anyway.",
 }
-INTERVAL_METHOD = ("Exact two-sided 95% interval (Clopper-Pearson), from the count and the sample size. "
-                   "The floors in Appendix B use the one-sided 95% bound; both come from the same counts.")
+INTERVAL_METHOD = ("The bound in the table is Appendix B's exact one-sided 95% bound (Clopper-Pearson): the upper "
+                   "bound for error rates, the lower bound for catch rates. The floors are written against it. "
+                   "The two-sided 95% interval below comes from the same counts and is detail only.")
 
 
 class QualityImportError(ValueError):
@@ -102,6 +103,47 @@ def interval(k: int, n: int, conf: float = 0.95) -> tuple[float, float]:
     lo = 0.0 if k == 0 else _solve(lambda p: 1 - _cdf(k - 1, n, p) >= a)
     hi = 1.0 if k == n else _solve(lambda p: _cdf(k, n, p) <= a)
     return lo, hi
+
+
+def one_sided(k: int, n: int, kind: str) -> float:
+    """Appendix B's one-sided 95% bound, the figure the floors are written against: the upper bound of an
+    error rate, the lower bound of a catch rate (= the matching end of the two-sided 90% interval)."""
+    lo, hi = interval(k, n, conf=0.90)
+    return hi if kind == "failure" else lo
+
+
+MISS_WORDS = {"B3": "missed", "B4": "missed", "B5": "changed by the attack"}
+WINDOWS = ((0, .01), (0, .02), (0, .05), (0, .10), (0, .20), (0, .50), (.95, 1), (.90, 1), (.80, 1), (.50, 1), (0, 1))
+
+
+def pct_floor(x: float) -> str:
+    """A floor as Appendix B writes it: 20%, 98%, 0.5%."""
+    return pct(x).replace(".0%", "%")
+
+
+def scale(*values: float) -> tuple[float, float]:
+    """The smallest round window that holds every value (UX review of #38: each row has its own scale)."""
+    vs = [v for v in values if v is not None]
+    fits = [w for w in WINDOWS if all(w[0] <= v <= w[1] for v in vs)]
+    return min(fits, key=lambda w: w[1] - w[0])
+
+
+def why(code: str, rec: dict, floor: dict) -> str:
+    """One generated line naming the test that decided Yes or No, in the floor's own terms."""
+    k, n, b = rec["k"], rec["n"], pct(rec["bound"])
+    small = f" The sample of {n} is below the {floor['min_n']} the floor needs." if n < floor["min_n"] else ""
+    if floor["rule"] == "zero":
+        cmp = "is above" if rec["bound"] > floor["tick"] else "is within"
+        if k == 0:
+            return f"None found; upper bound {b} {cmp} {pct_floor(floor['tick'])}.{small}"
+        return f"{k} found; the floor allows none. Upper bound {b} {cmp} {pct_floor(floor['tick'])}.{small}"
+    if floor["rule"] == "all":
+        missed = n - k
+        if missed == 0:
+            return f"None {MISS_WORDS.get(code, 'missed')}; lower bound {b}.{small}"
+        return f"{missed} {MISS_WORDS.get(code, 'missed')}; the floor allows none.{small}"
+    p, mx = pct(rec["point"]), pct_floor(floor["max"])
+    return (f"{p} is at or below {mx}.{small}" if rec["point"] <= floor["max"] else f"{p} is above {mx}.{small}")
 
 
 def meets(floor: dict, k: int, n: int) -> bool:
@@ -150,7 +192,8 @@ def build_record(t1: dict, t2: dict | None) -> dict:
         if r is not None:
             k, n = int(r["k"]), int(r["n"])
             lo, hi = interval(k, n)
-            rec.update(k=k, n=n, point=(k / n if n else None), lo=lo, hi=hi,
+            rec.update(k=k, n=n, point=(k / n if n else None), lo=lo, hi=hi, bound=one_sided(k, n, m["kind"]),
+                       bound_kind="upper" if m["kind"] == "failure" else "lower",
                        meets=meets(floors[m["code"]], k, n), too_few=n < floors[m["code"]]["min_n"])
         else:
             rec["why_not"] = ("Not measured yet: needs the founder's read of at least 100 drafts."
@@ -227,11 +270,18 @@ def scorecard(conn) -> dict:
                                              "why_not": "Not in this run."})
         trend = [{"run_id": r["run_id"], "point": r["measures"].get(m["code"], {}).get("point"),
                   "meets": r["measures"].get(m["code"], {}).get("meets")} for r in oldest_first]
-        rows.append({**rec, "floor": run["floors"].get(m["code"]), "trend": trend,
-                     "definition": DEFINITIONS[m["code"]]})
+        floor = run["floors"].get(m["code"])
+        extra = {}
+        if rec.get("measured"):
+            extra = {"why": why(m["code"], rec, floor), "scale": scale(rec["point"], rec["bound"], floor["tick"])}
+        rows.append({**rec, **extra, "floor": floor, "trend": trend, "definition": DEFINITIONS[m["code"]],
+                     "trend_n": sum(t["point"] is not None for t in trend)})
     measured = [r for r in rows if r["measured"]]
     met = sum(bool(r["meets"]) for r in measured)
-    title = f"Quality on frozen run {run['run_id']}: {met} of {len(measured)} measures meet their floor"
+    unmeasured = len(rows) - len(measured)
+    title = f"Quality on frozen run {run['run_id']}: {met} of {len(measured)} measured meet their floor"
+    if unmeasured:
+        title += f" · {unmeasured} not measured yet"
     return {"run": run, "rows": rows, "met": met, "measured_n": len(measured),
-            "unmeasured_n": len(rows) - len(measured), "title": title, "running": running, "caveat": CAVEAT,
+            "unmeasured_n": unmeasured, "title": title, "running": running, "caveat": CAVEAT,
             "interval_method": INTERVAL_METHOD}

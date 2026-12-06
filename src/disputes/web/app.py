@@ -805,7 +805,7 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
 
     def quality_data(conn) -> dict:
         from disputes import quality
-        return {**quality.scorecard(conn), "pct": quality.pct, "tenant_id": None}
+        return {**quality.scorecard(conn), "pct": quality.pct, "pct_floor": quality.pct_floor, "tenant_id": None}
 
     @app.get("/ops/quality", response_class=HTMLResponse)
     async def ops_quality(request: Request):
