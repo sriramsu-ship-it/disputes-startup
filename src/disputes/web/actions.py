@@ -176,15 +176,16 @@ def add_manual_step(conn, *, tenant_id: str, case_id: str, actor: Actor, source:
     if actor.role not in MANUAL_STEP_ROLES:
         raise ActionForbidden("only a specialist or supervisor can record an investigation step")
     if source not in inv.MANUAL_SOURCES:
-        raise ActionError(f"source must be one of {', '.join(inv.MANUAL_SOURCES)}", field="source")
+        raise ActionError("Choose where you checked (Source).", field="source")
     if result not in inv.RESULTS:
-        raise ActionError(f"result must be one of {', '.join(inv.RESULTS)}", field="result")
+        raise ActionError("Choose what you found (Result).", field="result")
     text = (text or "").strip()
     if len(text) < inv.MANUAL_MIN_CHARS:
-        raise ActionError(f"describe what you checked in at least {inv.MANUAL_MIN_CHARS} characters", field="text")
+        raise ActionError(f"Write at least {inv.MANUAL_MIN_CHARS} characters about what you checked "
+                          f"(you wrote {len(text)}).", field="text")
     covers = (covers_step_type or "").strip() or None
     if covers is not None and covers not in inv.SYSTEM_STEP_TYPES:
-        raise ActionError("covers_step_type must be a system step type", field="covers_step_type")
+        raise ActionError("Choose a required step from the list, or None.", field="covers_step_type")
     with conn.transaction():
         case = _lock(conn, tenant_id, case_id, expected_version)
         _require_state(case, *MANUAL_STEP_STATES)

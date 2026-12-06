@@ -80,17 +80,41 @@ def _staff_ref(user_id, role) -> str:
     return f"staff {user_id} ({role})" if user_id else "staff (unknown)"
 
 
-def _investigation(b) -> dict:
-    """R-54 export section: the ordered steps and any required step still missing."""
-    from disputes.config import defaults
-    steps = [{**s, "by": "system" if s["actor_type"] != "HUMAN" else f"{s['actor_id']} ({s.get('actor_role')})"}
-             for s in b.steps]
+def _investigation(conn, b) -> dict:
+    """R-54 export section (UX note §5): the ordered steps, a generated lead sentence, and any required
+    step still missing under the deployment's effective config (an approved two-admin skip counts)."""
+    from disputes.investigation import log as inv
+    from disputes.web import views
+    from disputes.web.configsvc import effective_config
     try:
-        skip = defaults().investigation_checklist_skip
-        missing = [{"step_type": m["step_type"], "label": m["label"]} for m in cd.missing_steps(b, checklist_skip=skip)]
+        skip = effective_config(conn).investigation_checklist_skip
     except Exception:  # noqa: BLE001 - the export must still be produced
-        missing = []
-    return {"steps": steps, "missing": missing}
+        skip = ""
+    steps = [{**s, "by": "system" if s["actor_type"] != "HUMAN" else f"{s['actor_id']} ({s.get('actor_role')})",
+              "label": views._step_label(s), "result_label": views.RESULT_LABELS.get(s["result"], s["result"]),
+              "source_label": views.SOURCE_LABELS.get(s["source"], s["source"]),
+              "when_utc": s["at"].astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M") if s.get("at") else ""}
+             for s in b.steps]
+    cats = b.case.get("categories") or ()
+    has_letter = inv.has_letter_or_free_text(b.get(ArtifactKind.DISPUTE) or {})
+    try:
+        required = inv.checklist(cats, has_letter=has_letter, skip=skip)
+        missing = [{"step_type": m["step_type"], "label": inv.PLAIN_LABELS.get(m["step_type"], m["label"])}
+                   for m in cd.missing_steps(b, checklist_skip=skip)]
+    except Exception:  # noqa: BLE001
+        required, missing = [], []
+    cat_words = ", ".join(views.CATEGORY_WORDS.get(str(c), str(c).lower()) for c in cats) or "this dispute type"
+    nothing = sorted({s["label"].lower() for s in steps if s["result"] == "NOT_FOUND"})
+    people = sum(1 for s in steps if s["actor_type"] == "HUMAN")
+    lead = (f"{len(steps)} step{'s' if len(steps) != 1 else ''} recorded, "
+            f"{len(required) - len(missing)} of {len(required)} required for {cat_words}.")
+    if nothing:
+        lead += f" Nothing found in {len(nothing)} source{'s' if len(nothing) != 1 else ''}: {', '.join(nothing)}."
+    if people:
+        lead += f" {people} step{'s' if people != 1 else ''} added by a person."
+    table = inv.reference.load(inv.TABLE)
+    return {"steps": steps, "missing": missing, "lead": lead,
+            "table_note": f"Required-steps table: {inv.TABLE} v{table['table_version']}, placeholder, not verified (R-35)."}
 
 
 def _client_view(out: dict) -> dict:
@@ -186,7 +210,7 @@ def build_export(conn, *, tenant_id: str, case_id: str, masked: bool = False) ->
         "versions": cd.versions_for_case(conn, b),
         "reference_tables": _ref_versions(),
         "hash_chain": chain_status(conn, tenant_id=tenant_id, case_id=case_id),
-        "investigation": _investigation(b),
+        "investigation": _investigation(conn, b),
         "anchor": anchor_status(events),
     }
     out = to_jsonable(out)

@@ -580,12 +580,14 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
         return await handle(request, work)
 
     def case_page(conn, ctx: Ctx, tenant_id: str, case_id: str, *, error: str | None = None,
-                  error_field: str | None = None, status: int = 200, notice: str | None = None) -> Page:
+                  error_field: str | None = None, status: int = 200, notice: str | None = None,
+                  mform: dict | None = None, mform_error: str | None = None) -> Page:
         b = cd.load_bundle(conn, tenant_id=tenant_id, case_id=case_id)
         vm = views.case_view(conn, b, role=ctx.principal.role, cfg=ctx.cfg)
         tname = conn.execute("SELECT display_name FROM tenants WHERE tenant_id = %s", (tenant_id,)).fetchone()
         return Page("ops_case.html", {**vm, "tenant_id": tenant_id, "tenant_name": tname["display_name"],
                                       "error": error, "error_field": error_field, "notice": notice,
+                                      "mform": mform or {}, "mform_error": mform_error,
                                       "idle_cutoff_s": ctx.cfg.idle_cutoff_s}, status)
 
     @app.get("/ops/t/{tenant_id}/cases/{case_id}", response_class=HTMLResponse)
@@ -594,6 +596,11 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
             staff(ctx)
             require_tenant(conn, ctx, request, tenant_id)
             act.open_case(conn, tenant_id=tenant_id, case_id=case_id, actor=act.Actor.of(ctx.principal))
+            if notice == "manual_step":
+                b = cd.load_bundle(conn, tenant_id=tenant_id, case_id=case_id)
+                p = views.investigation_panel(b, role=ctx.principal.role, skip=ctx.cfg.investigation_checklist_skip)
+                msg = f"Manual step added. Required steps: {p['required_recorded']} of {p['required_total']} recorded."
+                return case_page(conn, ctx, tenant_id, case_id, notice=msg)
             return case_page(conn, ctx, tenant_id, case_id, notice=_NOTICES.get(notice))
         return await handle(request, work)
 
@@ -628,13 +635,19 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
                     act.reopen_submitted(conn, **common, reason_code=rc, reason_text=rt)
                 elif action == "manual_step":           # R-54
                     try:
-                        act.add_manual_step(conn, **common, source=form.get("source") or "",
+                        step = act.add_manual_step(conn, **common, source=form.get("source") or "",
                                             result=form.get("result") or "", text=form.get("text") or "",
                                             covers_step_type=form.get("covers_step_type") or None,
                                             evidence_ids=[e for e in form.getlist("evidence_ids") if e])
                     except act.ActionForbidden:
                         access_denied(conn, ctx, request, tenant_id=tenant_id, case_id=case_id)
                         raise
+                    except act.ActionError as e:
+                        mform = {k: form.get(k) or "" for k in ("source", "result", "text", "covers_step_type")}
+                        return case_page(conn, ctx, tenant_id, case_id, error=None, error_field=e.field or "text",
+                                         status=400, mform=mform, mform_error=str(e))
+                    return RedirectResponse(f"/ops/t/{tenant_id}/cases/{case_id}?notice=manual_step#step-{step['seq']}",
+                                            303)
                 else:
                     raise HttpError(404, "Unknown action.")
             except act.ActionError as e:

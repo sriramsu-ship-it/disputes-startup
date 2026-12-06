@@ -232,3 +232,29 @@ pre.json { white-space: pre-wrap; font-size: .8rem; background: var(--wash); pad
   pre.doc, pre.json { max-height: none; overflow: visible; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* R-54 investigation panel (docs/ux/r54-investigation-log-design-note.md) */
+.panel-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; flex-wrap: wrap; }
+.panel-head h2 { margin: 0; }
+.tally { font-size: .9rem; color: var(--ink-2); margin: .25rem 0; }
+.inv-clean { margin: .5rem 0; }
+.steps { list-style: none; padding: 0; margin: .25rem 0 .5rem; }
+.step-row { display: grid; grid-template-columns: 3rem minmax(12rem, 2fr) minmax(8rem, 1fr) 8rem minmax(6rem, 1fr) minmax(8rem, 1fr);
+  gap: .5rem; align-items: center; min-height: 36px; padding: .2rem 0; border-top: 1px solid var(--wash); font-size: .9rem; }
+.step-detail { grid-column: 2 / -1; font-size: .82rem; }
+.step-seq { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.step-missing { border-top: 1px dashed var(--atrisk); }
+.tag-required { font-size: .75rem; color: var(--ink-2); border: 1px solid var(--rule); border-radius: var(--radius-s); padding: 0 .3rem; }
+.res-chip-neutral { background: var(--wash); color: var(--ink); }
+.res-chip-amber { background: var(--atrisk-bg); color: var(--atrisk); }
+.res-chip-red { background: var(--breached-bg); color: var(--breached); }
+.res-chip-missing { background: transparent; color: var(--atrisk); border: 1px dashed var(--atrisk); }
+.steps-all summary, .manual-step summary { cursor: pointer; }
+.field-error { color: var(--breached); font-size: .88rem; margin: .2rem 0; }
+.btn[disabled] { opacity: .55; cursor: not-allowed; }
+:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+#investigation { padding-top: .6rem; padding-bottom: .55rem; }
+#investigation .inv-clean, #investigation summary { line-height: 1.35; }
+#investigation .inv-clean { margin: .3rem 0; }
+#investigation .tally { margin: 0; }
+#investigation details { margin: 0; }

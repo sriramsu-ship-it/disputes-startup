@@ -33,6 +33,25 @@ Every case now carries an ordered, insert-only log of what was checked, where, a
 ## Decisions and limits
 - Manual steps never feed the rules. A NOT_FOUND manual check can clear a missing-step blocker but cannot turn EVIDENCE_MISSING into VERIFY.
 - UNAVAILABLE results do not count as a recorded step, so an LLM outage or an unreadable attachment leaves the step missing until a human covers it.
-- The export computes "missing" with the default config, not a tenant's approved skip. Low impact (skips are rare and audited); fix when the export takes the effective config.
+- Fixed in the UI update below: the export now uses the effective config for "missing".
 - The checklist covers PAYMENT_HISTORY only. Other categories need PM input on their required steps before they are added (flagged to the PM).
 - Test helper `events()` in `test_web_actions.py` now leaves out the system INVESTIGATION_STEP events written at case set-up; the chain test reads every event.
+
+## Update 2026-12-06: /ops checklist UI and export polish (UX-54.1 to UX-54.11)
+| UX AC | How | Test (`src/tests/test_investigation_ui.py`) |
+|---|---|---|
+| 54.1 first panel; tally in the decision panel | `templates/_investigation.html` included first in the case body | `test_clean_case_is_one_line_and_first_panel` |
+| 54.2 clean case is one line; full list in closed `<details>` | `views.investigation_panel` | same |
+| 54.3 no raw enums on the page | one label table `investigation.log.PLAIN_LABELS`, plus source and result labels in `views.py`; blocker text uses plain words | visible-text grep in two tests |
+| 54.4 Approve `disabled` with the blocking steps named and linked | `ops_case.html` | `test_blocked_case_disables_approve_names_and_links_the_step` |
+| 54.5 form open when blocked, Covers pre-set | `_investigation.html` | same |
+| 54.6 labels, values kept, `role="alert"` summary, inline error | `app.py` re-renders with `mform` | `test_manual_step_errors_keep_values_and_success_lands_on_the_row` |
+| 54.7 lands on the new row, `role="status"` tally notice, Approve re-enables | redirect to `#step-<seq>` | same |
+| 54.8 export lead sentence, plain results, When (UTC), table note | `export._investigation`, `export.html` | `test_export_section_follows_summary_with_lead_sentence` |
+| 54.9 no inline script or style; focus ring | CSS only (`:focus-visible`) | `test_panel_has_no_inline_script_or_style_and_claim_safe_copy` |
+| 54.10 claim-safe copy; table labelled placeholder | same | same |
+| 54.11 clean panel at most 120 px at 1366×768; blocked callout and Approve blocker above the fold | measured with Playwright: clean 112 px; callout bottom 327 px, blocker bottom 621 px | manual measurement (screenshots in project files `dev/r54-ui/`) |
+
+Also: the export now uses the effective config, so an approved skip is not listed as missing (`test_export_uses_the_approved_checklist_skip`), and a case with no attachments logs ATTACHMENT as NOT_APPLICABLE, which counts as recorded (`test_no_attachments_is_not_applicable_counts_as_recorded_and_does_not_block`).
+
+Not built: the optional evidence file upload on the manual step form (needs R-33 file storage) and linking evidence IDs from the form. Manual steps (any result) are shown with the exceptions so a reviewer always sees human-added steps.
