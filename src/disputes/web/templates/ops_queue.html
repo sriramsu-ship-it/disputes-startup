@@ -33,7 +33,8 @@
   {% for r in rows %}
   <tr class="edge-{{ r.clock_state or 'NONE' }}{% if r.priority >= 100 %} is-priority{% endif %}" data-case-id="{{ r.case_id }}">
     <td><a class="case-link" href="/ops/t/{{ tenant_id }}/cases/{{ r.case_id }}">{{ r.case_id }}</a>
-        <span class="muted small">{{ r.control_number or "" }}, {{ r.cra or "" }}</span></td>
+        <span class="muted small">{{ r.control_number or "" }}, {{ r.cra or "" }}</span>
+        {% if r.demo %}<br><span class="chip chip-demo" data-testid="demo-label" title="{{ r.demo.description }}">{{ r.demo.label }}{% if r.demo.key %} {{ r.demo.key }}{% endif %}: {{ r.demo.title }}</span>{% endif %}</td>
     <td class="num">{{ mask_account(r.account_number) }}</td>
     <td><span class="chip state-{{ r.state }}">{{ label('state', r.state) }}</span></td>
     <td><span class="chip clock-{{ r.clock_state or 'NONE' }}">{{ label('clock', r.clock_state) }}</span></td>

@@ -7,7 +7,9 @@ Idempotent; safe to run on every `docker compose up`:
   2. applies migrations (`disputes.cli migrate`);
   3. creates the synthetic tenants and demo users (`disputes.cli seed-demo`; existing users are
      left untouched, so their password does not change on re-runs);
-  4. enqueues the committed synthetic fixture disputes for a tenant ONLY if that tenant has no jobs
+  4. puts the R-49 guided demo cases G1-G8 into the demo tenant through the real pipeline, once
+     (set DISPUTES_DEMO_GUIDED=0 to skip);
+  5. enqueues the committed synthetic fixture disputes for a tenant ONLY if that tenant has no jobs
      yet (set DISPUTES_DEMO_INGEST=0 to skip). The worker then processes them.
 
 Prints which logins exist. The shared demo password is printed only when DISPUTES_ENV=dev (local
@@ -51,7 +53,7 @@ def wait_for_db(url: str, timeout_s: float) -> None:
     raise SystemExit(f"bootstrap: database not reachable after {timeout_s:.0f}s ({last})")
 
 
-def run(url: str, *, password: str | None, ingest: bool, env_name: str) -> dict:
+def run(url: str, *, password: str | None, ingest: bool, env_name: str, guided: bool = True) -> dict:
     from disputes.db.core import connect, migrate
     created = cli._create_database(url)
     with connect(url) as c:
@@ -66,6 +68,11 @@ def run(url: str, *, password: str | None, ingest: bool, env_name: str) -> dict:
     if env_name == "dev":
         out["password"] = (seeded.get("password") if seeded.get("users")
                            else password or "(unchanged since first run; see the runbook to reset)")
+    out["guided"] = {}
+    if guided:
+        from disputes.demo.guided import seed_guided
+        with connect(url) as c:
+            out["guided"] = seed_guided(c, tenant_id=cli.DEMO_GUIDED_TENANT)
     out["ingested"] = []
     if ingest:
         with connect(url) as c:
@@ -87,7 +94,8 @@ def main() -> int:
     st = settings()
     wait_for_db(st.database_url, float(os.environ.get("DISPUTES_BOOTSTRAP_WAIT_S", "60")))
     out = run(st.database_url, password=os.environ.get("DISPUTES_DEMO_PASSWORD") or None,
-              ingest=os.environ.get("DISPUTES_DEMO_INGEST", "1") != "0", env_name=st.environment)
+              ingest=os.environ.get("DISPUTES_DEMO_INGEST", "1") != "0", env_name=st.environment,
+              guided=os.environ.get("DISPUTES_DEMO_GUIDED", "1") != "0")
     print(json.dumps(out, indent=2))
     return 0
 

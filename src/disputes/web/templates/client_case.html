@@ -8,6 +8,7 @@
     <p class="case-meta"><span class="chip state-{{ c.state }}" data-testid="client-status">{{ c.status }}</span>{% if c.status_detail %}<span class="muted">{{ c.status_detail }}</span>{% endif %}
       <span>Account {{ c.account }}</span><span>{{ c.cra or '' }}</span>
       <span>Outcome {{ label('outcome', c.outcome) if c.outcome else 'pending' }}</span></p>
+    {% if c.demo %}<p class="demo-note" data-testid="demo-label"><span class="chip chip-demo">{{ c.demo.label }}</span> <strong>{{ c.demo.title }}.</strong> {{ c.demo.description }}</p>{% endif %}
   </div>
   {% if ruler %}
   <div class="ruler" aria-label="Deadline">

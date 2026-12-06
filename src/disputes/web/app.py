@@ -43,6 +43,7 @@ from disputes.audit.chain import append_event
 from disputes.config import Config, settings as load_settings
 from disputes.db import repo
 from disputes.db.core import connect
+from disputes.demo import labels as demo_labels
 from disputes.domain import ActorType, Role
 from disputes.web import actions as act
 from disputes.web import admin_users, auth, configsvc, export, metrics, portal, views
@@ -570,7 +571,8 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
             require_tenant(conn, ctx, request, tenant_id)
             states = (views.OPEN_STATES if state == "OPEN" else None if state == "ALL"
                       else [state] if state in views.STATE_LABELS else views.OPEN_STATES)
-            rows = repo.list_cases(conn, tenant_id=tenant_id, states=states, flag=flag or None)
+            rows = demo_labels.with_labels(conn, tenant_id=tenant_id, rows=repo.list_cases(
+                conn, tenant_id=tenant_id, states=states, flag=flag or None))
             tname = conn.execute("SELECT display_name FROM tenants WHERE tenant_id = %s", (tenant_id,)).fetchone()
             return Page("ops_queue.html", {"tenant_id": tenant_id, "tenant_name": tname["display_name"],
                                            "rows": rows, "state": state, "flag": flag,

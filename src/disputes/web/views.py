@@ -9,6 +9,7 @@ import json
 from datetime import date, datetime, timezone
 
 from disputes.db import repo
+from disputes.demo import labels as demo_labels
 from disputes.domain import ArtifactKind, CaseState as S, Role
 from disputes.web import casedata as cd
 from disputes.web.pii import mask_account
@@ -190,4 +191,5 @@ def case_view(conn, b: cd.CaseBundle, *, role: Role, cfg) -> dict:
         "attachments": b.attachments, "actions": available_actions(b.case, role),
         "account_masked": mask_account(b.case.get("account_number")),
         "timeline": timeline(conn, b.case),
+        "demo": demo_labels.label_for(conn, tenant_id=b.case["tenant_id"], case_id=b.case["case_id"]),
     }

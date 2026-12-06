@@ -36,7 +36,8 @@
       <th scope="col" class="num">Our internal target</th><th scope="col" class="num">Bureau due date</th><th scope="col">Outcome</th><th scope="col">Audit record</th></tr></thead>
     <tbody>{% for c in cases %}
       <tr class="edge-{{ c.clock_state or 'NONE' }}">
-        <td><a href="/client/cases/{{ c.case_id }}">{{ c.case_id }}</a> <span class="muted small">{{ c.cra or '' }}</span></td>
+        <td><a href="/client/cases/{{ c.case_id }}">{{ c.case_id }}</a> <span class="muted small">{{ c.cra or '' }}</span>
+          {% if c.demo %}<br><span class="chip chip-demo" data-testid="demo-label" title="{{ c.demo.description }}">{{ c.demo.label }}: {{ c.demo.title }}</span>{% endif %}</td>
         <td class="num">{{ c.account }}</td>
         <td><span class="chip state-{{ c.state }}" data-testid="client-status">{{ c.status }}</span>{% if c.status_detail %}<br><span class="muted small">{{ c.status_detail }}</span>{% endif %}</td>
         <td>{% if not c.completed %}<span class="chip clock-{{ c.clock_state or 'NONE' }}">{{ label('clock', c.clock_state) }}</span>{% else %}<span class="muted">Closed</span>{% endif %}</td>

@@ -45,6 +45,7 @@ from disputes.config import defaults, settings
 
 DEMO_TENANTS = (("synthetic-tenant-0", "Example Fintech Lender (SYNTHETIC)"),
                 ("synthetic-tenant-1", "Example Auto Finance (SYNTHETIC)"))
+DEMO_GUIDED_TENANT = "synthetic-tenant-0"   # R-49 guided pack goes to the tenant shown to u-client-0
 DEMO_STAFF = (("u-specialist-1", "SPECIALIST", "Demo Specialist One (SYNTHETIC)"),
               ("u-specialist-2", "SPECIALIST", "Demo Specialist Two (SYNTHETIC)"),
               ("u-supervisor-1", "SUPERVISOR", "Demo Supervisor One (SYNTHETIC)"),
@@ -110,6 +111,8 @@ def seed_demo(conn, *, password: str | None = None) -> dict:
     with conn.transaction():
         for tid, name in DEMO_TENANTS:
             ensure_tenant(conn, tid, name, synthetic=True)
+        # R-48 (local part): the demo tenant shown to u-client-0 is a sandbox, so R-50's gate is the hosted rule.
+        conn.execute("UPDATE tenants SET is_sandbox = true WHERE tenant_id = %s", (DEMO_GUIDED_TENANT,))
     auth = _web_auth()
     if auth is None:
         out["skipped_users"] = ("disputes.web.auth.hash_password / new_totp_secret not available yet "
@@ -176,6 +179,16 @@ def ingest(conn, *, tenant_id: str, fixtures_dir, fixture_dates: bool = False) -
             jobs.enqueue(conn, tenant_id=tenant_id, kind="process_dispute", payload=payload)
             n += 1
     return {"tenant_id": tenant_id, "enqueued": n, "sor": str(sor)}
+
+
+def cmd_seed_guided(url: str, args) -> int:
+    from disputes.db.core import connect
+    from disputes.demo.guided import seed_guided
+    with connect(url) as c:
+        out = seed_guided(c, tenant_id=args.tenant)
+    print(json.dumps({"tenant_id": args.tenant, "guided": out,
+                      "note": None if out else "guided pack already present; nothing done"}))
+    return 0
 
 
 def cmd_ingest(url: str, args) -> int:
@@ -358,6 +371,8 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("migrate")
     s = sub.add_parser("seed-demo")
     s.add_argument("--password", default=None)
+    s = sub.add_parser("seed-guided", help="R-49: put the guided demo cases G1-G8 into a tenant (idempotent)")
+    s.add_argument("--tenant", default=DEMO_GUIDED_TENANT)
     s = sub.add_parser("ingest")
     s.add_argument("--tenant", required=True)
     s.add_argument("--fixtures", required=True)
@@ -397,7 +412,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERROR: {e}", file=sys.stderr)
         return 2
     url = args.database_url or settings().database_url
-    handlers = {"migrate": cmd_migrate, "seed-demo": cmd_seed_demo, "ingest": cmd_ingest, "work": cmd_work,
+    handlers = {"migrate": cmd_migrate, "seed-demo": cmd_seed_demo, "seed-guided": cmd_seed_guided, "ingest": cmd_ingest, "work": cmd_work,
                 "verify": cmd_verify, "anchor": cmd_anchor, "backup": cmd_backup, "restore": cmd_restore,
                 "serve": cmd_serve, "refresh-clocks": cmd_refresh_clocks, "invite-admin": cmd_invite_admin}
     return handlers[args.cmd](url, args)

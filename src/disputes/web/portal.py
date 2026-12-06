@@ -12,6 +12,7 @@ always sums to the "completed" tile (tested).
 """
 from __future__ import annotations
 
+from disputes.demo import labels as demo_labels
 from disputes.web.pii import mask_account
 from disputes.web.views import COMPLETED_STATES, OPEN_STATES
 
@@ -98,7 +99,7 @@ def case_list(conn, *, tenant_id: str, limit: int = 500) -> list[dict]:
         r["outcome"] = r.pop("shown_outcome") if r["completed"] else None
         r["status"], r["status_detail"] = client_status(r["state"], r.pop("escalation_reasons"))
         out.append(r)
-    return out
+    return demo_labels.with_labels(conn, tenant_id=tenant_id, rows=out)
 
 
 def case_summary(conn, *, tenant_id: str, case_id: str) -> dict | None:
@@ -114,6 +115,7 @@ def case_summary(conn, *, tenant_id: str, case_id: str) -> dict | None:
     r["completed"] = r["state"] in COMPLETED_STATES
     r["outcome"] = r.pop("shown_outcome") if r["completed"] else None
     r["status"], r["status_detail"] = client_status(r["state"], r.pop("escalation_reasons"))
+    r["demo"] = demo_labels.label_for(conn, tenant_id=tenant_id, case_id=case_id)
     return r
 
 

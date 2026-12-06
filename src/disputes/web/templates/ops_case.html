@@ -16,6 +16,7 @@
       <span>Account {{ case.account_number or '—' }}</span>
       <span>Channel {{ case.channel }}</span>
     </p>
+    {% if demo %}<p class="demo-note" data-testid="demo-label"><span class="chip chip-demo">{{ demo.label }}{% if demo.key %} {{ demo.key }}{% endif %}</span> <strong>{{ demo.title }}.</strong> {{ demo.description }}</p>{% endif %}
   </div>
   {% if ruler %}
   <div class="ruler" aria-label="Deadline">
