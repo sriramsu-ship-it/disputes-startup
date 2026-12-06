@@ -1,6 +1,6 @@
 # Roadmap and gap analysis: what banks need from a furnisher disputes platform
 
-**Date:** 2026-12-06  **Owner:** product-manager  **Status:** PROPOSED. Batch order is Sriram's call (decision card in the project thread, 2026-12-06); batch 1 below is written for the recommended order.
+**Date:** 2026-12-06  **Owner:** product-manager  **Status:** Batch order DECIDED by Sriram 2026-12-06: defensibility loop first (DECISIONS.md). Later batches remain PROPOSED.
 **Inputs:** `docs/research/bank-buyer-needs-brief.md` (BBN, 2026-12-06), PRD v1.3 (`prd-mvp-v0.md`), `managed-service-model.md`, `docs/engineering/STATUS.md` and stage notes, code on `main` at PR #19.
 **Labels:** [F] sourced fact (grade, BBN source id), [A] assumption with a test, [O] opinion.
 **Constraints that still hold:** synthetic data only; offline stand-in model until ZDR (ADR-006); 100% human approval; never auto-send; no compliance claims (R-51). Every new reference table follows R-35 (`verified=false` until a primary source is logged). Nothing here is legal advice; items marked (counsel) need FCRA counsel.
