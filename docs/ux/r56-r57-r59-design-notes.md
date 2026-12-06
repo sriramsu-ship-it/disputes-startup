@@ -16,7 +16,7 @@ UX designer, 2026-12-06. Specs: `docs/product/roadmap-2026-12.md` §4. Second pr
 | SYNTH-CRA-2 (sent the dispute) | In the dispute response package (not sent) | Jul 2026: 60 days late → Current | Generated | 4 Oct |
 | SYNTH-CRA-1 | Correction record AUD, placeholder (not sent) | same | Confirmed next cycle | 15 Nov |
 | SYNTH-CRA-3 | Correction record AUD, placeholder (not sent) | same | **Differs next cycle** · see alert | 15 Nov |
-| Your system of record | Update instruction for the client | Jul 2026 rating; effective cycle Nov 2026 | Generated | 4 Oct |
+| Your system of record | Update instruction for the client | Jul 2026 rating; next cycle (expected 15 Nov) | Generated | 4 Oct |
 
 - **Status chips:** Generated (neutral), Confirmed next cycle (green), Differs next cycle (red, links to its R-57 alert), Cancelled (muted text, with the supervisor's reason on a second line).
 - "What changes" uses before → after in plain words, one line per field; mono only for IDs.
@@ -54,13 +54,18 @@ Always "(not sent)" after any channel name. Never "reported to", "sent to", "sub
   Below it: a two-column expected vs found table per field, a link to the Corrections row, and the audit event for the comparison.
 - **Deleted account reappearing:** "Account reappears in the next-cycle file for SYNTH-CRA-1 after deletion on 4 Oct."
 - **Re-check of the same file:** no new row; the banner adds "Re-checked 16 Nov, unchanged."
-- **No actions defined yet** in the spec beyond viewing. Until the PM defines them, the banner says "Next step: raise with the client's reporting team outside the system." Question for PM: should a supervisor be able to mark an alert "Raised with client" (audited) so it leaves the queue?
+- **Supervisor actions (PM, 2026-12-06),** as two secondary buttons in the alert banner. Both are audited, and **neither closes the alert.** It closes only when a later cycle check confirms the correction.
+  - **Acknowledge:** opens a `<details>` form with "What you know so far" (textarea, at least 10 characters). On save, the row stays in the queue, its With column reads "Acknowledged by S. One, 16 Nov", and the banner lists the note. Repeat acknowledgements append.
+  - **Raise with client:** a form with "What the client needs to fix" (textarea, at least 10 characters, prefilled with the expected vs found sentence). On save, the banner shows "Raised with client 16 Nov", and an item appears in the client portal's **Needs your action** list: "Re-reporting: Jul 2026 still reported 60 days late to SYNTH-CRA-3 in the 15 Nov file. Expected Current. Fix in your next furnishing file." Item meta: "Raised 16 Nov · next check after the next cycle". It leaves the client list when the alert closes.
+  - **Closed by a later check:** the row leaves the queue, and the banner turns green, `role="status"`: "Correction held in the 15 Dec file. Alert closed."
+- Copy: never "resolved" on acknowledge; the queue row keeps the red edge until the check confirms.
 
 ### UI acceptance criteria
 - **UX-57.1** An alert is a queue row that sorts after identity theft and breached rows, carries the text "Re-reporting" in the Dispute column, and shows expected and found values in plain words.
 - **UX-57.2** The "Re-reporting alerts" tab is visible to SUPERVISOR and ADMIN only, with a count that matches its rows.
 - **UX-57.3** The case page shows the alert banner with the file date, short file hash, bureau, field, expected and found values, and links to the Corrections row.
 - **UX-57.4** Re-running a file adds no row and no second banner; the banner shows the re-check date.
+- **UX-57.6** Acknowledge and Raise with client each require at least 10 characters, write an audit event, and leave the alert open; Raise with client adds a Needs your action item to the client portal, which disappears only when a later cycle check closes the alert.
 - **UX-57.5** Client portal shows mismatched counts for its own tenant only (AC-57.4), labelled "Corrections that did not hold next cycle".
 
 ---
@@ -97,7 +102,7 @@ B2 "Responses that wrongly confirm the record (false verify)" · B3/B4 "Escalati
 
 ---
 
-## Open questions for PM
-1. R-56: Is "effective cycle" for the system-of-record instruction known at approval, or is it filled in later?
-2. R-57: Is there a supervisor action on an alert ("Raised with client", audited), or is it view-only in batch 1?
-3. R-59: What floor values go into each row? I've assumed they live with the stored run, so the page shows the floor as it stood for that run.
+## Answered by PM (2026-12-06)
+1. R-56: the effective cycle is computed at approval as the account's first cycle date after approval, shown as "next cycle (expected <date>)".
+2. R-57: there are two supervisor actions, Acknowledge and Raise with client (above).
+3. R-59: floors are stored per run.
