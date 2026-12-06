@@ -15,9 +15,13 @@
 <section class="panel needs-action" aria-labelledby="na-h" data-testid="needs-action">
   {% set na_n = (needs_action | length) + (raised | length) %}
   <h2 id="na-h">Needs your action{% if na_n %} ({{ na_n }}){% endif %}</h2>
+  {% if raised %}
+  <h3 data-testid="na-fix-h">Fix in your next furnishing file ({{ raised | length }})</h3>
   {% for r in raised %}<div class="alert-banner" data-testid="raised-alert-item"><p><a href="/client/cases/{{ r.case_id }}">{{ r.case_id }}</a> <span class="num">{{ r.account }}</span>: {{ r.what }} Fix in your next furnishing file.</p>
-    {% if r.text %}<p class="small">{{ r.text }}</p>{% endif %}<p class="small muted">{{ r.meta }}</p></div>{% endfor %}
+    {% if r.text %}<p class="small">Note from your account team: {{ r.text }}</p>{% endif %}<p class="small muted">{{ r.meta }}</p></div>{% endfor %}
+  {% endif %}
   {% if needs_action %}
+  <h3 data-testid="na-handoff-h">Disputes handed to you ({{ needs_action | length }})</h3>
   <p class="hint">We have handed these disputes to you. Reply to your account team outside this portal; the bureau due date still applies.</p>
   <table class="queue compact"><thead><tr><th scope="col">Case</th><th scope="col">Account</th><th scope="col">Why</th><th scope="col" class="num">Bureau due date</th><th scope="col">Deadline</th><th scope="col">Handed to you</th></tr></thead>
     <tbody>{% for h in needs_action %}<tr data-testid="needs-action-row"><td><a href="/client/cases/{{ h.case_id }}">{{ h.case_id }}</a> <span class="muted small">{{ h.cra or '' }}</span></td><td class="num">{{ h.account }}</td>

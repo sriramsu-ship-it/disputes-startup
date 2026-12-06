@@ -5,7 +5,7 @@
   <p><strong>Re-reporting alert.</strong> {{ a.text }}{% if a.rechecked %} <span data-testid="alert-rechecked">Re-checked {{ a.rechecked }}, unchanged.</span>{% endif %}</p>
   <table class="grid compact"><thead><tr><th scope="col">Field</th><th scope="col">Expected</th><th scope="col">Found</th></tr></thead>
     <tbody><tr><td>{{ 'Account' if a.kind == 'REAPPEARED' else month_words(a.month) ~ ' payment rating' }}</td><td>{{ a.expected_words }}</td><td>{{ a.found_words }}</td></tr></tbody></table>
-  <p class="small"><a href="#corrections">See the Corrections row</a>{% if a.raised %} · <span data-testid="alert-raised">Raised with client {{ a.raised }}</span>{% endif %}</p>
+  <p class="small"><a href="#corrections">See the Corrections row</a></p>
   {% for n in a.notes %}<p class="small" data-testid="alert-note">{{ 'Acknowledged' if n.kind == 'ACKNOWLEDGE' else 'Raised with client' }} by {{ n.by_user }}, {{ n.day }}: {{ n.text }}</p>{% endfor %}
   {% if alert.can_act %}
   {% set f = mform if mform_for == 'alert_ack_' ~ a.alert_id else {} %}{% set e = mform_error if mform_for == 'alert_ack_' ~ a.alert_id else None %}

@@ -538,7 +538,8 @@ def alert_banner(conn, case: dict, role) -> dict | None:
             text = f"{t['detail']}. Expected the account to stay deleted."
         else:
             found = rating_words(a["found"]) if a["found"] != "not in file" else "not in the file"
-            text = (f"Next-cycle file of {_day(a['file_date'])} {a['file_date'].year} (sha256 …{a['file_sha256'][-4:]}) "
+            yr = f" {a['file_date'].year}" if a["file_date"].year != local_today().year else ""
+            text = (f"Next-cycle file of {_day(a['file_date'])}{yr} (sha256 …{a['file_sha256'][-4:]}) "
                     f"still reports {month_words(a['month'])} as {found} to {co.cra_display(a['cra'])}. "
                     f"Expected {rating_words(a['expected'])} after this case's correction.")
         items.append({**a, "text": text, "expected_words": "deleted" if a["kind"] == "REAPPEARED" else rating_words(a["expected"]),

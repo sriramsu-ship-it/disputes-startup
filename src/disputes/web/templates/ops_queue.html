@@ -33,7 +33,8 @@
     <td><a class="case-link" href="/ops/t/{{ tenant_id }}/cases/{{ a.case_id }}#alert">{{ a.case_id }}</a>
         <span class="muted small">{{ a.bureau }}</span></td>
     <td class="num">{{ a.account }}</td>
-    <td colspan="2"><strong data-testid="alert-head">{{ a.head }}</strong><br><span class="small">{{ a.detail }}</span></td>
+    <td><strong data-testid="alert-head">{{ a.head }}</strong><br><span class="small">{{ a.detail }}</span></td>
+    <td class="muted small">Next check after next cycle</td>
     <td class="num" colspan="2">File {{ a.file_day }}</td>
     <td colspan="2" data-testid="alert-with">{{ a.with }}</td>
   </tr>

@@ -79,6 +79,9 @@ def check_cycle(conn, *, tenant_id: str, path: Path, actor_id: str = SYSTEM, act
     if head["tenant_id"] != tenant_id:
         raise CycleFileError("the file is for another tenant")
     file_date = date.fromisoformat(head["file_date"])
+    from disputes.web.views import local_today
+    if file_date > local_today():   # UX review of #37: a next-cycle file cannot come from the future
+        raise CycleFileError(f"the file is dated {file_date.isoformat()}, after today")
     with conn.transaction():
         prior = conn.execute("SELECT * FROM cycle_checks WHERE tenant_id = %s AND file_sha256 = %s FOR UPDATE",
                              (tenant_id, sha)).fetchone()

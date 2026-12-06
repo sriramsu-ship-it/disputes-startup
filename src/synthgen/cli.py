@@ -253,8 +253,8 @@ def main(argv: list[str] | None = None) -> None:
     r.add_argument("--out", type=Path, required=True)
     n = sub.add_parser("next-cycle", help="R-57: synthetic next-cycle furnishing file for a tenant's open corrections")
     n.add_argument("--tenant", required=True)
-    n.add_argument("--cycle", required=True, help="YYYY-MM")
-    n.add_argument("--file-date", required=True, help="YYYY-MM-DD")
+    n.add_argument("--cycle", default=None, help="YYYY-MM (default: earliest open correction's effective cycle)")
+    n.add_argument("--file-date", default=None, help="YYYY-MM-DD (default: that cycle's expected file date)")
     n.add_argument("--seed", type=int, default=20261206)
     n.add_argument("--rate", type=float, default=0.10, help="share of corrections that regress")
     n.add_argument("--database-url", default=None)
@@ -273,6 +273,14 @@ def main(argv: list[str] | None = None) -> None:
         from disputes.db.core import connect   # synthgen may read the platform DB; the platform never imports synthgen
         from . import nextcycle
         with connect(args.database_url) as c:
+            if args.cycle is None or args.file_date is None:
+                first = c.execute("SELECT effective_cycle, expected_file_date FROM cra_corrections WHERE tenant_id = %s "
+                                  "AND cra IS NOT NULL AND state IN ('GENERATED', 'MISMATCH_NEXT_CYCLE') "
+                                  "ORDER BY expected_file_date LIMIT 1", (args.tenant,)).fetchone()
+                if first is None:
+                    p.error("no open corrections for this tenant; pass --cycle and --file-date")
+                args.cycle = args.cycle or first["effective_cycle"]
+                args.file_date = args.file_date or first["expected_file_date"].isoformat()
             corrs = nextcycle.from_database(c, tenant_id=args.tenant, cycle=args.cycle)
         lines, injected = nextcycle.build(corrs, tenant_id=args.tenant, cycle=args.cycle, file_date=args.file_date,
                                           seed=args.seed, rate=args.rate)

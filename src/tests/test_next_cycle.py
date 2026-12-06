@@ -3,6 +3,7 @@ follow-up (furnishing record missing is visible). docs/product/roadmap-2026-12.m
 from __future__ import annotations
 
 import re
+from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -16,15 +17,27 @@ from disputes.domain import ArtifactKind
 from disputes.web import actions as act
 from disputes.web import casedata as cd
 from disputes.web import export
+from disputes.web.views import local_today
 from disputes.workflow import jobs
 from synthgen import nextcycle
 from test_web_support import A, B, actor, app_factory, case, csrf_of, login, seeded  # noqa: F401
 
 Q = "/ops/t/synthetic-tenant-0"
-CYCLE, FILE_DATE = "2027-12", "2027-12-15"
+# UX review of #37: a next-cycle file cannot be dated in the future, so the tests age the open corrections
+# to last month's cycle and use a file dated a few days ago.
+_TODAY = local_today()
+FILE_DATE = (_TODAY - timedelta(days=3)).isoformat()
+CYCLE = (_TODAY.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
+
+
+def _age(conn):
+    conn.execute("UPDATE cra_corrections SET effective_cycle = %s, expected_file_date = %s "
+                 "WHERE effective_cycle > %s", (CYCLE, FILE_DATE, CYCLE))
+    conn.commit()
 
 
 def _file(conn, tmp_path, *, tenant=A, seed=1, rate=0.0, name="next.jsonl"):
+    _age(conn)
     corrs = nextcycle.from_database(conn, tenant_id=tenant, cycle=CYCLE)
     lines, injected = nextcycle.build(corrs, tenant_id=tenant, cycle=CYCLE, file_date=FILE_DATE, seed=seed, rate=rate)
     p = tmp_path / name
@@ -121,6 +134,18 @@ def test_generator_is_deterministic():
     assert 1 <= len(a[1]) <= 12                                         # about 10% of 50
 
 
+def test_a_future_dated_file_is_refused(conn, seeded, tmp_path):
+    case(conn, "FD", "corrected")
+    _age(conn)
+    corrs = nextcycle.from_database(conn, tenant_id=A, cycle=CYCLE)
+    future = (_TODAY + timedelta(days=5)).isoformat()
+    lines, _ = nextcycle.build(corrs, tenant_id=A, cycle=CYCLE, file_date=future, seed=1, rate=0.0)
+    p = tmp_path / "future.jsonl"
+    nextcycle.write(p, lines)
+    with pytest.raises(cycle.CycleFileError, match="after today"):
+        cycle.check_cycle(conn, tenant_id=A, path=p)
+
+
 def test_worker_job_runs_the_check(conn, seeded, tmp_path):
     from disputes.config import defaults
     from disputes.workflow.worker import run_worker
@@ -180,6 +205,9 @@ def test_queue_rows_tab_banner_actions_and_portal(conn, seeded, app_factory, tmp
     home = cl.get("/client").text
     assert home.count('data-testid="raised-alert-item"') == 1 and "Fix in your next furnishing file." in home
     assert re.search(r'data-testid="corr-mismatched"[^>]*>1<', home)
+    assert 'data-testid="na-fix-h"' in home and "Fix in your next furnishing file (1)" in home
+    assert "Note from your account team: Please fix February 2026" in home
+    assert "Next check after next cycle" in sup.get(f"{Q}/queue?view=alerts").text
     # a later clean file closes everything; the client item disappears; the banner turns green
     clean, _ = _file(conn, tmp_path, rate=0.0, name="clean.jsonl")
     cycle.check_cycle(conn, tenant_id=A, path=clean)
