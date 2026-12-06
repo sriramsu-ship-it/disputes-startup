@@ -48,7 +48,7 @@
   {% endif %}
 
   {% if inv.can_add %}
-  <details class="manual-step" id="manual-step" {% if inv.blocked or error_field in ('source', 'result', 'text', 'covers_step_type', 'evidence_ids') %}open{% endif %}>
+  <details class="manual-step" id="manual-step" {% if inv.blocked or open_manual or (esc and esc.open_manual) or error_field in ('source', 'result', 'text', 'covers_step_type', 'evidence_ids') %}open{% endif %}>
     <summary>Add a manual step</summary>
     <form method="post" action="/ops/t/{{ tenant_id }}/cases/{{ case.case_id }}/actions/manual_step" class="stack" data-testid="manual-step-form">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ case.version }}">
@@ -65,8 +65,8 @@
       <label for="ms-result">Result</label>
       <select id="ms-result" name="result">{% for v, l in inv.results %}<option value="{{ v }}" {% if mform.result == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
       <label for="ms-text">What you checked and what you saw</label>
-      <textarea id="ms-text" name="text" rows="3" aria-describedby="ms-text-hint{% if error_field == 'text' %} ms-text-err{% endif %}">{{ mform.text or '' }}</textarea>
       <p class="hint" id="ms-text-hint">At least {{ inv.min_chars }} characters. This text appears in the audit record.</p>
+      <textarea id="ms-text" name="text" rows="3" aria-describedby="ms-text-hint{% if error_field == 'text' %} ms-text-err{% endif %}">{{ mform.text or '' }}</textarea>
       {% if error_field == 'text' %}<p class="field-error" id="ms-text-err">{{ mform_error }}</p>{% endif %}
       <button class="btn" type="submit">Add step</button>
     </form>

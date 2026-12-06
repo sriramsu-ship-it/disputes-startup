@@ -124,6 +124,7 @@ class ReviewAction(StrEnum):
     REJECT_SECOND_APPROVAL = "REJECT_SECOND_APPROVAL"
     REOPEN_AFTER_SUBMISSION = "REOPEN_AFTER_SUBMISSION"
     MANUAL_CHECK = "MANUAL_CHECK"            # R-54: a check done outside the system, recorded by staff
+    NOTE = "NOTE"                            # UXF-2: a note for the supervisor; changes nothing else
 
 
 class SentenceSource(StrEnum):
