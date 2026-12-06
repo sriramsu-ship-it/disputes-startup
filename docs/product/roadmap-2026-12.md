@@ -100,6 +100,7 @@ All synthetic. All new tables `verified=false` with `source`. All new events go 
 3. VERIFY creates no correction. A reopened case (REOPEN_AFTER_SUBMISSION) cancels open corrections and the new approval creates new ones (version linked).
 4. Case view: a **Corrections** panel listing each CRA, channel, values, state. Queue: filter "Corrections not confirmed". Client portal: per case "Corrections: N bureaus, M confirmed" and a portal-level count of unconfirmed corrections older than one cycle; the client export lists them.
 5. The response package and AUD stubs keep the R-47 banner and "NOT SENT" heading (R-53).
+6. **Clarifications (PM, 2026-12-06, after PR #35):** "unconfirmed older than one cycle" = the correction's expected next-cycle date has passed without CONFIRMED_NEXT_CYCLE. CRA labels are synthetic (SYNTH-CRA-1..3) via the `cra_labels` table (`verified=false`). If no furnishing record exists, only the sending CRA is corrected and the case, panel and export must say so visibly ("Other bureaus unknown: furnishing record missing").
 
 **Acceptance criteria.**
 - AC-56.1 For every approved MODIFY in the T1 run, corrections exist for exactly the CRAs in `furnished_to`, values equal the approved corrected values, and the SoR instruction lists the same months.
