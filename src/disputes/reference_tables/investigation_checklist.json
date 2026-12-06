@@ -1,0 +1,18 @@
+{
+  "table_id": "investigation_checklist",
+  "table_version": "0.1.0",
+  "verified": false,
+  "source": "NONE - written by the developer on 2026-12-06 from PRD roadmap-2026-12 §4 R-54 item 3 (payment history v1); not reviewed by a practitioner or counsel",
+  "source_note": "R-54: step types a case of the category must have in its investigation log before APPROVE. `required_if` = has_letter_or_free_text means the step is required only when the ACDV carries an attachment or free text. Removing a step type for a deployment is the config key investigation_checklist_skip (ADMIN proposal + a different ADMIN's approval, audited; AC-54.5).",
+  "entries": [
+    {"category": "PAYMENT_HISTORY", "step_type": "ACDV_FIELDS", "label": "Bureau request (ACDV) fields reviewed"},
+    {"category": "PAYMENT_HISTORY", "step_type": "ATTACHMENT", "label": "Every attachment reviewed"},
+    {"category": "PAYMENT_HISTORY", "step_type": "SOR_ACCOUNT", "label": "Account looked up in the system of record"},
+    {"category": "PAYMENT_HISTORY", "step_type": "LEDGER_WINDOW", "label": "Cycle and ledger records for the disputed months (±2)"},
+    {"category": "PAYMENT_HISTORY", "step_type": "PAYMENT_PROFILE", "label": "Reported payment profile compared"},
+    {"category": "PAYMENT_HISTORY", "step_type": "NOTES_STRUCTURED", "label": "Structured account notes (hardship, deferral, forbearance)"},
+    {"category": "PAYMENT_HISTORY", "step_type": "NOTES_FREE_TEXT", "label": "Free-text servicing notes"},
+    {"category": "PAYMENT_HISTORY", "step_type": "PRIOR_DISPUTES", "label": "Prior and repeat disputes on the account"},
+    {"category": "PAYMENT_HISTORY", "step_type": "CLAIM_EXTRACTION", "label": "Consumer's claims identified", "required_if": "has_letter_or_free_text"}
+  ]
+}

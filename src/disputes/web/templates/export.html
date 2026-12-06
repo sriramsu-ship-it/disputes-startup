@@ -73,6 +73,13 @@
 </dl>
 </section>
 
+<section aria-labelledby="inv-h" data-testid="investigation-steps">
+<h2 id="inv-h">Investigation steps</h2>
+<p class="small muted">Every source the investigation consulted, in order, including lookups that found nothing (R-54).{% if ex.investigation.missing %} <strong class="check-bad">Required steps not recorded: {{ ex.investigation.missing | map(attribute='label') | join('; ') }}.</strong>{% else %} Every required step for this dispute type is recorded.{% endif %}</p>
+<table class="t compact"><thead><tr><th scope="col">#</th><th scope="col">Step</th><th scope="col">Source</th><th scope="col">What was done</th><th scope="col">Result</th><th scope="col">Evidence</th><th scope="col">Detail</th><th scope="col">By</th></tr></thead>
+<tbody>{% for s in ex.investigation.steps %}<tr data-step="{{ s.step_type }}"><td class="num">{{ s.seq }}</td><td class="mono small">{{ s.step_type }}{% if s.covers_step_type %} (covers {{ s.covers_step_type }}){% endif %}</td><td class="small">{{ s.source }}</td><td>{{ s.action }}</td><td class="result">{{ s.result }}</td><td class="mono small">{{ s.evidence_ids | join(', ') }}</td><td class="small">{{ s.detail }}</td><td class="small">{{ s.by }}</td></tr>{% else %}<tr><td colspan="8" class="muted">No steps recorded.</td></tr>{% endfor %}</tbody></table>
+</section>
+
 <div class="page-break"></div>
 <section><h2>Case</h2>
 <dl class="kv">{% for k, v in c.items() %}<dt>{{ k }}</dt><dd class="{{ 'hash' if 'sha256' in k else '' }}">{{ v if v is not none else '—' }}</dd>{% endfor %}</dl></section>
