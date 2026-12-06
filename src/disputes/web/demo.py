@@ -240,6 +240,8 @@ def _demo_steps(conn, tenant_id: str, case_id: str, outcome, skip=()) -> None:
             ("PAYMENT_PROFILE", "mock_sor", "Compared the reported payment profile", "FOUND", ("EV-CYCLE-2026-02",)),
             ("NOTES_STRUCTURED", "mock_sor", "Checked structured notes", "NOT_FOUND", ()),
             ("NOTES_FREE_TEXT", "mock_sor", "Checked free-text notes", "NOT_FOUND", ()),
+            ("FURNISHING_RECORD", "mock_sor", "Read which bureaus the account is furnished to", "FOUND",
+             ("EV-FURNISHING",)),
             ("CLAIM_EXTRACTION", "model:demo", "Extracted claims from the letter", "FOUND", ()),
             ("RULE_EVALUATION", "rules", "Evaluated the decision rules", rule, ("EV-CYCLE-2026-02",)),
             ("PRIOR_DISPUTES", "platform", "Checked prior disputes on the account", "NOT_FOUND", ())):

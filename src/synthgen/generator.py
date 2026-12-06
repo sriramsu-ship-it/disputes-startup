@@ -3,6 +3,7 @@
 Emits, for a seed and a case count:
   acdvs.jsonl         fixture envelopes {synthetic, fixture_schema_version, case_id, fixture_meta, acdv}
   sor_accounts.jsonl  mock system-of-record accounts (DPD per cycle, reported rating, txns, notes)
+  sor_furnishing.jsonl which CRAs each account is furnished to, values last furnished (R-55)
   labels.jsonl        generator-intent gold labels (claims, outcome, tags) -- kept separate
   manifest.json       counts, tags, file hashes, table versions
 
@@ -17,7 +18,7 @@ import random
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
-from . import FIXTURE_SCHEMA_VERSION, GENERATOR_VERSION, bizdays, oracle, tables, vocab
+from . import FIXTURE_SCHEMA_VERSION, GENERATOR_VERSION, bizdays, furnishing, oracle, tables, vocab
 from .pii_guard import bait_card_number, synthetic_ssn
 
 TENANT_ID = "synthetic-tenant-0"  # ADR-008: reserved column, single tenant
@@ -837,7 +838,8 @@ def generate(seed: int, n: int, mix: list[tuple[str, float]] | None = None) -> d
         cn = e["acdv"].get("control_number")
         if isinstance(cn, str) and cn.strip():
             seen.add(cn)
-    return {"acdvs": envs, "accounts": accts, "labels": labels}
+    return {"acdvs": envs, "accounts": accts, "labels": labels,
+            "furnishing": furnishing.build(accts, envs, str(seed))}  # R-55
 
 
 def trial_plan() -> list[str]:

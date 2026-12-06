@@ -570,6 +570,18 @@ def _sor_steps(run: _Run, evidence: list, comparisons: list, months: list) -> No
         run.log_step(stype, "SYSTEM_OF_RECORD", f"Read the account's {label}", "FOUND" if found else "NOT_FOUND",
                      evidence_ids=found,
                      detail=f"{len(found)} note(s)" if found else (no_acct if not has_acct else f"no {label}"))
+    furn = ids.get("EV-FURNISHING")
+    if furn is None:
+        run.log_step("FURNISHING_RECORD", "SYSTEM_OF_RECORD", "Read which bureaus the account is furnished to",
+                     "NOT_FOUND", detail=no_acct if not has_acct else "no furnishing record for this account")
+    else:
+        c = furn.content or {}
+        to = c.get("furnished_to") or []
+        ok = bool(c.get("sending_cra_furnished"))
+        run.log_step("FURNISHING_RECORD", "SYSTEM_OF_RECORD", "Read which bureaus the account is furnished to",
+                     "FOUND" if ok else "MISMATCH", evidence_ids=("EV-FURNISHING",),
+                     detail=f"furnished to {len(to)} bureau(s): {', '.join(to)}"
+                            + ("" if ok else f"; the requesting bureau {c.get('sending_cra')} is not among them"))
 
 
 NARRATIVE_MIN_WORDS = 25

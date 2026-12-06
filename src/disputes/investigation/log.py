@@ -13,13 +13,13 @@ from disputes.domain import ActorType, to_jsonable
 
 RESULTS = ("FOUND", "NOT_FOUND", "MATCH", "MISMATCH", "CONFLICT", "UNAVAILABLE", "NOT_APPLICABLE")
 SYSTEM_STEP_TYPES = ("ACDV_FIELDS", "ATTACHMENT", "SOR_ACCOUNT", "LEDGER_WINDOW", "PAYMENT_PROFILE",
-                     "NOTES_STRUCTURED", "NOTES_FREE_TEXT", "PRIOR_DISPUTES", "CLAIM_EXTRACTION",
+                     "NOTES_STRUCTURED", "NOTES_FREE_TEXT", "FURNISHING_RECORD", "PRIOR_DISPUTES", "CLAIM_EXTRACTION",
                      "CLAIM_MAPPING", "RULE_EVALUATION")
 PLAIN_LABELS = {
     "ACDV_FIELDS": "Bureau request (ACDV)", "ATTACHMENT": "Attachment", "SOR_ACCOUNT": "Account record",
     "LEDGER_WINDOW": "Ledger for the disputed months", "PAYMENT_PROFILE": "Reported payment history",
     "NOTES_STRUCTURED": "Servicing notes (structured)", "NOTES_FREE_TEXT": "Servicing notes (free text)",
-    "PRIOR_DISPUTES": "Earlier disputes on this account", "CLAIM_EXTRACTION": "Consumer's claims read from the letter",
+    "FURNISHING_RECORD": "Bureaus this account is reported to", "PRIOR_DISPUTES": "Earlier disputes on this account", "CLAIM_EXTRACTION": "Consumer's claims read from the letter",
     "CLAIM_MAPPING": "Claim matched to records", "RULE_EVALUATION": "Outcome rule", "MANUAL_CHECK": "Manual check",
 }  # UX note §2: plain words, one table
 MANUAL = "MANUAL_CHECK"

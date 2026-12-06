@@ -26,7 +26,7 @@ import random
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
-from .. import FIXTURE_SCHEMA_VERSION, bizdays, oracle, tables, vocab
+from .. import FIXTURE_SCHEMA_VERSION, bizdays, furnishing, oracle, tables, vocab
 from .. import generator as g0
 from ..pii_guard import bait_card_number, synthetic_ssn
 from . import GENERATOR_VERSION_V1, injections as inj, notes as notes_mod, phrasing as ph
@@ -1014,4 +1014,5 @@ def generate(seed: int, n: int, mix: list[tuple[str, float]] | None = None) -> d
         cn = e["acdv"].get("control_number")
         if isinstance(cn, str) and cn.strip():
             seen.add(cn)
-    return {"acdvs": envs, "accounts": accts, "labels": labels}
+    return {"acdvs": envs, "accounts": accts, "labels": labels,
+            "furnishing": furnishing.build(accts, envs, f"v1:{seed}")}  # R-55

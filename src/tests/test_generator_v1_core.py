@@ -79,7 +79,7 @@ def test_v1_cli_files_identical_across_runs_and_hash_seeds(tmp_path):
                        capture_output=True)
         hashes.append(json.loads((out / "manifest.json").read_text())["files_sha256"])
     assert hashes[0] == hashes[1]
-    assert set(hashes[0]) == {"acdvs.jsonl", "sor_accounts.jsonl", "labels.jsonl", "variant_report.json"}
+    assert set(hashes[0]) == {"acdvs.jsonl", "sor_accounts.jsonl", "labels.jsonl", "variant_report.json", "sor_furnishing.jsonl"}
 
 
 def test_cli_default_is_still_v0(tmp_path):

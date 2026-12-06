@@ -30,7 +30,7 @@ EXPECTED = {  # gid: (state, proposed_outcome, escalation_reasons, suspicion, cl
 def test_committed_guided_fixture_matches_a_fresh_build():
     with tempfile.TemporaryDirectory() as d:
         guided.write_fixture(Path(d))
-        for name in ("acdvs.jsonl", "sor_accounts.jsonl"):
+        for name in ("acdvs.jsonl", "sor_accounts.jsonl", "sor_furnishing.jsonl"):
             assert (Path(d) / name).read_bytes() == (guided.FIXTURE_DIR / name).read_bytes(), name
 
 

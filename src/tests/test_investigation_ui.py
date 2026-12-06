@@ -37,10 +37,10 @@ def test_clean_case_is_one_line_and_first_panel(conn, staff):
     h = staff.get(f"{Q}/cases/U1").text
     body = h[h.index('class="case-body"'):]
     assert body.index('id="investigation"') < body.index('id="flags"')                        # UX-54.1
-    assert "Required for payment history: 9 of 9 recorded" in h
+    assert "Required for payment history: 10 of 10 recorded" in h
     assert 'data-testid="decision-tally"' in h
-    assert 'data-testid="inv-exceptions"' not in h and "All 10 steps recorded. No exceptions." in h  # UX-54.2
-    assert re.search(r'<details class="steps-all">\s*<summary>Show all 10 steps', h)
+    assert 'data-testid="inv-exceptions"' not in h and "All 11 steps recorded. No exceptions." in h  # UX-54.2
+    assert re.search(r'<details class="steps-all">\s*<summary>Show all 11 steps', h)
     for raw in RAW:                                                                              # UX-54.3
         assert raw not in visible_text(h), raw
     assert 'disabled' not in re.search(r'<button[^>]*data-testid="approve-btn"[^>]*>', h).group(0)
@@ -56,7 +56,7 @@ def test_blocked_case_disables_approve_names_and_links_the_step(conn, staff):
     blocked = blocked[:blocked.index("</p>")]
     assert 'href="#missing-notes_free_text"' in blocked and "Servicing notes (free text)" in blocked
     assert 'id="missing-notes_free_text"' in h and "Not recorded yet" in h
-    assert "Required for payment history: 8 of 9 recorded" in h
+    assert "Required for payment history: 9 of 10 recorded" in h
     assert re.search(r'<details class="manual-step" id="manual-step"\s+open', h)                 # UX-54.5
     assert re.search(r'<option value="NOTES_FREE_TEXT"\s+selected', h)
     for raw in RAW:
@@ -80,10 +80,10 @@ def test_manual_step_errors_keep_values_and_success_lands_on_the_row(conn, staff
     r = staff.post(f"{Q}/cases/U3/actions/manual_step", follow_redirects=False, data={
         "csrf": tok, "covers_step_type": "NOTES_FREE_TEXT", "source": "CLIENT_SERVICING", "result": "NOT_FOUND",
         "text": "Asked servicing by phone; no free-text notes on file."})
-    assert r.status_code == 303 and r.headers["location"].endswith("#step-10")                   # UX-54.7
+    assert r.status_code == 303 and r.headers["location"].endswith("#step-11")                   # UX-54.7
     h = staff.get(r.headers["location"].split("#")[0]).text
-    assert 'role="status"' in h and "Manual step added. Required steps: 9 of 9 recorded." in h
-    assert 'id="step-10"' in h and "Written by analyst" in h
+    assert 'role="status"' in h and "Manual step added. Required steps: 10 of 10 recorded." in h
+    assert 'id="step-11"' in h and "Written by analyst" in h
     assert "disabled" not in re.search(r'<button[^>]*data-testid="approve-btn"[^>]*>', h).group(0)
 
 
@@ -114,7 +114,7 @@ def test_export_section_follows_summary_with_lead_sentence(conn, staff):
     h = staff.get(f"{Q}/cases/U6/export.html").text
     assert h.index('id="sum-h"') < h.index('id="inv-h"')                                        # UX-54.8
     lead = re.search(r'data-testid="inv-lead">([^<]+)', h).group(1)
-    assert lead.startswith("10 steps recorded, 9 of 9 required for payment history.")
+    assert lead.startswith("11 steps recorded, 10 of 10 required for payment history.")
     assert "Nothing found in 3 sources" in lead
     assert "placeholder, not verified (R-35)" in h
 

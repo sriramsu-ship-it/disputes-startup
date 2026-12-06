@@ -57,6 +57,9 @@ class AcdvSource(Protocol):
 
 class SystemOfRecord(Protocol):
     def get_account(self, account_number: str) -> dict | None: ...
+    # R-55: which CRAs the account is furnished to and the values last furnished to each, per
+    # cycle. None when the furnisher has no furnishing record for the account.
+    def get_furnishing(self, account_number: str) -> dict | None: ...
 
 
 class ResponseSink(Protocol):
@@ -112,16 +115,36 @@ class FixtureAcdvSource:
 
 
 class MockSystemOfRecord:
+    """Accounts from sor_accounts.jsonl; furnishing records (R-55) from sor_furnishing.jsonl in
+    the same folder, when that file exists."""
+    FURNISHING_FILE = "sor_furnishing.jsonl"
+
     def __init__(self, path: Path):
-        self._by_no = {}
-        with Path(path).open(encoding="utf-8") as f:
-            for line in f:
-                if line.strip():
-                    a = json.loads(line)
-                    self._by_no[a["account_number"]] = a
+        self._by_no = _load_by_account(Path(path))
+        f = Path(path).with_name(self.FURNISHING_FILE)
+        self._furnishing = _load_by_account(f) if f.exists() else {}
 
     def get_account(self, account_number: str) -> dict | None:
         return self._by_no.get(account_number)
+
+    def get_furnishing(self, account_number: str) -> dict | None:
+        rec = self._furnishing.get(account_number)
+        if rec is None:
+            return None
+        # Stored once per account (same values to every CRA); returned per CRA (R-55 contract).
+        out = {k: v for k, v in rec.items() if k != "cycles"}
+        out["by_cra"] = {cra: [dict(c) for c in rec.get("cycles") or ()] for cra in rec.get("furnished_to") or ()}
+        return out
+
+
+def _load_by_account(path: Path) -> dict:
+    out = {}
+    with path.open(encoding="utf-8") as f:
+        for line in f:
+            if line.strip():
+                a = json.loads(line)
+                out[a["account_number"]] = a
+    return out
 
 
 class StubResponseSink:
