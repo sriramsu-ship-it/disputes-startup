@@ -48,7 +48,7 @@
   {% endif %}
 
   {% if inv.can_add %}
-  <details class="manual-step" id="manual-step" {% if inv.blocked or error_field in ('source', 'result', 'text', 'covers_step_type', 'evidence_ids') %}open{% endif %}>
+  <details class="manual-step" id="manual-step" {% if inv.blocked or open_manual or (esc and esc.open_manual) or error_field in ('source', 'result', 'text', 'covers_step_type', 'evidence_ids') %}open{% endif %}>
     <summary>Add a manual step</summary>
     <form method="post" action="/ops/t/{{ tenant_id }}/cases/{{ case.case_id }}/actions/manual_step" class="stack" data-testid="manual-step-form">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ case.version }}">

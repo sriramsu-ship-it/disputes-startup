@@ -581,17 +581,20 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
 
     def case_page(conn, ctx: Ctx, tenant_id: str, case_id: str, *, error: str | None = None,
                   error_field: str | None = None, status: int = 200, notice: str | None = None,
-                  mform: dict | None = None, mform_error: str | None = None, revealed: bool = False) -> Page:
+                  mform: dict | None = None, mform_error: str | None = None, revealed: bool = False,
+                  open_manual: bool = False) -> Page:
         b = cd.load_bundle(conn, tenant_id=tenant_id, case_id=case_id)
         vm = views.case_view(conn, b, role=ctx.principal.role, cfg=ctx.cfg)
         tname = conn.execute("SELECT display_name FROM tenants WHERE tenant_id = %s", (tenant_id,)).fetchone()
         return Page("ops_case.html", {**vm, "tenant_id": tenant_id, "tenant_name": tname["display_name"],
                                       "error": error, "error_field": error_field, "notice": notice,
                                       "mform": mform or {}, "mform_error": mform_error, "revealed": revealed,
+                                      "open_manual": open_manual,
+                                      **({"evidence": views.evidence_rows(b, reveal=True)} if revealed else {}),
                                       "idle_cutoff_s": ctx.cfg.idle_cutoff_s}, status)
 
     @app.get("/ops/t/{tenant_id}/cases/{case_id}", response_class=HTMLResponse)
-    async def ops_case(request: Request, tenant_id: str, case_id: str, notice: str = ""):
+    async def ops_case(request: Request, tenant_id: str, case_id: str, notice: str = "", open: str = ""):
         def work(conn, ctx):
             staff(ctx)
             require_tenant(conn, ctx, request, tenant_id)
@@ -601,7 +604,7 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
                 p = views.investigation_panel(b, role=ctx.principal.role, skip=ctx.cfg.investigation_checklist_skip)
                 msg = f"Manual step added. Required steps: {p['required_recorded']} of {p['required_total']} recorded."
                 return case_page(conn, ctx, tenant_id, case_id, notice=msg)
-            return case_page(conn, ctx, tenant_id, case_id, notice=_NOTICES.get(notice))
+            return case_page(conn, ctx, tenant_id, case_id, notice=_NOTICES.get(notice), open_manual=open == "manual")
         return await handle(request, work)
 
     @app.post("/ops/t/{tenant_id}/cases/{case_id}/actions/{action}")
@@ -649,6 +652,9 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
                     except act.ActionForbidden:
                         access_denied(conn, ctx, request, tenant_id=tenant_id, case_id=case_id)
                         raise
+                    except act.ActionError as e:
+                        return case_page(conn, ctx, tenant_id, case_id, error_field="note", status=400,
+                                         mform={"note": form.get("note") or ""}, mform_error=str(e))
                 elif action == "manual_step":           # R-54
                     try:
                         step = act.add_manual_step(conn, **common, source=form.get("source") or "",

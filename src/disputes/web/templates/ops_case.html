@@ -200,17 +200,19 @@
   {% if esc %}
   <div class="esc-panel" data-testid="escalated-panel">
     <p class="esc-holder"><strong>{{ esc.holder }}</strong></p>
-    <p>Escalated{% if esc.at %} on {{ esc.at }}{% endif %} by {{ esc.by }}: <strong>{{ esc.reasons | join('; ') }}</strong>.{% if esc.evidence %} <span class="muted">{{ esc.evidence }}.</span>{% endif %} <a href="#flags">See why</a></p>
-    <p><strong>Next step:</strong> {{ esc.next }}.{% if esc.due %} Bureau due date {{ esc.due }}{% if esc.days is not none %} ({% if esc.days >= 0 %}{{ esc.days }} day{{ 's' if esc.days != 1 }}{% else %}{{ -esc.days }} day{{ 's' if esc.days != -1 }} past due{% endif %}){% endif %}.{% endif %}</p>
+    <p>Escalated{% if esc.at %} on {{ esc.at }}{% endif %} by {{ esc.by }}: <strong>{{ esc.reasons | join('; ') }}</strong>.{% if esc.evidence %} <span class="muted" data-testid="esc-evidence">Triggered by: {{ esc.evidence }}.</span>{% endif %} <a href="#flags">See why</a></p>
+    <p><strong>Next step:</strong> {{ esc.next }}.{% if esc.due %} Bureau due date {{ esc.due }}{% if esc.days_text %} (<span data-testid="esc-days">{{ esc.days_text }}</span>){% endif %}.{% endif %}</p>
     {% if esc.can_note %}
     <details class="note-form" {% if error_field == 'note' %}open{% endif %}><summary>Add a note for the supervisor</summary>
     <form method="post" action="/ops/t/{{ tenant_id }}/cases/{{ case.case_id }}/actions/note" class="stack" data-testid="note-form">
       <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ case.version }}">
-      <label for="nt-text">Note (at least 10 characters; it goes in the audit record)</label>
-      <textarea id="nt-text" name="note" rows="3"></textarea>
+      <label for="nt-text">Note for the supervisor</label>
+      <p class="hint" id="nt-hint">At least 10 characters. It goes in the audit record.</p>
+      <textarea id="nt-text" name="note" rows="3" aria-describedby="nt-hint{% if error_field == 'note' %} nt-err{% endif %}">{{ mform.note or '' }}</textarea>
+      {% if error_field == 'note' and mform_error %}<p class="field-error" id="nt-err" role="alert">{{ mform_error }}</p>{% endif %}
       <button class="btn" type="submit">Add note</button>
     </form></details>
-    {% if inv.can_add %}<p><a class="btn" href="#manual-step">Add a manual step</a></p>{% endif %}
+    {% if inv.can_add %}<p><a class="btn" href="/ops/t/{{ tenant_id }}/cases/{{ case.case_id }}?open=manual#manual-step">Add a manual step</a></p>{% endif %}
     {% endif %}
   </div>
   {% endif %}

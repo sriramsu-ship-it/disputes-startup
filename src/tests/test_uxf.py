@@ -41,10 +41,12 @@ def test_uxf2_specialist_on_escalated_case_sees_holder_reason_next_step_and_form
     panel = visible(h[h.index('data-testid="escalated-panel"'):h.index('</aside>')])
     assert "With a supervisor" in panel and "Possible identity theft" in panel
     assert "Next step:" in panel and "fraud team" in panel and "Bureau due date" in panel
-    assert 'data-testid="note-form"' in h and 'href="#manual-step"' in h
+    assert 'data-testid="note-form"' in h and '?open=manual#manual-step"' in h
     tok = csrf_of(spec)
+    assert "Triggered by: keyword: identity theft." in h
     r = spec.post(f"{Q}/cases/E1/actions/note", data={"csrf": tok, "note": "short"})
     assert r.status_code == 400 and "you wrote 5" in r.text
+    assert ">short</textarea>" in r.text and 'aria-describedby="nt-hint nt-err"' in r.text
     r = spec.post(f"{Q}/cases/E1/actions/note", data={"csrf": tok, "note": "Consumer called; police report on file."},
                   follow_redirects=False)
     assert r.status_code == 303
@@ -61,6 +63,8 @@ def test_uxf4_account_masked_by_default_and_reveal_is_audited(conn, seeded, spec
     assert full not in h and full[-4:] in h and 'data-testid="reveal-account"' in h
     r = spec.post(f"{Q}/cases/K1/actions/reveal_account", data={"csrf": csrf_of(spec)})
     assert r.status_code == 200 and f'data-testid="account-full">{full}<' in r.text
+    ev_html = r.text[r.text.index('id="ev-EV-ACCOUNT"'):]
+    assert full in ev_html[:ev_html.index("</div>")]                         # reveal unmasks evidence too
     ev = [e for e in repo.audit_events_for_case(conn, tenant_id=A, case_id="K1") if e["event_type"] == "CASE_FIELD_REVEALED"]
     assert len(ev) == 1 and ev[0]["actor_id"] == "u-spec" and ev[0]["payload"] == {"field": "account_number"}
     h = spec.get(f"{Q}/cases/K1").text
@@ -70,3 +74,17 @@ def test_uxf4_account_masked_by_default_and_reveal_is_audited(conn, seeded, spec
     assert aud.post(f"{Q}/cases/K1/actions/reveal_account", data={"csrf": csrf_of(aud)}).status_code == 200
     adm = login(TestClient(app_factory()), seeded, "u-admin")
     assert adm.post(f"{Q}/cases/K1/actions/reveal_account", data={"csrf": csrf_of(adm)}).status_code == 403
+
+
+def test_uxf2_days_text_and_manual_step_open(conn, spec):
+    from datetime import timedelta
+    today = views.local_today()
+    case(conn, "E2", "unaddressed", received=today - timedelta(days=29), due=today)
+    h = spec.get(f"{Q}/cases/E2").text
+    assert '<span data-testid="esc-days">due today</span>' in h
+    assert re.search(r'<details class="manual-step" id="manual-step"\s+open', h)   # claim reason: open by default
+    case(conn, "E3", "fraud", received=today - timedelta(days=29), due=today + timedelta(days=1))
+    h = spec.get(f"{Q}/cases/E3").text
+    assert '<span data-testid="esc-days">1 day left</span>' in h
+    assert not re.search(r'<details class="manual-step" id="manual-step"\s+open', h)
+    assert re.search(r'<details class="manual-step" id="manual-step"\s+open', spec.get(f"{Q}/cases/E3?open=manual").text)
