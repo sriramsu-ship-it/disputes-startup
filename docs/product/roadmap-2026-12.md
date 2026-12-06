@@ -46,7 +46,16 @@ Status: **Built** (on `main`, tested on synthetic data), **Partial**, **Missing*
 | **5** | Assurance and analytics | R-44 QA sampling; R-45 analyst metrics; **R-69** root-cause analytics; **R-70** Metro 2 reject and furnishing-error monitoring (synthetic); 1022.42 policy pack template | Yes | N11-N13 | Batches 1-3 |
 | **Founder track (not code)** | Vendor admission | Vendor-risk pack (subprocessors, data flow, SOC 2 plan, AI governance summary from R-59), SOC 2 readiness quotes, ZDR confirmation, counsel | No | N14, N15 gate every bank | Sriram decisions (D9, ADR-006, counsel) |
 
-Batches 2-5 get full specs when the batch before them is in review. IDs R-60 to R-70 are reserved; R-58 is unused (the dispute flag moved to R-66 with direct disputes).
+Batches 2-5 get full specs when the batch before them is in review.
+
+**Draft R-54 required steps for batch 2 categories (PM, 2026-12-06; added to `investigation_checklist.json` only when that category's investigation ships; all `verified=false`, practitioner check U20):**
+| Category | Required step types (beyond ACDV_FIELDS, ATTACHMENT, SOR_ACCOUNT, NOTES_STRUCTURED, NOTES_FREE_TEXT, PRIOR_DISPUTES, CLAIM_EXTRACTION if letter or free text, FURNISHING_RECORD once R-55 ships) |
+|---|---|
+| ACCOUNT_STATUS (R-60) | STATUS_HISTORY (status changes with dates over the disputed period: open, closed, paid, charged off, transferred), REPORTED_STATUS (status and compliance-condition code as last furnished), DATES_CHECK (date opened, closed, DOFD as furnished vs SoR) |
+| BALANCE (R-61) | LEDGER_WINDOW (postings from the reported balance date back to the last agreed balance), BALANCE_RECON (reported balance vs SoR balance at the reported date, with each difference itemised) |
+| IDENTITY_FRAUD (R-62, handoff, no approve path) | Required before the handoff is recorded: BLOCK_REGISTRY (existing 605B block or ID-theft report on file), RED_FLAGS (identity-match fields: name, address, SSN last 4, DOB vs SoR), ACCOUNT_OPENING (application channel and date), with the handoff itself as the last step. *Suluki* credited exactly these checks |
+| MULTI_ISSUE | Union of the required steps of every category in the set |
+PAYMENT_HISTORY adds FURNISHING_RECORD when R-55 ships (AC-55.3). IDs R-60 to R-70 are reserved; R-58 is unused (the dispute flag moved to R-66 with direct disputes).
 
 ## 4. Batch 1 specs (recommended order)
 All synthetic. All new tables `verified=false` with `source`. All new events go through the audit chain (R-21) with `tenant_id` (R-37). Client-visible text passes the R-51 claim-safe scan. UI items get a design note and UI acceptance criteria from the UX designer before build; the functional criteria below are the contract.
