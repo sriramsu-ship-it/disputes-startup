@@ -1,8 +1,8 @@
 {
   "table_id": "investigation_checklist",
-  "table_version": "0.1.0",
+  "table_version": "0.2.0",
   "verified": false,
-  "source": "NONE - written by the developer on 2026-12-06 from PRD roadmap-2026-12 §4 R-54 item 3 (payment history v1); not reviewed by a practitioner or counsel",
+  "source": "NONE - written by the developer on 2026-12-06 from PRD roadmap-2026-12 §4 R-54 item 3 (payment history v1), FURNISHING_RECORD added 2026-12-06 per R-55 AC-55.3; not reviewed by a practitioner or counsel",
   "source_note": "R-54: step types a case of the category must have in its investigation log before APPROVE. `required_if` = has_letter_or_free_text means the step is required only when the ACDV carries an attachment or free text. Removing a step type for a deployment is the config key investigation_checklist_skip (ADMIN proposal + a different ADMIN's approval, audited; AC-54.5). `nothing_found_is_normal` = true means a NOT_FOUND result for that step is routine (shown as \"None on file\", not an exception); the export is unchanged (UX review of PR #30).",
   "entries": [
     {
@@ -41,6 +41,11 @@
       "step_type": "NOTES_FREE_TEXT",
       "label": "Free-text servicing notes",
       "nothing_found_is_normal": true
+    },
+    {
+      "category": "PAYMENT_HISTORY",
+      "step_type": "FURNISHING_RECORD",
+      "label": "Furnishing record: which bureaus the account is reported to and what each was last sent"
     },
     {
       "category": "PAYMENT_HISTORY",

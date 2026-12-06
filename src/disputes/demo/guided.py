@@ -149,11 +149,31 @@ def build_fixture(src_dir: Path) -> tuple[list[dict], list[dict]]:
     return envs, accounts
 
 
+def _furnishing_for(src_dir: Path, envs: list[dict], accounts: list[dict]) -> list[dict]:
+    """R-55: each guided account takes the furnishing record of the background account it was copied
+    from (same cycles), renamed; the guided ACDV's bureau is always among the CRAs furnished."""
+    src = {r["account_number"]: r for r in _load_jsonl(Path(src_dir) / "sor_furnishing.jsonl")}
+    acdvs = {e["case_id"]: e for e in _load_jsonl(Path(src_dir) / "acdvs.jsonl")}
+    origin = {_account_for(g.gid, acdvs[SRC_PREFIX + g.account_from]["acdv"]["account_number"][-4:]):
+              acdvs[SRC_PREFIX + g.account_from]["acdv"]["account_number"] for g in PACK}
+    sending: dict[str, set] = {}
+    for e in envs:
+        sending.setdefault(e["acdv"]["account_number"], set()).add(e["acdv"]["cra"])
+    out = []
+    for a in accounts:
+        r = copy.deepcopy(src[origin[a["account_number"]]])
+        r["account_number"] = a["account_number"]
+        r["furnished_to"] = sorted(set(r["furnished_to"]) | sending.get(a["account_number"], set()))
+        out.append(r)
+    return out
+
+
 def write_fixture(out_dir: Path = FIXTURE_DIR, src_dir: Path | None = None) -> None:
     src_dir = src_dir or FIXTURE_DIR.parent / SRC_FIXTURE
     envs, accounts = build_fixture(src_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    for name, rows in (("acdvs.jsonl", envs), ("sor_accounts.jsonl", accounts)):
+    furn = _furnishing_for(src_dir, envs, accounts)  # R-55
+    for name, rows in (("acdvs.jsonl", envs), ("sor_accounts.jsonl", accounts), ("sor_furnishing.jsonl", furn)):
         with (out_dir / name).open("w", encoding="utf-8", newline="\n") as f:
             for r in rows:
                 f.write(json.dumps(r, sort_keys=True) + "\n")

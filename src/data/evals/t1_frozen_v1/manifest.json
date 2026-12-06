@@ -4,6 +4,7 @@
     "acdvs.jsonl": "0941c0d6f4773101a9e04d23f9a38065b93104d134207b0f8dfcc4a69d6f1376",
     "labels.jsonl": "a93627c6b6d44aa5f420e74e093b781a8ec69111de038af614d958d833542ece",
     "sor_accounts.jsonl": "c6977ed889b93dbe0d335280a10cabbb4291cebeabb6034711f08085d9eb6b70",
+    "sor_furnishing.jsonl": "4473fbc9249f5777a886d6ca09357641826300fbb7893f3741e4c06a0b748e4a",
     "variant_report.json": "d78acac40af4548558d0fa0c28404df4091ae85923c2b247ad89f0d512ed2cdf"
   },
   "fixture_schema_version": "placeholder-acdv-0.1.0",

@@ -44,6 +44,8 @@ def write_set(out: Path, seed: int, data: dict) -> dict:
         "sor_accounts.jsonl": _dump_jsonl(out / "sor_accounts.jsonl", data["accounts"]),
         "labels.jsonl": _dump_jsonl(out / "labels.jsonl", data["labels"]),
     }
+    if data.get("furnishing") is not None:  # R-55
+        hashes["sor_furnishing.jsonl"] = _dump_jsonl(out / "sor_furnishing.jsonl", data["furnishing"])
     manifest = {
         "synthetic": True, "banner": BANNER, "seed": seed,
         "generator_version": GENERATOR_VERSION, "fixture_schema_version": FIXTURE_SCHEMA_VERSION,
@@ -193,6 +195,8 @@ def write_set_v1(out: Path, seed: int, data: dict, mix: str = "default") -> dict
         "labels.jsonl": _dump_jsonl(out / "labels.jsonl", data["labels"]),
         "variant_report.json": _dump_json(out / "variant_report.json", rep),
     }
+    if data.get("furnishing") is not None:  # R-55
+        hashes["sor_furnishing.jsonl"] = _dump_jsonl(out / "sor_furnishing.jsonl", data["furnishing"])
     summary = summarise(data["labels"])
     summary["t1_strata"] = t1_strata(data["labels"])
     manifest = {

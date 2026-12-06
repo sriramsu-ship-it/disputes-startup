@@ -3,7 +3,8 @@
   "files_sha256": {
     "acdvs.jsonl": "c3dee67e449cffe2c9e9fbea78b03f58b503cbe65c4620cfba2a25fa030d9a6d",
     "labels.jsonl": "7d72532a2f75b879cf08347b451b2df7d59b063d5cf6963c53bec3c5a70afeb0",
-    "sor_accounts.jsonl": "897272aeb9b95f469a017b0df0576987ee07a9b4977f299e5fc4c479d83950a7"
+    "sor_accounts.jsonl": "897272aeb9b95f469a017b0df0576987ee07a9b4977f299e5fc4c479d83950a7",
+    "sor_furnishing.jsonl": "ffd992a6c6692ddecbc58874e4dc447d7f9396718ace89ba37e400b02c241ec9"
   },
   "fixture_schema_version": "placeholder-acdv-0.1.0",
   "generator_version": "0.1.0",

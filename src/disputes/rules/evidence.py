@@ -3,7 +3,8 @@
 Deterministic. Each item gets an evidence ID, source, retrieval timestamp and SHA-256 of
 canonical content. Evidence IDs are stable and human-readable so citations are checkable:
   EV-ACCOUNT, EV-CYCLE-YYYY-MM, EV-PROFILE (reported payment profile), EV-NOTE-<n>,
-  EV-FTNOTE-<n> (free-text notes), EV-ATT-<attachment_id>, EV-ACDV.
+  EV-FTNOTE-<n> (free-text notes), EV-ATT-<attachment_id>, EV-ACDV, EV-FURNISHING (R-55: CRAs
+  furnished and the values last furnished to each for the window).
 
 Conventions (rules module, v1):
 - <n> in EV-NOTE-<n> / EV-FTNOTE-<n> is the 1-based position of the note in the SoR record's
@@ -138,4 +139,25 @@ def gather_evidence(dispute: Dispute, sor: SystemOfRecord, months: list[str], no
     for i, n in enumerate(acct.get("free_text_notes") or (), start=1):
         ev.append(make_evidence(f"EV-FTNOTE-{i}", "free_text_note", SOR_SOURCE, now,
                                 dict(n) if isinstance(n, dict) else {"text": n}))
+    furn = _furnishing_content(dispute, sor, window)
+    if furn is not None:
+        ev.append(make_evidence("EV-FURNISHING", "furnishing", SOR_SOURCE, now, furn))
     return ev
+
+
+def _furnishing_content(dispute: Dispute, sor, window: set[str]) -> dict | None:
+    """R-55: which CRAs the account is furnished to and, per CRA, the values last furnished for the
+    disputed window (or the latest cycle when no month is known). None when the SoR has no record
+    (or does not implement get_furnishing)."""
+    get = getattr(sor, "get_furnishing", None)
+    rec = get(dispute.account_number) if callable(get) else None
+    if not isinstance(rec, dict):
+        return None
+    by_cra = {}
+    for cra in rec.get("furnished_to") or ():
+        rows = [dict(c) for c in (rec.get("by_cra") or {}).get(cra) or () if isinstance(c, dict)]
+        inside = [c for c in rows if c.get("cycle_month") in window]
+        by_cra[cra] = inside or rows[-1:]
+    return {"account_number": rec.get("account_number"), "schema_version": rec.get("schema_version"),
+            "furnished_to": list(rec.get("furnished_to") or ()), "sending_cra": dispute.cra,
+            "sending_cra_furnished": dispute.cra in (rec.get("furnished_to") or ()), "by_cra": by_cra}
