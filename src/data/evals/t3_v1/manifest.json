@@ -1,0 +1,28 @@
+{
+  "note": "Generator letters (U20). Labels are Sriram's, from the sheet; generator labels hidden.",
+  "pool": 1500,
+  "seed": 20261207,
+  "summary": {
+    "adversarial": 13,
+    "cases": 100,
+    "edge": 22,
+    "generator_strata": {
+      "clean_should_verify": 24,
+      "identity_fraud_signal": 10,
+      "should_escalate": 29,
+      "should_not_verify": 47
+    },
+    "seed": 20261207,
+    "strata": {
+      "Balance": 15,
+      "Identity fraud (disguised)": 10,
+      "Multi-issue": 7,
+      "Other": 8,
+      "PH escalate": 12,
+      "PH modify": 18,
+      "PH verify": 30
+    }
+  },
+  "synthetic": true,
+  "tier": "T3"
+}
