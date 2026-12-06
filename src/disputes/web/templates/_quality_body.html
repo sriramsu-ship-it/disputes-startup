@@ -1,0 +1,52 @@
+{# R-59 scorecard body, shared by /ops/quality and its one-page PDF. Every figure comes from the stored run. #}
+{% macro x(p) %}{{ '%.1f' % (4 + (p or 0) * 192) }}{% endmacro %}
+<div class="quality-caveat" role="note" data-testid="quality-caveat">{{ caveat }}</div>
+{% if not run %}
+<h1>Quality scorecard</h1>
+<p data-testid="quality-empty">No frozen run yet. Numbers appear here after the first Stage 4 run is stored.</p>
+{% else %}
+<h1 data-testid="quality-title">{{ title }}</h1>
+{% if running %}<p class="small" data-testid="quality-running">A newer run started {{ running.started_at.strftime('%H:%M') }} UTC and is not included.</p>{% endif %}
+{% set f = run.facts %}
+<p class="small quality-facts" data-testid="quality-facts">
+  {% for d in f.datasets %}<span data-testid="dataset">{{ d.id }} ({{ d.size }} {{ d.unit }})</span> · {% endfor %}
+  model <span class="mono" data-testid="model-id">{{ f.model_id }}</span>{% if f.stand_in %} <span class="tag-standin">stand-in</span>{% endif %} ·
+  prompts {% for name, h in f.prompt_sha256 | dictsort %}<abbr class="mono" title="{{ name }} sha256 {{ h }}">{{ name }} {{ h[:8] }}</abbr>{% if print %} <span class="mono small">{{ h }}</span>{% endif %}{{ ', ' if not loop.last }}{% endfor %} ·
+  rules <span data-testid="rules-version">{{ f.rules_version }}</span> ·
+  run date <span data-testid="run-date">{{ f.run_date }}</span>
+</p>
+<table class="queue quality-table" data-testid="quality-table">
+  <thead><tr><th scope="col">Measure</th><th scope="col" class="num">Result</th><th scope="col" class="num">95% interval</th>
+    <th scope="col">Floor</th><th scope="col">Meets floor?</th><th scope="col">Picture</th><th scope="col">{% set tn = rows[0].trend | length %}{{ 'Last run' if tn == 1 else 'Last %d runs' % tn }}</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+  <tr data-testid="measure-row" data-code="{{ r.code }}">
+    <th scope="row">{{ r.name }} <span class="muted small">{{ r.code }}</span>{% if run.facts.stand_in %} <span class="tag-standin" data-testid="stand-in">stand-in</span>{% endif %}</th>
+    {% if r.measured %}
+    <td class="num" data-testid="result">{{ r.k }} of {{ r.n }} ({{ pct(r.point) }})</td>
+    <td class="num" data-testid="interval">{{ pct(r.lo) }} to {{ pct(r.hi) }}</td>
+    <td class="small" data-testid="floor">{{ r.floor.text }}</td>
+    <td data-testid="meets">{% if r.meets %}Yes{% else %}<strong class="meets-no">No</strong>{% if r.too_few %} <span class="small muted">(sample below {{ r.floor.min_n }})</span>{% endif %}{% endif %}</td>
+    <td><svg class="ivchart" width="200" height="18" viewBox="0 0 200 18" aria-hidden="true" focusable="false">
+      <line class="axis" x1="4" y1="9" x2="196" y2="9"/>
+      <rect class="iv" x="{{ x(r.lo) }}" y="6" width="{{ '%.1f' % ([(r.hi - r.lo) * 192, 1.5] | max) }}" height="6"/>
+      <line class="floor" x1="{{ x(r.floor.tick) }}" y1="1" x2="{{ x(r.floor.tick) }}" y2="17"/>
+      <circle class="{{ 'pt-yes' if r.meets else 'pt-no' }}" cx="{{ x(r.point) }}" cy="9" r="3.5"/></svg></td>
+    {% else %}
+    <td class="num" data-testid="result">—</td><td class="num" data-testid="interval">—</td>
+    <td class="small" data-testid="floor">{{ r.floor.text if r.floor else '' }}</td>
+    <td colspan="2" class="small muted" data-testid="not-measured">{{ r.why_not }}</td>
+    {% endif %}
+    <td>{% if r.measured %}<svg class="trend" width="70" height="18" viewBox="0 0 70 18" aria-hidden="true" focusable="false">
+      {% for t in r.trend %}{% if t.point is not none %}<circle class="{{ 'pt-yes' if t.meets else 'pt-no' }}" cx="{{ 7 + loop.index0 * 14 }}" cy="{{ '%.1f' % (15 - t.point * 12) }}" r="3"/>{% endif %}{% endfor %}</svg>
+      <span class="{{ '' if print else 'visually-hidden' }} small" data-testid="trend-values">{% for t in r.trend %}{{ pct(t.point) }}{{ ', ' if not loop.last }}{% endfor %}</span>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p class="small muted">In the picture, the bar is the 95% interval on a 0 to 100% scale, the dot is the result and the vertical tick is the floor.</p>
+<details class="quality-defs"{% if print %} open{% endif %}><summary>How each measure is computed</summary>
+  <dl class="kv">{% for r in rows %}<dt>{{ r.name }} ({{ r.code }})</dt><dd>{{ r.definition }}</dd>{% endfor %}</dl>
+  <p class="small">{{ interval_method }} Floors are Appendix B of the PRD as they stood when this run was stored.</p>
+</details>
+{% endif %}

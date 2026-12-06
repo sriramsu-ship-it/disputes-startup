@@ -283,3 +283,30 @@ tr.alert-row td:first-child { box-shadow: inset 4px 0 0 var(--breached); }
 .alert-banner { border-left: 4px solid var(--breached); background: var(--breached-bg); padding: .6rem .8rem; border-radius: var(--radius-s); margin: 0 0 1rem; }
 .alert-banner.closed { border-left-color: var(--ontrack); background: var(--ontrack-bg); }
 .alert-banner p { margin: .3rem 0; }
+
+/* R-59 quality scorecard */
+.quality-caveat { background: repeating-linear-gradient(135deg, #3d3168 0 14px, #463a74 14px 28px); color: #fff;
+  font-weight: 600; padding: .6rem 1rem; border-radius: var(--radius-s); margin: 0 0 1rem; }
+.quality-facts { color: var(--ink-2); }
+.quality-facts abbr { text-decoration: none; border-bottom: 1px dotted var(--ink-2); }
+.tag-standin { font-size: .72rem; color: var(--atrisk); background: var(--atrisk-bg); border: 1px solid #e3c48f;
+  border-radius: var(--radius-s); padding: 0 .3rem; white-space: nowrap; }
+.quality-table th[scope="row"] { font-weight: 500; text-align: left; }
+.quality-table td { vertical-align: middle; }
+.meets-no { color: var(--breached); }
+.ivchart .axis { stroke: var(--rule); stroke-width: 1; }
+.ivchart .iv { fill: #9fb3c2; }
+.ivchart .floor { stroke: var(--ink); stroke-width: 1.5; }
+.ivchart .pt-yes, .trend .pt-yes { fill: var(--ink); }
+.ivchart .pt-no, .trend .pt-no { fill: var(--breached); }
+.quality-defs { margin-top: 1rem; }
+.print .quality-caveat { background: none; color: #000; border: 2px solid #000; }
+.print .quality-table { font-size: 10px; }
+.quality .mono, .print .mono { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: .82rem; }
+.print h1 { font-size: 1.25rem; margin-bottom: .3rem; }
+.print .quality-caveat { padding: .3rem .6rem; margin-bottom: .5rem; }
+.print .quality-table th, .print .quality-table td { padding: .2rem .4rem; }
+.print .quality-defs .kv { display: grid; grid-template-columns: 16rem 1fr; gap: 0 .8rem; font-size: 9px; }
+.print .quality-defs .kv dd { margin: 0; }
+.print p { margin: .3rem 0; }
+.print .quality-table th[scope="row"] { white-space: nowrap; }
