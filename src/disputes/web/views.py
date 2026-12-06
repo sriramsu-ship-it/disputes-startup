@@ -9,6 +9,7 @@ import json
 from datetime import date, datetime, timezone
 
 from disputes.db import repo
+from disputes.demo import labels as demo_labels
 from disputes.domain import ArtifactKind, CaseState as S, Role
 from disputes.web import casedata as cd
 from disputes.web.pii import mask_account
@@ -82,7 +83,11 @@ def deadline_ruler(case: dict, today: date | None = None) -> dict | None:
         return None if d is None else max(0.0, min(100.0, (d - rec).days * 100.0 / span))
     return {"received": rec, "due": due, "target": tgt, "today": today, "target_pct": pct(tgt),
             "today_pct": pct(today), "days_to_due": (due - today).days,
-            "days_to_target": (tgt - today).days if tgt else None, "past_due": today > due}
+            "days_to_target": (tgt - today).days if tgt else None, "past_due": today > due,
+            # One value for the chip and the sentence (UX audit): an open case past its due date shows
+            # BREACHED even if the periodic clock refresh has not run yet.
+            "clock": "BREACHED" if today > due and case.get("state") not in COMPLETED_STATES
+            else case.get("clock_state")}
 
 
 # ---------------------------------------------------------------- escalations with R-29 rule IDs
@@ -190,4 +195,5 @@ def case_view(conn, b: cd.CaseBundle, *, role: Role, cfg) -> dict:
         "attachments": b.attachments, "actions": available_actions(b.case, role),
         "account_masked": mask_account(b.case.get("account_number")),
         "timeline": timeline(conn, b.case),
+        "demo": demo_labels.label_for(conn, tenant_id=b.case["tenant_id"], case_id=b.case["case_id"]),
     }

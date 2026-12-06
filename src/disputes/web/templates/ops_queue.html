@@ -40,6 +40,7 @@
     <td class="num">{{ r.internal_target_date or '—' }}</td>
     <td class="num">{{ r.response_due_date or '—' }}</td>
     <td class="flags">
+      {% if r.demo %}<span class="chip chip-demo" data-testid="demo-label">{{ r.demo.label }}{% if r.demo.key %} {{ r.demo.key }}{% endif %}: {{ r.demo.title }}</span>{% endif %}
       {% if r.priority >= 100 %}<span class="chip chip-fraud">ID fraud suspected</span>{% endif %}
       {% if r.suspicion_level == 'HIGH' %}<span class="chip chip-warn">Suspicious content: high</span>{% elif r.suspicion_level == 'LOW' %}<span class="chip chip-soft">Suspicious content: low</span>{% endif %}
       {% if r.repeat_of_case_id %}<span class="chip chip-soft">Repeat</span>{% endif %}

@@ -8,10 +8,11 @@
     <p class="case-meta"><span class="chip state-{{ c.state }}" data-testid="client-status">{{ c.status }}</span>{% if c.status_detail %}<span class="muted">{{ c.status_detail }}</span>{% endif %}
       <span>Account {{ c.account }}</span><span>{{ c.cra or '' }}</span>
       <span>Outcome {{ label('outcome', c.outcome) if c.outcome else 'pending' }}</span></p>
+    {% if c.demo %}<p class="demo-note" data-testid="demo-label"><span class="chip chip-demo">Demo: {{ c.demo.label }}</span> <strong>{{ c.demo.title }}.</strong> {{ c.demo.description }}</p>{% endif %}
   </div>
   {% if ruler %}
   <div class="ruler" aria-label="Deadline">
-    <div class="ruler-track clock-{{ c.clock_state or 'NONE' }}">
+    <div class="ruler-track clock-{{ ruler.clock or 'NONE' }}">
       {% if ruler.target_pct is not none %}<span class="ruler-mark target" data-at="{{ ruler.target_pct }}"><span>Our internal target {{ ruler.target }}</span></span>{% endif %}
       {% if ruler.today_pct is not none and not c.completed %}<span class="ruler-mark today" data-at="{{ ruler.today_pct }}"><span>Today</span></span>{% endif %}
     </div>

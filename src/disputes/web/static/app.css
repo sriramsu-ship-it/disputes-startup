@@ -90,6 +90,10 @@ textarea { width: 100%; resize: vertical; }
 .clock-BREACHED.chip { background: var(--breached-bg); color: var(--breached); }
 .chip-fraud { background: var(--fraud-bg); color: var(--fraud); }
 .chip-warn { background: var(--atrisk-bg); color: var(--atrisk); }
+/* R-49 / R-50 demo labels: neutral outline so they never read as a status or risk colour */
+.chip-demo { background: var(--sheet); color: var(--ink-2); border: 1px dashed var(--rule); border-radius: var(--radius-s);
+  white-space: normal; }
+.demo-note { margin: .35rem 0 0; font-size: .9rem; color: var(--ink-2); max-width: 60rem; }
 .chip-human, .src-chip-HUMAN { background: var(--human-bg); color: var(--human); }
 .src-chip-LLM { background: var(--teal-2); color: var(--teal); }
 .state-ESCALATED.chip, .state-AWAITING_SECOND_APPROVAL.chip { background: var(--atrisk-bg); color: var(--atrisk); }

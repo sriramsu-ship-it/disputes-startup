@@ -5,7 +5,7 @@ on:
   pull_request:
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04   # pinned: postgresql-client-16 is in its main archive (latest no longer ships it)
     services:
       postgres:
         image: postgres:16
@@ -20,10 +20,20 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - run: python -m venv .venv && .venv/bin/pip install -r src/requirements-dev.txt
+      - run: python -m venv .venv && .venv/bin/pip install -r src/requirements.txt -r src/requirements-dev.txt
+      # pg_dump/pg_restore must match the Postgres 16 server: the runner's default client is newer and
+      # writes "SET transaction_timeout", which 16 rejects (backup/restore drill test).
+      - name: Postgres 16 client tools
+        run: sudo apt-get update -q && sudo apt-get install -y -q postgresql-client-16
+      # R-22 PDF rendering: the same headless shell the runbook recommends (full Chrome is slow to start).
+      - name: chrome-headless-shell for PDF tests
+        run: |
+          npx --yes @puppeteer/browsers install chrome-headless-shell@stable --path "$RUNNER_TEMP/browsers" > "$RUNNER_TEMP/hs.txt"
+          echo "DISPUTES_PDF_BROWSER=$(awk '{print $2}' "$RUNNER_TEMP/hs.txt" | tail -1)" >> "$GITHUB_ENV"
       - name: tests (synthetic data only)
         working-directory: src
         env:
           DISPUTES_TEST_ADMIN_URL: postgresql://postgres@127.0.0.1:5432/postgres
           DISPUTES_LLM_BACKEND: offline
+          PGBIN: /usr/lib/postgresql/16/bin
         run: ../.venv/bin/python -m pytest

@@ -35,6 +35,7 @@ import secrets
 import shutil
 import subprocess
 import sys
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
@@ -45,6 +46,7 @@ from disputes.config import defaults, settings
 
 DEMO_TENANTS = (("synthetic-tenant-0", "Example Fintech Lender (SYNTHETIC)"),
                 ("synthetic-tenant-1", "Example Auto Finance (SYNTHETIC)"))
+DEMO_GUIDED_TENANT = "synthetic-tenant-0"   # R-49 guided pack goes to the tenant shown to u-client-0
 DEMO_STAFF = (("u-specialist-1", "SPECIALIST", "Demo Specialist One (SYNTHETIC)"),
               ("u-specialist-2", "SPECIALIST", "Demo Specialist Two (SYNTHETIC)"),
               ("u-supervisor-1", "SUPERVISOR", "Demo Supervisor One (SYNTHETIC)"),
@@ -110,6 +112,8 @@ def seed_demo(conn, *, password: str | None = None) -> dict:
     with conn.transaction():
         for tid, name in DEMO_TENANTS:
             ensure_tenant(conn, tid, name, synthetic=True)
+        # R-48 (local part): the demo tenant shown to u-client-0 is a sandbox, so R-50's gate is the hosted rule.
+        conn.execute("UPDATE tenants SET is_sandbox = true WHERE tenant_id = %s", (DEMO_GUIDED_TENANT,))
     auth = _web_auth()
     if auth is None:
         out["skipped_users"] = ("disputes.web.auth.hash_password / new_totp_secret not available yet "
@@ -154,7 +158,33 @@ def cmd_seed_demo(url: str, args) -> int:
     return 0
 
 
-def ingest(conn, *, tenant_id: str, fixtures_dir, fixture_dates: bool = False) -> dict:
+def _relative_dates(env: dict, *, latest: date, today: date, compress: float) -> dict:
+    """Demo: move a fixture's dates so the set ends today. Each case's intake date moves to
+    today - round((latest - intake) * compress) days (order and same-day pairs preserved, so repeats and
+    duplicates still link), and its received and due dates keep their offsets from intake. Unparseable
+    dates (malformed scenarios) are left as they are."""
+    meta = env.get("fixture_meta") or {}
+    try:
+        ing = date.fromisoformat(meta["ingest_date"])
+    except (KeyError, TypeError, ValueError):
+        return env
+    new_ing = today - timedelta(days=round((latest - ing).days * compress))
+    env = json.loads(json.dumps(env))
+    a = env.get("acdv") or {}
+    for k in ("date_received", "response_due_date"):
+        try:
+            a[k] = (new_ing + (date.fromisoformat(a[k]) - ing)).isoformat()
+        except (KeyError, TypeError, ValueError):
+            pass
+    env["fixture_meta"] = {**meta, "ingest_date": new_ing.isoformat(), "original_ingest_date": ing.isoformat()}
+    return env
+
+
+def ingest(conn, *, tenant_id: str, fixtures_dir, fixture_dates: bool = False, relative_to: date | None = None,
+           compress: float = 0.2) -> dict:
+    """Enqueue a fixture set. `fixture_dates` replays each case at its fixture intake date. `relative_to`
+    (demo) first moves every date so the set ends on that day (see _relative_dates) and implies
+    fixture_dates, so a fresh demo is not mostly past its due dates."""
     from disputes.workflow import jobs
     d = Path(fixtures_dir).resolve()
     acdvs, sor = d / "acdvs.jsonl", d / "sor_accounts.jsonl"
@@ -164,25 +194,51 @@ def ingest(conn, *, tenant_id: str, fixtures_dir, fixture_dates: bool = False) -
         if conn.execute("SELECT 1 FROM tenants WHERE tenant_id = %s", (tenant_id,)).fetchone() is None:
             raise SystemExit(f"unknown tenant {tenant_id}; run seed-demo first")
     n = 0
-    with acdvs.open(encoding="utf-8") as f:
-        for line in f:
-            if not line.strip():
-                continue
-            env = json.loads(line)
-            payload = {"envelope": env, "sor_path": str(sor)}
-            meta = env.get("fixture_meta") or {}
-            if fixture_dates and meta.get("ingest_date"):
-                payload["as_of"] = f"{meta['ingest_date']}T15:00:00+00:00"
-            jobs.enqueue(conn, tenant_id=tenant_id, kind="process_dispute", payload=payload)
-            n += 1
+    lines = [ln for ln in acdvs.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    latest = None
+    if relative_to is not None:
+        fixture_dates = True
+        dates = []
+        for ln in lines:
+            try:
+                dates.append(date.fromisoformat(json.loads(ln)["fixture_meta"]["ingest_date"]))
+            except (KeyError, TypeError, ValueError):
+                pass
+        latest = max(dates) if dates else None
+    for line in lines:
+        env = json.loads(line)
+        if latest is not None:
+            env = _relative_dates(env, latest=latest, today=relative_to, compress=compress)
+        payload = {"envelope": env, "sor_path": str(sor)}
+        meta = env.get("fixture_meta") or {}
+        if fixture_dates and meta.get("ingest_date"):
+            payload["as_of"] = f"{meta['ingest_date']}T15:00:00+00:00"
+            if relative_to is not None and meta["ingest_date"] == relative_to.isoformat():
+                payload["as_of"] = datetime.now(timezone.utc).isoformat()   # never in the future
+        jobs.enqueue(conn, tenant_id=tenant_id, kind="process_dispute", payload=payload)
+        n += 1
     return {"tenant_id": tenant_id, "enqueued": n, "sor": str(sor)}
+
+
+def cmd_seed_guided(url: str, args) -> int:
+    from disputes.db.core import connect
+    from disputes.demo.guided import seed_guided
+    with connect(url) as c:
+        out = seed_guided(c, tenant_id=args.tenant)
+    print(json.dumps({"tenant_id": args.tenant, "guided": out,
+                      "note": None if out else "guided pack already present; nothing done"}))
+    return 0
 
 
 def cmd_ingest(url: str, args) -> int:
     from disputes.db.core import connect
     with connect(url) as c:
+        rel = None
+        if args.relative_to_today:
+            from disputes.intake.clock import zone
+            rel = datetime.now(zone()).date()
         print(json.dumps(ingest(c, tenant_id=args.tenant, fixtures_dir=args.fixtures,
-                                fixture_dates=args.fixture_dates)))
+                                fixture_dates=args.fixture_dates, relative_to=rel)))
     return 0
 
 
@@ -358,11 +414,15 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("migrate")
     s = sub.add_parser("seed-demo")
     s.add_argument("--password", default=None)
+    s = sub.add_parser("seed-guided", help="R-49: put the guided demo cases G1-G8 into a tenant (idempotent)")
+    s.add_argument("--tenant", default=DEMO_GUIDED_TENANT)
     s = sub.add_parser("ingest")
     s.add_argument("--tenant", required=True)
     s.add_argument("--fixtures", required=True)
     s.add_argument("--fixture-dates", action="store_true",
                    help="use each fixture's ingest_date as the pipeline clock (replay)")
+    s.add_argument("--relative-to-today", action="store_true",
+                   help="demo: move the set's dates so it ends today (implies --fixture-dates)")
     s = sub.add_parser("work")
     s.add_argument("--max-jobs", type=int, default=None)
     s.add_argument("--no-wait", action="store_true", help="do not wait for jobs in backoff")
@@ -397,7 +457,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERROR: {e}", file=sys.stderr)
         return 2
     url = args.database_url or settings().database_url
-    handlers = {"migrate": cmd_migrate, "seed-demo": cmd_seed_demo, "ingest": cmd_ingest, "work": cmd_work,
+    handlers = {"migrate": cmd_migrate, "seed-demo": cmd_seed_demo, "seed-guided": cmd_seed_guided, "ingest": cmd_ingest, "work": cmd_work,
                 "verify": cmd_verify, "anchor": cmd_anchor, "backup": cmd_backup, "restore": cmd_restore,
                 "serve": cmd_serve, "refresh-clocks": cmd_refresh_clocks, "invite-admin": cmd_invite_admin}
     return handlers[args.cmd](url, args)
