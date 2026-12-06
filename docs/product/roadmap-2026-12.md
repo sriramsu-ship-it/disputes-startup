@@ -113,6 +113,8 @@ All synthetic. All new tables `verified=false` with `source`. All new events go 
 - AC-57.3 Re-running the same file is idempotent (no duplicate alerts or events beyond one "re-checked" event).
 - AC-57.4 The client portal shows the unconfirmed and mismatched counts for its tenant only.
 
+**UX and rulings for R-56/R-57 (PM, 2026-12-06).** Design note `docs/ux/r56-r57-r59-design-notes.md`; UX-56.1 to 56.6 and UX-57.1 to 57.5 are part of these specs. (1) The SoR instruction's effective cycle is computed at approval: the account's first cycle date after the approval time from the synthetic SoR cycle schedule, shown as "next cycle (expected <date>)". (2) A re-reporting alert has supervisor actions: **Acknowledge** (note ≥10 characters) and **Raise with client**, which creates an open client item shown in the portal's "Needs your action" list with account (masked), CRA, field, expected and found values. Both are audited. The alert closes only when a later cycle check confirms the correction; acknowledging does not close it.
+
 ### R-59 Quality scorecard
 **Problem.** "AI" and "audit trail" are now claimed by rivals; measured quality is our differentiator, and banks will ask AI-governance questions ad hoc (MRM guidance excludes GenAI).
 **Requirement.**
@@ -125,14 +127,15 @@ All synthetic. All new tables `verified=false` with `source`. All new events go 
 - AC-59.2 With no completed run, the page says so and shows no numbers.
 - AC-59.3 The caveat block is present on page and PDF (test); R-51 scan passes.
 - AC-59.4 CLIENT_VIEWER gets 403 (audited).
+- UX-59.1 to 59.6 (`docs/ux/r56-r57-r59-design-notes.md`) are part of this spec. Ruling: floors are stored with each run and the page shows the floor as it stood for that run.
 
 ### UX fixes from the UI audit (batch 0, small; UX canvas https://claude.ai/artifact/U9PUZvmtecBuzm9uscKvaz)
 | ID | Issue | Ruling | Acceptance |
 |---|---|---|---|
-| UXF-1 | Finding chips colour "Contradicted" green and "Supported" red | Bug. Colour by meaning for the reviewer, with text always present; UX designer gives the mapping | Template test: each finding value renders its label text; mapping matches the UX note |
-| UXF-2 | Specialists hit "No actions are available" on ESCALATED cases (64% of cases on the offline stand-in) | Supervisor-only resolution stays (R-17, §6.1 Q10). The page must say why and what happens next: "Escalated: <reasons>. A supervisor decides the next step." and let the specialist add a note or a manual step (R-54). The 64% is the known over-escalation of the offline model (STATUS, B12), not a UI fix | Specialist on an escalated case sees the reasons, the next-step line and the note/manual-step form; no empty action area |
+| UXF-1 | Finding chips colour "Contradicted" green and "Supported" red | Bug. Use the mapping and words in `docs/ux/uxf-chips-and-escalated-copy.md` | Template test: each finding value renders its label text; mapping matches the UX note |
+| UXF-2 | Specialists hit "No actions are available" on ESCALATED cases (64% of cases on the offline stand-in) | Supervisor-only resolution stays (R-17, §6.1 Q10). The page must say why and what happens next: "Escalated: <reasons>. A supervisor decides the next step." and let the specialist add a note or a manual step (R-54). Copy per `docs/ux/uxf-chips-and-escalated-copy.md`. The 64% is the known over-escalation of the offline model (STATUS, B12), not a UI fix | Specialist on an escalated case sees the reasons, the next-step line and the note/manual-step form; no empty action area |
 | UXF-3 | Client portal lacks the "Needs your action" list (R-42) and the period selector (R-40) | Spec gaps against R-40/R-42; build them | R-40 period selector (default current month) changes every count; open handoffs listed first with reason and CRA due date |
-| UXF-4 | Full account number shown in the /ops case view while the queue masks it | **PM ruling:** mask to last 4 everywhere in /ops by default; SPECIALIST and SUPERVISOR can reveal the full number on a case with one click, which writes a CASE_FIELD_REVEALED audit event; AUDITOR reveal is audited the same way; CLIENT_VIEWER never sees it unmasked (R-41). Data minimisation; not a legal determination | Default render masked (test); reveal writes the event; client views never contain the full number |
+| UXF-4 | Full account number shown in the /ops case view while the queue masks it | **PM ruling:** mask to last 4 everywhere in /ops by default; SPECIALIST and SUPERVISOR can reveal the full number on a case with one click, which writes a CASE_FIELD_REVEALED audit event (UI: masked number with a "Show" button beside it; re-masked on the next page load; history line "Account number shown"); AUDITOR reveal is audited the same way; CLIENT_VIEWER never sees it unmasked (R-41). Data minimisation; not a legal determination | Default render masked (test); reveal writes the event; client views never contain the full number |
 
 ## 5. Founder track (Sriram; not code)
 1. **Batch order** (decision card 2026-12-06).
