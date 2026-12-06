@@ -355,6 +355,18 @@ def _short_dt(at) -> str:
     return at.astimezone(timezone.utc).strftime("%-d %b, %H:%M") + " UTC"
 
 
+def due_days_text(due) -> str | None:
+    """'due today' / 'N days left' / 'N days past due' against the local business day (UXF-2)."""
+    if not isinstance(due, date):
+        return None
+    days = (due - local_today()).days
+    if days == 0:
+        return "due today"
+    if days > 0:
+        return f"{days} day{'s' if days != 1 else ''} left"
+    return f"{-days} day{'s' if days != -1 else ''} past due"
+
+
 def escalation_panel(conn, b: cd.CaseBundle, role: Role) -> dict | None:
     """Who holds an escalated case, why, and what happens next (UXF-2). None unless ESCALATED."""
     if b.case["state"] != S.ESCALATED.value:
@@ -372,14 +384,7 @@ def escalation_panel(conn, b: cd.CaseBundle, role: Role) -> dict | None:
     nxt = _NEXT.get(lead, _NEXT_DEFAULT)
     due = b.case.get("response_due_date")
     days = (due - local_today()).days if isinstance(due, date) else None
-    if days is None:
-        days_text = None
-    elif days == 0:
-        days_text = "due today"
-    elif days > 0:
-        days_text = f"{days} day{'s' if days != 1 else ''} left"
-    else:
-        days_text = f"{-days} day{'s' if days != -1 else ''} past due"
+    days_text = due_days_text(due)
     return {
         "holder": "With a supervisor", "by": by, "at": _short_dt(at),
         "reasons": [REASON_LABELS.get(r, r.replace("_", " ").capitalize()) for r in reasons],

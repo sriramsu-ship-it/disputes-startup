@@ -78,6 +78,7 @@ textarea { width: 100%; resize: vertical; }
 .alert { padding: .6rem .9rem; border-radius: var(--radius-s); border-left: 4px solid; margin: 0 0 1rem; }
 .alert-error { background: var(--breached-bg); border-color: var(--breached); }
 .alert-warn { background: var(--atrisk-bg); border-color: var(--atrisk); }
+.alert-human { background: var(--human-bg); border-color: var(--human); }  /* "with the client" (UX review #33) */
 .alert-ok { background: var(--ontrack-bg); border-color: var(--ontrack); }
 .alert-dev { background: var(--fraud-bg); border-color: var(--fraud); }
 .hint { color: var(--ink-2); font-size: .88rem; margin: .25rem 0; }

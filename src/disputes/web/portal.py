@@ -142,8 +142,9 @@ def dashboard(conn, *, tenant_id: str, period: str | None = "all") -> dict:
 def needs_action(conn, *, tenant_id: str) -> list[dict]:
     """R-42: every open handoff for the tenant, soonest bureau due date first (not limited by period)."""
     from disputes.handoff import REASON_LABELS
+    from disputes.web.views import due_days_text
     rows = conn.execute(
-        "SELECT h.case_id, h.reason, h.reason_text, h.cra_due_date, h.opened_at, c.control_number, c.cra, "
+        "SELECT h.case_id, h.reason, h.reason_text, h.cra_due_date, h.opened_at, c.control_number, c.cra, c.clock_state, "
         "c.account_number FROM client_handoffs h JOIN cases c ON c.case_id = h.case_id AND c.tenant_id = h.tenant_id "
         "WHERE h.tenant_id = %s AND h.closed_at IS NULL ORDER BY h.cra_due_date ASC NULLS LAST, h.case_id",
         (tenant_id,)).fetchall()
@@ -152,6 +153,7 @@ def needs_action(conn, *, tenant_id: str) -> list[dict]:
         r = dict(r)
         r["account"] = mask_account(r.pop("account_number"))
         r["reason_label"] = REASON_LABELS.get(r["reason"], r["reason"])
+        r["days_text"] = due_days_text(r["cra_due_date"])
         out.append(r)
     return out
 

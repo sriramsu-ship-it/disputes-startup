@@ -36,6 +36,9 @@ def test_uxf1_finding_and_month_labels(conn, spec):
 
 def test_uxf2_specialist_on_escalated_case_sees_holder_reason_next_step_and_forms(conn, spec):
     case(conn, "E1", "fraud")
+    # The escalated panel shows when no client handoff is open (UXF-3 hides it behind an open one).
+    conn.execute("UPDATE client_handoffs SET closed_at = now(), close_result = 'CONTINUE' WHERE case_id = 'E1'")
+    conn.commit()
     h = spec.get(f"{Q}/cases/E1").text
     assert "No actions are available" not in h and 'data-testid="no-actions"' not in h
     panel = visible(h[h.index('data-testid="escalated-panel"'):h.index('</aside>')])
@@ -84,6 +87,8 @@ def test_uxf2_days_text_and_manual_step_open(conn, spec):
     assert '<span data-testid="esc-days">due today</span>' in h
     assert re.search(r'<details class="manual-step" id="manual-step"\s+open', h)   # claim reason: open by default
     case(conn, "E3", "fraud", received=today - timedelta(days=29), due=today + timedelta(days=1))
+    conn.execute("UPDATE client_handoffs SET closed_at = now(), close_result = 'CONTINUE' WHERE case_id = 'E3'")
+    conn.commit()
     h = spec.get(f"{Q}/cases/E3").text
     assert '<span data-testid="esc-days">1 day left</span>' in h
     assert not re.search(r'<details class="manual-step" id="manual-step"\s+open', h)

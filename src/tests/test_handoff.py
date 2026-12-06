@@ -171,3 +171,47 @@ def test_period_selector_changes_every_count_and_reconciles(conn, seeded, app_fa
     h = c.get(f"/client?period={prev}").text
     assert "M-OLD" in h and "M-NOW" not in h
     assert portal.parse_period("garbage")[0] == cur
+
+
+# ---------------------------------------------------------------- UX review of PR #33
+def test_needs_action_lists_every_open_handoff_whatever_the_period(conn, seeded, app_factory):
+    today = views.local_today()
+    old = today.replace(day=1) - timedelta(days=40)
+    case(conn, "P-OLD", "fraud", received=old, due=today + timedelta(days=2))   # received two months ago
+    c = login(TestClient(app_factory()), seeded, "u-client-a")
+    h = c.get("/client").text                                          # default period = this month
+    na = h[h.index('data-testid="needs-action"'):h.index("</section>", h.index('data-testid="needs-action"'))]
+    assert "P-OLD" in na and "Needs your action (1)" in na
+    assert 'data-testid="needs-action-deadline"' in na and "2 days left" in na
+    assert 'data-testid="as-of"' in h and "UTC" in h
+    assert 'data-testid="needs-action-tile"' not in h
+    assert 'alert-human' in c.get("/client/cases/P-OLD").text
+
+
+def test_ops_shows_only_the_handoff_panel_while_open(conn, seeded, app_factory):
+    case(conn, "E1", "fraud")
+    sup = login(TestClient(app_factory()), seeded, "u-sup1")
+    h = sup.get(f"{Q}/cases/E1").text
+    assert 'data-testid="handoff-open"' in h and 'data-testid="escalated-panel"' not in h
+    assert "Escalated for the same reason." in h
+
+
+def test_handoff_forms_keep_values_and_show_inline_errors(conn, seeded, app_factory):
+    case(conn, "F1", "unaddressed")
+    sup = login(TestClient(app_factory()), seeded, "u-sup1")
+    sup.get(f"{Q}/cases/F1")
+    r = sup.post(f"{Q}/cases/F1/actions/handoff_open",
+                 data={"csrf": csrf_of(sup), "reason": "OTHER", "reason_text": "too short"})
+    assert r.status_code == 400
+    h = r.text
+    assert 'data-testid="handoff-open-error"' in h and 'role="alert"' in h
+    assert ">too short</textarea>" in h and re.search(r'<option value="OTHER"\s+selected', h)
+    assert 'aria-describedby="ho-text-hint ho-err"' in h
+    assert h.index('id="ho-hint"') < h.index('id="ho-reason"')         # hint above the field
+    case(conn, "F2", "fraud")
+    sup.get(f"{Q}/cases/F2")
+    r = sup.post(f"{Q}/cases/F2/actions/handoff_close",
+                 data={"csrf": csrf_of(sup), "result": "OUT_OF_SCOPE", "note": "short"})
+    assert r.status_code == 400
+    assert 'data-testid="handoff-close-error"' in r.text and ">short</textarea>" in r.text
+    assert re.search(r'<option value="OUT_OF_SCOPE"\s+selected', r.text)
