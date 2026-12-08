@@ -130,6 +130,18 @@ def _corrections(conn, case: dict) -> list[dict]:
             for r in co.for_case(conn, tenant_id=case["tenant_id"], case_id=case["case_id"])]
 
 
+def _comparison_rows(comparison: list) -> list[dict]:
+    from disputes.web.views import MONTH_LABELS, rating_words
+    out = []
+    for m in comparison:
+        if not isinstance(m, dict):
+            continue
+        out.append({**m, "expected_words": rating_words(m.get("expected_rating")),
+                    "reported_words": rating_words(m.get("reported_rating")),
+                    "result_words": MONTH_LABELS.get(str(m.get("result")), str(m.get("result") or "—"))})
+    return out
+
+
 def _categories(b, w: dict) -> dict:
     """Batch 2 (R-60 / R-61, UX-60.5 / UX-61.6): the stored category checks, the "What was compared" rows,
     the "Status and dates" and "Balance" section views when those categories were investigated, the verdict
@@ -141,6 +153,7 @@ def _categories(b, w: dict) -> dict:
         "category_checks": raw,
         "categories_compared": [{k: r[k] for k in ("category", "name", "summary", "result", "words", "escalated")}
                                 for r in (st or {}).get("rows", [])],
+        "categories_words": (st or {}).get("categories_words") or cv.category_words(b.case.get("categories") or ()),
         "status": (st or {}).get("status"), "balance": (st or {}).get("balance"),
         "payment_history_investigated": bool((st or {}).get("ph")) if st else None,
         "verdict": cv.verdict(b, st),
@@ -228,6 +241,8 @@ def build_export(conn, *, tenant_id: str, case_id: str, masked: bool = False) ->
                          "extracted_text_sha256": sha256_hex(a["extracted_text"] or ""),
                          "original_stored": False} for a in b.attachments],
         "comparison": b.get(ArtifactKind.COMPARISON) or [],
+        # UX review PR #51 item 13: the HTML/PDF month table shows words; the JSON keeps the codes above.
+        "comparison_rows": _comparison_rows(b.get(ArtifactKind.COMPARISON) or []),
         "claims": cd.effective_claims(b, w),
         "decision": b.get(ArtifactKind.DECISION),
         "drafts": [{"version": r["version"], "created_by": r["created_by"], "created_at": r["created_at"],

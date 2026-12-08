@@ -220,6 +220,8 @@ def case_view(conn, b: cd.CaseBundle, *, role: Role, cfg) -> dict:
     mc = cv.strip(b)
     return {
         "mc": mc, "verdict": cv.verdict(b, mc),
+        # UX review PR #51 item 11: category names in words, strip order when there is a strip
+        "categories_words": (mc or {}).get("categories_words") or cv.category_words(b.case.get("categories") or ()),
         "working_groups": cv.correction_groups(w.get("corrections") or []),
         "case": b.case, "dispute": b.get(ArtifactKind.DISPUTE) or {},
         "intake": b.get(ArtifactKind.INTAKE) or {}, "suspicion": b.get(ArtifactKind.SUSPICION) or {},

@@ -14,11 +14,12 @@
 <tr><td>Our cycle record, {{ b.reported_day }} (for reference)</td><td class="num">{{ b.record }}</td><td class="mono small">{{ b.record_evidence_ids | join(', ') }}</td></tr>
 {% else %}
 {% for r in b.table_head %}<tr><td>{{ r.label }}</td><td class="num">{{ r.amount }}</td><td class="mono small">{{ r.evidence_ids | join(', ') }}</td></tr>{% endfor %}
-{% for p in b.postings %}<tr><td>{{ p.label }} ({{ p.source }}){% if p.claimed %}, matches the consumer's claim{% endif %}</td><td class="num">{{ p.amount }}</td><td class="mono small">{{ p.evidence_ids | join(', ') }}</td></tr>{% endfor %}
-{% for c in b.unmatched_claims %}<tr class="changed"><td>No posting found for the claimed {{ c.label }} (claim {{ c.claim_id }})</td><td class="num">—</td><td></td></tr>{% endfor %}
+{% for p in b.postings %}<tr><td>{{ p.label }} ({{ p.source }}){% if p.claimed %}, matches the consumer's claim{% if p.claim_lag_words %}, {{ p.claim_lag_words }}{% endif %}{% endif %}</td><td class="num">{{ p.amount }}</td><td class="mono small">{{ p.evidence_ids | join(', ') }}</td></tr>{% endfor %}
+{% for c in b.unmatched_claims %}<tr class="changed"><td>No posting found for the claimed {{ c.label }}{% if c.lag_words %}, {{ c.lag_words }}{% endif %} (claim {{ c.claim_id }})</td><td class="num">—</td><td></td></tr>{% endfor %}
 <tr><td><strong>Ledger sum at {{ b.reported_day }}</strong></td><td class="num"><strong>{{ b.ledger_sum }}</strong></td><td></td></tr>
 <tr><td>Our cycle record, {{ b.reported_day }}</td><td class="num">{{ b.record }}</td><td class="mono small">{{ b.record_evidence_ids | join(', ') }}</td></tr>
 <tr class="{{ 'changed' if b.reconciled is sameas false }}"><td><strong>Ledger vs our record</strong></td><td class="num"><strong>{{ b.ledger_diff }} · {{ b.ledger_status }}</strong></td><td></td></tr>
+{% for u in b.unreconciled_cycles if u.cycle_month != b.reported_month %}<tr class="changed" data-testid="export-balance-ledger-cycle"><td><strong>Ledger vs our record, {{ u.label }} cycle</strong> (ledger {{ u.ledger_sum }}, our record {{ u.record }})</td><td class="num"><strong>{{ u.diff }} · our records disagree</strong></td><td class="mono small">{{ u.evidence_id }}</td></tr>{% endfor %}
 <tr><td>Reported</td><td class="num">{{ b.reported }}</td><td class="mono small">{{ b.record_evidence_ids | join(', ') }}</td></tr>
 <tr class="{{ 'changed' if b.balance_result == 'MISMATCH' }}"><td><strong>Reported vs our record</strong></td><td class="num"><strong>{{ b.diff }} · {{ b.diff_status }}</strong></td><td></td></tr>
 {% endif %}
@@ -28,6 +29,6 @@
 </tbody></table>
 {% if b.reconciled is sameas false %}<p class="check-bad">The ledger and the cycle record disagree. The system never picks one; a supervisor decides.</p>{% endif %}
 {% if b.tolerance_note %}<p class="small muted">{{ b.tolerance_note }}</p>{% endif %}
-<p class="small muted">Rules: <span class="mono">{{ b.rule_ids | join(', ') if b.rule_ids else 'no escalation' }}</span>. Synthetic demonstration data.</p>
+<p class="small muted">{% if b.rule_ids %}Rules: <span class="mono">{{ b.rule_ids | join(', ') }}</span>.{% else %}No rule escalated.{% endif %} Synthetic demonstration data.</p>
 </section>
 {% endmacro %}

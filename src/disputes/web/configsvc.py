@@ -20,7 +20,7 @@ from disputes.workflow.effective_config import effective_config as _shared_effec
 PLATFORM_TENANT = "ops"
 LOCKED_KEYS = frozenset({"mode", "llm_model_id"})
 # Keys whose default is 0 and where 0 is a meaningful value (any other int/float key must be > 0).
-ZERO_ALLOWED_KEYS = frozenset({"balance_tolerance_cents"})
+ZERO_ALLOWED_KEYS = frozenset({"balance_tolerance_cents", "payment_claim_lag_days"})
 MIN_REASON_CHARS = 10
 
 

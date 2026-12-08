@@ -51,6 +51,10 @@ class Config:
     # R-61 balance: reported vs our record differences up to this many cents count as equal (default 0 = exact).
     # The ledger reconciliation itself is always exact. 0 is allowed (configsvc ZERO_ALLOWED_KEYS).
     balance_tolerance_cents: int = 0
+    # R-61 claimed-payment posting lag (PM ruling 2026-12-08 (6)): a claimed payment matches a credit posting dated
+    # on the claimed date or up to this many days after it. UNVERIFIED PLACEHOLDER (U60): 7 is a synthetic
+    # assumption, not an industry or regulatory figure. 0 is allowed (same day only; configsvc ZERO_ALLOWED_KEYS).
+    payment_claim_lag_days: int = 7
     # R-30 pinned model (ADR-006 proposes Anthropic API with ZDR; Sriram to confirm)
     # Default backend is "offline" (no network). The anthropic backend stays off until ZDR is
     # confirmed in writing for the key-holding org (ADR-006 §Consequences, Sriram action).

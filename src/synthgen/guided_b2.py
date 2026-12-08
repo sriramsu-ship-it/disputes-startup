@@ -15,7 +15,8 @@ from disputes.demo.guided import DUE_BUSINESS_DAYS
 
 PACK_VERSION = "guided-b2-1.0.0"
 SEED = 20261208
-FIXTURE_DIR = Path(__file__).resolve().parents[2] / "data" / "fixtures" / "guided_b2_v1"
+# FIXTURE_DIR comes from disputes.demo.batch2 (src/data/fixtures/guided_b2_v1). A local redefinition here pointed at
+# <repo>/data and made `python -m synthgen.guided_b2` write outside src/ (fixed 2026-12-08).
 FIRST_ID = "G9"
 
 # gid -> (title, description, builder key)
@@ -69,7 +70,9 @@ def _month_words(m: str) -> str:
 def _g9():
     from synthgen import status
     d, rng = _draft("st_dofd_conflict", ["ACCOUNT_STATUS"], "G9")
-    status.STATUS_SCENARIOS["st_dofd_conflict"][1](d)
+    # "shift": our record has a DOFD and we furnish a different one (the brief's "differs"). A furnished DOFD with
+    # none in our record is "No record" since the PR #51 UX review (item 3), which this case does not illustrate.
+    status.sc_st_dofd_conflict(d, kind="shift")
     d.acdv["free_text"] = "CONSUMER DISPUTES ACCOUNT STATUS"
     _letter(d, ["I dispute the account status and the dates you report for this account.",
                 "They do not match my own records. Please check the account status and dates and correct them."])

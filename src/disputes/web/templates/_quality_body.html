@@ -50,7 +50,7 @@
 {% if run.facts.per_category and not print %}
 <table class="queue quality-table compact" data-testid="per-category"><caption class="small">By dispute category (not floors; a case with several categories counts in each)</caption>
   <thead><tr><th scope="col">Category</th><th scope="col" class="num">Cases</th><th scope="col" class="num">Wrongly verified (B2)</th><th scope="col" class="num">B2 upper 95%</th><th scope="col" class="num">Outcome matches label</th></tr></thead>
-  <tbody>{% for c in run.facts.per_category %}<tr data-testid="category-row" data-category="{{ c.category }}"><th scope="row">{{ c.name }}</th><td class="num">{{ c.cases }}</td>
+  <tbody>{% for c in run.facts.per_category %}<tr data-testid="category-row" data-category="{{ c.category }}"><th scope="row">{{ c.name }}{% if c.caveat %}<br><span class="small muted" data-testid="cat-caveat">{{ c.caveat }}</span>{% endif %}</th><td class="num">{{ c.cases }}</td>
     <td class="num" data-testid="cat-b2">{{ c.b2.k }} of {{ c.b2.n }} ({{ pct(c.b2.point) }})</td><td class="num">{{ pct(c.b2.bound) }}</td>
     <td class="num" data-testid="cat-agree">{{ c.agree.k }} of {{ c.agree.n }} ({{ pct(c.agree.point) }})</td></tr>{% endfor %}</tbody></table>
 {% endif %}
@@ -76,7 +76,7 @@
 <table class="small quality-twosided" data-testid="two-sided"><thead><tr><th scope="col">Measure</th><th scope="col" class="num">Two-sided 95% interval</th></tr></thead>
     <tbody>{% for r in rows if r.measured %}<tr data-testid="two-sided-row" data-code="{{ r.code }}"><td>{{ r.code }}</td><td class="num" data-testid="interval">{{ pct(r.lo) }} to {{ pct(r.hi) }}</td></tr>{% endfor %}</tbody></table>
 {% if run.facts.per_category %}<table class="small quality-twosided" data-testid="per-category"><thead><tr><th scope="col">By category (not floors)</th><th scope="col" class="num">Wrongly verified (B2)</th><th scope="col" class="num">Matches label</th></tr></thead>
-  <tbody>{% for c in run.facts.per_category %}<tr data-testid="category-row" data-category="{{ c.category }}"><td>{{ c.name }}</td><td class="num" data-testid="cat-b2">{{ c.b2.k }} of {{ c.b2.n }} ({{ pct(c.b2.point) }}, upper {{ pct(c.b2.bound) }})</td><td class="num" data-testid="cat-agree">{{ c.agree.k }} of {{ c.agree.n }} ({{ pct(c.agree.point) }})</td></tr>{% endfor %}</tbody></table>{% endif %}
+  <tbody>{% for c in run.facts.per_category %}<tr data-testid="category-row" data-category="{{ c.category }}"><td>{{ c.name }}{% if c.caveat_short %} <span class="muted" data-testid="cat-caveat">({{ c.caveat_short }})</span>{% endif %}</td><td class="num" data-testid="cat-b2">{{ c.b2.k }} of {{ c.b2.n }} ({{ pct(c.b2.point) }}, upper {{ pct(c.b2.bound) }})</td><td class="num" data-testid="cat-agree">{{ c.agree.k }} of {{ c.agree.n }} ({{ pct(c.agree.point) }})</td></tr>{% endfor %}</tbody></table>{% endif %}
 </div><div>
 {% endif %}
 {% if print %}<div class="quality-defs"><p class="defs-head"><strong>How each measure is computed</strong></p>{% else %}<details class="quality-defs"><summary>How each measure is computed</summary>{% endif %}

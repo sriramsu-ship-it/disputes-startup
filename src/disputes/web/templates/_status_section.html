@@ -78,6 +78,6 @@
   <p class="small muted" data-testid="status-timeline-too-long">The disputed period is too long to draw. Every value is in the table above.</p>
   {% endif %}
 
-  <p class="small muted" data-testid="status-rules">Rules: <span class="mono">{{ s.rule_ids | join(', ') if s.rule_ids else 'no escalation' }}</span>. {{ s.placeholder_footer }}</p>
+  <p class="small muted" data-testid="status-rules">{% if s.rule_ids %}Rules: <span class="mono">{{ s.rule_ids | join(', ') }}</span>.{% else %}No rule escalated.{% endif %} {{ s.placeholder_footer }}</p>
 </section>
 {% endmacro %}

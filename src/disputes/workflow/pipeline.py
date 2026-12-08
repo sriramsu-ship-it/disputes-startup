@@ -178,6 +178,7 @@ class _Run:
     comparisons: list = field(default_factory=list)
     decided_with: tuple = ()
     months: list = field(default_factory=list)           # disputed months (R-08)
+    months_defaulted: bool = False                       # PM ruling 2026-12-08 (1): BALANCE-only default cycle
     category_checks: tuple = ()                          # R-60 / R-61 CategoryCheck, computed once
 
     # -- persistence primitives (call inside a transaction)
@@ -515,12 +516,28 @@ def _investigate(run: _Run, claims: list) -> list:
     """Disputed months, evidence and comparison (deterministic, R-08/R-09). Returns evidence."""
     d, deps = run.dispute, run.deps
     run.step = "evidence"
-    claim_months = {m for c in claims for m in (c.months or ())}
+    from disputes.rules import evidence as evidence_rules
+    # PM ruling 2026-12-08 (5): months in account-status / account-date claims ("opened in March 2019") do not widen
+    # the disputed months (R-08); R-60 compares the furnished dates in DATES_CHECK. Payment-history months still do.
+    claim_months = evidence_rules.widening_claim_months(claims)
+    date_claim_months = sorted({m for c in claims for m in (c.months or ())} - claim_months)
     months = list(deps.disputed_months(d, claim_months))     # R-08: ACDV ∪ claim months (every category)
     run.months = months
+    run.months_defaulted = False
+    # PM ruling 2026-12-08 (1): a BALANCE-only case naming no month uses the latest SoR cycle on or before the
+    # ACDV date received as the reported cycle (R-61); none such -> MONTHS_UNDETERMINED as before.
+    default_month = None
+    if not months and _balance_only(run):
+        from disputes.rules.balance import default_reported_month
+        acct = deps.sor.get_account(d.account_number) if d.account_number else None
+        default_month = default_reported_month((acct or {}).get("cycles") if isinstance(acct, dict) else None,
+                                               d.date_received)
+        if default_month:
+            months = [default_month]
+            run.months = months
+            run.months_defaulted = True
     # G-b1: a payment-history month named only in the letter widens the payment-history comparison.
     if _has_ph(run):
-        from disputes.rules import evidence as evidence_rules
         letter_only = sorted(set((deps.letter_months or evidence_rules.letter_months)(d)) - set(months))
     else:
         letter_only = []
@@ -536,6 +553,9 @@ def _investigate(run: _Run, claims: list) -> list:
         run.event("EVIDENCE_GATHERED", {
             "rule_id": "R-08", "disputed_months": compared, "claim_months": sorted(claim_months),
             "letter_only_months": letter_only, "letter_months_rule_id": "G-b1" if letter_only else None,
+            "date_claim_months_not_widened": date_claim_months,
+            "balance_default_month": default_month,
+            "balance_default_month_rule": "PM ruling 2026-12-08 (1)" if default_month else None,
             "items": [{"evidence_id": e.evidence_id, "kind": e.kind, "source": e.source, "sha256": e.sha256}
                       for e in evidence], "artifact": a_ev})
         a_cmp = run.artifact(ArtifactKind.COMPARISON, comparisons)
@@ -656,6 +676,14 @@ def _has_ph(run: _Run) -> bool:
     return any(str(x) == "PAYMENT_HISTORY" for x in (c.categories or ()))
 
 
+def _balance_only(run: _Run) -> bool:
+    """An INVESTIGATE route whose only category is BALANCE (PM ruling 2026-12-08 (1))."""
+    c = run.classification
+    if c is None or Route(c.route) != Route.INVESTIGATE:
+        return False
+    return {str(x) for x in (c.categories or ())} == {"BALANCE"}
+
+
 def _category_checks(run: _Run, claims: list, evidence: list) -> None:
     """R-60 / R-61: run each investigated non-PH category's checker once, store the checks (artifact
     CATEGORY_CHECKS, insert-only and versioned), audit them and log the R-54 steps. decide() consumes them."""
@@ -680,12 +708,16 @@ def _category_checks(run: _Run, claims: list, evidence: list) -> None:
             from disputes.rules import balance as bal
             fn = run.deps.check_balance or bal.check_balance
             checks.append(fn(months=list(run.months), evidence=list(evidence), claims=list(claims),
-                             tolerance_cents=int(run.cfg.balance_tolerance_cents)))
+                             tolerance_cents=int(run.cfg.balance_tolerance_cents),
+                             payment_lag_days=int(run.cfg.payment_claim_lag_days),
+                             months_defaulted=bool(getattr(run, "months_defaulted", False))))
     run.category_checks = tuple(checks)
     from disputes.rules.outcome import RULES_VERSION
     with run.conn.transaction():
         a = run.artifact(ArtifactKind.CATEGORY_CHECKS, {
             "rules_version": RULES_VERSION, "balance_tolerance_cents": int(run.cfg.balance_tolerance_cents),
+            "payment_claim_lag_days": int(run.cfg.payment_claim_lag_days),
+            "months_defaulted": bool(getattr(run, "months_defaulted", False)),
             "disputed_months": list(run.months), "checks": list(checks)})
         run.event("CATEGORY_CHECKED", {
             "rule_ids": [("R-60" if str(k.category) == "ACCOUNT_STATUS" else "R-61") for k in checks],
@@ -694,7 +726,8 @@ def _category_checks(run: _Run, claims: list, evidence: list) -> None:
             "escalations": [{"category": k.category, "rule_id": f.rule_id, "reason": f.reason,
                              "evidence_ids": f.evidence_ids} for k in checks for f in k.escalations],
             "corrections": [x for k in checks for x in k.corrections],
-            "balance_tolerance_cents": int(run.cfg.balance_tolerance_cents), "artifact": a})
+            "balance_tolerance_cents": int(run.cfg.balance_tolerance_cents),
+            "payment_claim_lag_days": int(run.cfg.payment_claim_lag_days), "artifact": a})
         for k in checks:
             if str(k.category) == "ACCOUNT_STATUS":
                 _status_steps(run, k, evidence)
@@ -769,10 +802,12 @@ def _balance_steps(run: _Run, k) -> None:
     ev = {i for r in k.rows for i in r.evidence_ids} | {i for f in k.escalations for i in f.evidence_ids}
     ev |= {i for p in view.get("postings") or () for i in p.get("evidence_ids") or ()}
     rules = sorted(rule_ids)
+    lag = (f" Claimed payments are matched to postings within {view.get('payment_lag_days')} days (placeholder)."
+           if view.get("claims") else "")
     run.log_step("BALANCE_RECON", "SYSTEM_OF_RECORD",
                  "Reconcile the ledger to our cycle balance and compare the reported balance and amount past due",
                  res, evidence_ids=sorted(ev),
-                 detail=str(view.get("headline") or "") + (f" Rules: {', '.join(rules)}." if rules else ""))
+                 detail=str(view.get("headline") or "") + lag + (f" Rules: {', '.join(rules)}." if rules else ""))
 
 
 NARRATIVE_MIN_WORDS = 25

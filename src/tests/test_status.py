@@ -118,11 +118,22 @@ def test_date_opened_mismatch_corrects_date_opened():
     assert chk.corrections == (Correction("2026-09", "date_opened", "2024-11-01", "2024-10-01"),)
 
 
-def test_furnished_date_with_blank_record_is_corrected_to_blank():
+@pytest.mark.parametrize("field, kw", [("date_paid", {"paid": "2026-01-02"}), ("date_closed", {"closed": "2026-02-03"})])
+def test_furnished_date_with_blank_record_is_no_record_and_escalates(field, kw):
+    """UX review PR #51 item 3: we report a date, our record is blank -> "No record" (amber), EVIDENCE_MISSING,
+    never a correction to blank."""
     ev = clean()
-    ev[2] = cycle("2026-09", paid="2026-01-02")
+    ev[2] = cycle("2026-09", **kw)
     chk = check_status(months=["2026-09"], evidence=ev, claims=[])
-    assert chk.corrections == (Correction("2026-09", "date_paid", "2026-01-02", ""),)
+    assert chk.corrections == ()
+    assert (MISSING, "R-60.EVIDENCE_MISSING") in reasons(chk) and "R-60.DOFD_MISMATCH" not in rule_ids(chk)
+    assert row(chk, field).result == MonthResult.NO_DATA and row(chk, field).record is None
+    r = next(x for x in chk.view["rows"] if x["field"] == field)
+    assert r["result_words"] == "No record" and r["record_blank"]
+    assert chk.view["result"] == "NO_DATA" and chk.view["no_record_fields"] == [field.replace("_", " ")]
+    assert ss.status_findings({"status_history": [{"entry_id": "H1", "status": "CURRENT", "effective_date": "2024-10-01"}],
+                               "date_opened": "2024-10-01", "date_closed": None, "dofd": None, "date_paid": None,
+                               "cycles": [{**ev[2].content}]}, ["2026-09"])["reasons"] == ["EVIDENCE_MISSING"]
 
 
 def test_record_date_after_the_cycle_date_counts_as_blank_for_that_cycle():
@@ -142,9 +153,16 @@ def test_dofd_mismatch_escalates_conflict_and_is_never_corrected(reported, recor
     assert (CONFLICT, "R-60.DOFD_MISMATCH") in reasons(chk)
     assert chk.corrections == ()
     r = next(x for x in chk.view["rows"] if x["field"] == "dofd")
-    assert r["result"] == "MISMATCH" and r["result_words"] == DOFD_DIFFERS
+    if record is None:      # UX item 3: our record has no DOFD -> "No record", still escalated (with counsel)
+        assert r["result"] == "NO_DATA" and r["result_words"] == "No record"
+        assert (MISSING, "R-60.EVIDENCE_MISSING") in reasons(chk)
+        assert "Date of first delinquency has no record to compare." in chk.view["headline"]
+    else:
+        assert r["result"] == "MISMATCH" and r["result_words"] == DOFD_DIFFERS
+        assert "Date of first delinquency differs." in chk.view["headline"]
     assert chk.view["dofd_differs"] and chk.view["dofd_note"] == DOFD_NOTE
-    assert "the system never changes it: a supervisor decides, with counsel" in chk.view["headline"]
+    assert chk.view["headline"].endswith("A supervisor decides, with counsel.")
+    assert "R-60" not in chk.view["headline"] and "dofd" not in chk.view["headline"]
     assert "correct" not in chk.view["headline"].lower().replace("never changes", "")
 
 
@@ -224,6 +242,19 @@ def test_policy_heavy_status_mismatch_is_escalated_never_corrected(reported, his
     chk = check_status(months=["2026-09"], evidence=ev, claims=[])
     assert (CONFLICT, "R-60.POLICY_STATUS") in reasons(chk)
     assert not any(c.field == "account_status" for c in chk.corrections)
+    # PM ruling 2026-12-08 (4): always escalated, never corrected, also through decide() and over several cycles
+    from disputes.domain import Classification, Outcome, Route
+    from disputes.rules.outcome import decide
+    c = frozenset({Category.ACCOUNT_STATUS})
+    ev2 = [acdv(), account(history=history), cycle("2026-08", reported), cycle("2026-09", reported)]
+    chk2 = check_status(months=["2026-08", "2026-09"], evidence=ev2, claims=[])
+    assert not any(c_.field == "account_status" for c_ in chk2.corrections)
+    assert sum(f.rule_id == "R-60.POLICY_STATUS" for f in chk2.escalations) == 2
+    for k in (chk, chk2):
+        dec = decide(classification=Classification(c, c, c, (), None, Route.INVESTIGATE), comparisons=[],
+                     evidence=ev2, claims=[], category_checks=(k,))
+        assert dec.outcome == Outcome.ESCALATED and EscalationReason.EVIDENCE_CONFLICT in dec.escalation_reasons
+        assert not any(getattr(x, "field", None) == "account_status" for x in dec.corrections)
 
 
 # ------------------------------------------------------------------ missing and malformed (EVIDENCE_MISSING)
@@ -277,7 +308,7 @@ def test_same_date_history_conflict_escalates_conflict_and_missing():
     assert (CONFLICT, "R-60.HISTORY_CONFLICT") in reasons(chk)
     assert (MISSING, "R-60.EVIDENCE_MISSING") in reasons(chk)
     assert row(chk, "account_status").result == MonthResult.NO_DATA
-    assert "Our records disagree: a supervisor decides." in chk.view["headline"]
+    assert "Our records disagree." in chk.view["headline"]
 
 
 def test_several_sor_rows_for_the_cycle_escalate_cycle_conflict():
@@ -303,7 +334,7 @@ def test_every_disputed_cycle_is_compared_headline_latest_and_only_problem_cycle
     assert v["headline_month"] == "2026-09" and all(r["cycle_month"] == "2026-09" for r in v["rows"])
     assert {r["cycle_month"] for r in v["other_rows"]} == {"2026-07"}
     assert v["matched_cycles_line"] == "Other cycles compared, every field matching: Aug 2026 (Closed by consumer)."
-    assert "Also differs: Jul 2026 status, Jul 2026 date closed." in v["headline"]
+    assert "Status differs in Jul 2026. Date closed differs in Jul 2026." in v["headline"]
     assert v["timeline"]["months"] == ["2026-07", "2026-08", "2026-09"]
 
 
@@ -710,3 +741,24 @@ def test_render_without_timeline_when_span_too_long(jenv):
     v = check_status(months=["2001-01", "2026-09"], evidence=clean(), claims=[]).view
     html = render(jenv, v)
     assert "<svg" not in html and 'data-testid="status-timeline-too-long"' in html
+
+
+# ------------------------------------------------------------------ UX review PR #51 items 1 and 2
+def test_ux1_headline_names_each_field_once_across_cycles_without_codes():
+    hist = (("CURRENT", "2024-10-01"),)
+    ev = [acdv(), account(history=hist, dofd="2025-12-01"),
+          cycle("2026-04", dofd="2025-12-07"), cycle("2026-05", dofd="2025-12-07")]
+    v = check_status(months=["2026-04", "2026-05"], evidence=ev, claims=[]).view
+    assert v["headline"] == ("May 2026 cycle: status Current matches our record. Date of first delinquency differs in "
+                             "2 cycles (Apr, May 2026). A supervisor decides, with counsel.")
+    # UX item 2: the strip / header chip names the field once with its cycle count, never "Apr 2026 <field>"
+    assert v["differs_fields"] == ["date of first delinquency (2 cycles)"]
+    from disputes.web.categories_view import _status_row
+    r = _status_row({"view": v, "escalations": [{"rule_id": "R-60.DOFD_MISMATCH"}]})
+    assert r["words"] == "Differs: date of first delinquency (2 cycles)" and r["result"] == "MISMATCH"
+
+
+def test_ux1_months_words_writes_the_year_once_per_run():
+    from disputes.rules.status import _months_words
+    assert _months_words(["2026-05", "2026-04"]) == "Apr, May 2026"
+    assert _months_words(["2025-12", "2026-01", "2026-02"]) == "Dec 2025, Jan, Feb 2026"

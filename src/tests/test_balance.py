@@ -104,6 +104,69 @@ def test_ac61_3_ledger_disagrees_with_cycle_record_escalates_conflict_never_modi
     assert "our records disagree" in chk.view["headline"]
 
 
+def test_ruling3_mismatch_in_a_middle_cycle_only_escalates_naming_that_cycle():
+    """PM ruling 2026-12-08 (3): one running chain through EVERY disputed cycle. Sep and Oct are disputed; the
+    Oct (reported) cycle reconciles but our Sep cycle balance does not -> LEDGER_UNRECONCILED naming Sep."""
+    ev = ac612_evidence(reported=558900)
+    ev[3] = cycle("2026-09", 15, 560000, txns=ev[3].content["ledger_transactions"])   # ledger says 558900
+    chk = check_balance(months=["2026-09", "2026-10"], evidence=ev, claims=[])
+    assert all(r.result == MonthResult.MATCH and r.cycle_month == "2026-10" for r in chk.rows)
+    unrec = [f for f in chk.escalations if f.rule_id == "R-61.LEDGER_UNRECONCILED"]
+    assert len(unrec) == 1 and unrec[0].reason == EscalationReason.EVIDENCE_CONFLICT
+    assert unrec[0].detail.startswith("2026-09 cycle:") and "EV-CYCLE-2026-09" in unrec[0].evidence_ids
+    assert chk.corrections == () and chk.view["reconciled"] is False
+    assert [u["cycle_month"] for u in chk.view["unreconciled_cycles"]] == ["2026-09"]
+    assert "Ledger does not reconcile to our record at the Sep 2026 cycle (−$11.00)" in chk.view["headline"]
+    # before the ruling (reported cycle only) this case would have verified
+    assert chk.view["ledger_diff_cents"] == 0
+    # the independent oracle applies the same rule
+    from synthgen import balance as sb
+    acct = {"cycles": [{**e.content} for e in ev if e.evidence_id.startswith("EV-CYCLE-")],
+            "transactions": [t for e in ev for t in (e.content or {}).get("ledger_transactions", [])]}
+    assert sb.balance_findings(acct, ["2026-09", "2026-10"], [])["reasons"] == ["EVIDENCE_CONFLICT"]
+    # and the export line names the cycle
+    assert any(l.startswith("Ledger vs our record, Sep 2026 cycle | −$11.00") for l in export_lines(chk.view))
+
+
+def test_ruling3_with_a_reconciling_middle_cycle_still_modifies():
+    ev = ac612_evidence(reported=558900)
+    ev[4] = cycle("2026-10", 15, 558900, rbal=560000)
+    chk = check_balance(months=["2026-09", "2026-10"], evidence=ev, claims=[])
+    assert chk.escalations == () and chk.view["reconciled"] is True
+    assert chk.corrections == (Correction("2026-10", "current_balance", "560000", "558900"),)
+
+
+def test_ruling1_default_reported_month_is_latest_cycle_on_or_before_date_received():
+    from disputes.rules.balance import default_reported_month
+    from synthgen.balance import oracle_default_month
+    cycles = [{"cycle_month": "2026-08", "cycle_date": "2026-08-15"}, {"cycle_month": "2026-09", "cycle_date": "2026-09-15"},
+              {"cycle_month": "2026-10", "cycle_date": "2026-10-15"}, {"cycle_month": "bad", "cycle_date": "2026-09-01"}]
+    for recv, want in (("2026-10-14", "2026-09"), ("2026-10-15", "2026-10"), ("2026-08-01", None), ("garbage", None)):
+        assert default_reported_month(cycles, recv) == want
+        assert oracle_default_month({"cycles": cycles}, recv) == want
+    assert default_reported_month(cycles, date(2026, 9, 20)) == "2026-09"
+    chk = check_balance(months=["2026-09"], evidence=ac612_evidence(reported=558900), claims=[], months_defaulted=True)
+    assert chk.view["months_defaulted"] and chk.view["headline"].startswith(
+        "No disputed month was named: the latest reported cycle on or before the date received (Sep 2026) is used")
+
+
+def test_ruling6_claim_lag_is_a_parameter_shown_as_a_placeholder():
+    text = "I paid $233.00 on 2026-09-04."        # posted 9 Sep: 5 days later
+    assert (EscalationReason.CLAIM_UNRESOLVED, "R-61.CLAIM_NO_POSTING") not in reasons(
+        check_balance(months=["2026-09"], evidence=ac612_evidence(reported=558900), claims=[claim(text)]))
+    chk = check_balance(months=["2026-09"], evidence=ac612_evidence(reported=558900), claims=[claim(text)],
+                        payment_lag_days=4)
+    assert (EscalationReason.CLAIM_UNRESOLVED, "R-61.CLAIM_NO_POSTING") in reasons(chk)
+    assert chk.view["payment_lag_days"] == 4 and chk.view["unmatched_claims"][0]["lag_words"] == "within 4 days (placeholder)"
+    assert any("within 4 days (placeholder)" in l for l in export_lines(chk.view))
+    ok = check_balance(months=["2026-09"], evidence=ac612_evidence(reported=558900), claims=[claim(text)])
+    assert ok.view["payment_lag_note"] == "within 7 days (placeholder)"
+    assert [p["claim_lag_words"] for p in ok.view["postings"] if p["claimed"]] == ["within 7 days (placeholder)"]
+    # a bad value falls back to the placeholder default, never widens matching
+    assert check_balance(months=["2026-09"], evidence=ac612_evidence(reported=558900), claims=[claim(text)],
+                         payment_lag_days=-3).view["payment_lag_days"] == 7
+
+
 def test_ledger_disagrees_even_when_reported_equals_record():
     ev = ac612_evidence()
     ev[3] = cycle("2026-09", 15, 563000, txns=ev[3].content["ledger_transactions"])
@@ -268,23 +331,30 @@ def _random_case(rng: random.Random):
 
 
 def _independent_truth(months, ev):
-    """Recompute, without the rule's code, whether the ledger reconciles at the reported cycle."""
-    good = sorted(m for m in months if re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", m or ""))
+    """Recompute, without the rule's code, whether the ledger reconciles: one running chain from the agreed balance
+    checked at EVERY disputed cycle (PM ruling 2026-12-08 (3)). None when it cannot be decided."""
+    good = sorted({m for m in months if re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", m or "")})
     if not good:
         return None
     by = {e.evidence_id: e.content for e in ev}
-    rep = by.get(f"EV-CYCLE-{good[-1]}")
     y, mo = int(good[0][:4]), int(good[0][5:7])
     prev = [f"{y}-{mo - k:02d}" if mo - k >= 1 else f"{y - 1}-{12 + mo - k:02d}" for k in (1, 2)]
     agreed = next((by[f"EV-CYCLE-{m}"] for m in prev if f"EV-CYCLE-{m}" in by), None)
-    if rep is None or agreed is None:
+    if agreed is None or any(f"EV-CYCLE-{m}" not in by for m in good):
         return None
     try:
-        a, r = date.fromisoformat(agreed["cycle_date"]), date.fromisoformat(rep["cycle_date"])
+        a = date.fromisoformat(agreed["cycle_date"])
         txns = {t["txn_id"]: t for c in by.values() for t in c.get("ledger_transactions", [])}
-        s = agreed["balance_cents"] + sum(t["amount_cents"] for t in txns.values()
-                                          if a < date.fromisoformat(t["posted_date"]) <= r)
-        return s == rep["balance_cents"] if isinstance(s, int) and isinstance(rep["balance_cents"], int) else None
+        verdicts = []
+        for m in good:
+            row = by[f"EV-CYCLE-{m}"]
+            r = date.fromisoformat(row["cycle_date"])
+            s = agreed["balance_cents"] + sum(t["amount_cents"] for t in txns.values()
+                                              if a < date.fromisoformat(t["posted_date"]) <= r)
+            if not (isinstance(s, int) and isinstance(row["balance_cents"], int)):
+                return None
+            verdicts.append(s == row["balance_cents"])
+        return all(verdicts)
     except (ValueError, TypeError, KeyError):
         return None
 
@@ -310,6 +380,8 @@ def test_ac61_1_property_no_verify_with_mismatch_no_data_or_unreconciled_ledger(
             # conflict, or EVIDENCE_MISSING when a ledger month or posting could not be read (fail safe)
             assert chk.corrections == () and reasons_ & {EscalationReason.EVIDENCE_CONFLICT,
                                                          EscalationReason.EVIDENCE_MISSING}
+        if chk.view["reconciled"] is True:
+            assert truth is True, months
         if chk.corrections:
             assert truth is True and chk.view["reconciled"] is True
             for c in chk.corrections:

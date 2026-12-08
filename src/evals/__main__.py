@@ -64,9 +64,13 @@ def freeze_t1_v2(seed: int = T1V2_SEED, out: Path = T1V2_DIR) -> dict:
     and multi-category strata (synthgen.v2). Refuses to overwrite a different existing frozen set."""
     import shutil
     import tempfile
-    from synthgen import v2
+    from synthgen import label_rules, v2
     from synthgen.cli import t1_strata, write_set_v2
-    data = v2.generate(seed)
+    # t1_frozen_v2 was labelled before the PM rulings of 2026-12-08; frozen sets are never relabelled, so the
+    # freeze reproduces it with the label rules it was made with (synthgen.label_rules). A new frozen set made
+    # under the current label rules needs its own freeze function and path (e.g. t1_frozen_v3).
+    with label_rules.use(label_rules.V2_FROZEN):
+        data = v2.generate(seed)
     strata = t1_strata(data["labels"])
     need = {"should_not_verify": 600, "should_escalate": 150, "identity_fraud_signal": 150, "clean_should_verify": 200}
     short = {k: (strata[k], v) for k, v in need.items() if strata[k] < v}

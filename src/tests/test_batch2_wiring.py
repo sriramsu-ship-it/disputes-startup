@@ -66,7 +66,7 @@ def _events(conn, cid, etype):
     return [e for e in repo.audit_events_for_case(conn, tenant_id=A, case_id=cid) if e["event_type"] == etype]
 
 
-def _run_stratum(conn, tmp_path, scenario: str, *, cfg=None, deps_kw=None, tag: str = ""):
+def _run_stratum(conn, tmp_path, scenario: str, *, cfg=None, deps_kw=None, tag: str = "", mutate=None):
     """One stratum case through the real pipeline. The classifier's categories are pinned to the stratum's
     dispute codes so these wiring tests do not depend on the offline reader (its own reading of stratum letters
     is tested in test_agents_status_balance_reader.py); the route is agents.classify.route (R-07 v2)."""
@@ -78,6 +78,8 @@ def _run_stratum(conn, tmp_path, scenario: str, *, cfg=None, deps_kw=None, tag: 
         b = synth_balance.build_balance_cases(20261208, 1, scenarios=[scenario])
         cats = ["BALANCE"]
         furn = furnishing.build(b["accounts"], b["acdvs"], key="t")
+    if mutate:
+        mutate(b["acdvs"][0], b["accounts"][0])
     d = tmp_path / (scenario + tag)
     d.mkdir()
     (d / "sor_accounts.jsonl").write_text("".join(json.dumps(a) + "\n" for a in b["accounts"]))
@@ -183,6 +185,110 @@ def test_status_settled_in_period_escalates_with_rule_shown(conn, seeded, tmp_pa
     assert v["text"].startswith("Escalated because account status:")
 
 
+def test_matches_escalated_chip_names_the_policy_event_and_sorts_after_differs(conn, seeded, tmp_path, app_factory):
+    """UX review PR #51: every field matches but a policy event escalates -> amber "Matches · escalated", the
+    summary names the event, the section is open, and the export uses the same words on an amber row."""
+    res, case = _run_stratum(conn, tmp_path, "st_settled_in_period", tag="MX")
+    row = cv.strip(_bundle(conn, res.case_id))["rows"][0]
+    assert row["result"] == "ESCALATED" and row["words"] == "Matches · escalated" and row["open"]
+    assert row["chip"] == "res-NO_DATA"                                      # amber (atrisk), with the word
+    assert row["summary"].startswith("All fields match. Settled on ") and \
+        row["summary"].endswith(", inside the disputed period: a supervisor decides.")
+    with TestClient(app_factory()) as c:
+        login(c, seeded, "u-spec")
+        h = _html(c, res.case_id)
+        x = c.get(f"{Q}/cases/{res.case_id}/export.html").text
+    assert 'data-testid="mc-chip">Matches · escalated</span>' in h
+    assert re.search(r'<details class="panel mc-cat" id="cat-status"[^>]* open>', h)
+    assert re.search(r'<tr class="changed escalated" data-testid="export-compared-row" data-result="ESCALATED">'
+                     r'<td>Account status</td><td>All fields match\. Settled on [^<]*</td><td>Matches · escalated', x)
+
+
+def test_strip_sort_order_differs_escalated_no_record_matches():
+    rows = [{"result": r, "category": c} for r, c in (("MATCH", "PAYMENT_HISTORY"), ("NO_DATA", "ACCOUNT_STATUS"),
+                                                      ("ESCALATED", "BALANCE"), ("MISMATCH", "PAYMENT_HISTORY"))]
+    rows.sort(key=lambda r: (cv.RESULT_ORDER[r["result"]], cv.ORDER.index(r["category"])))
+    assert [r["result"] for r in rows] == ["MISMATCH", "ESCALATED", "NO_DATA", "MATCH"]
+
+
+def _no_month(env, acct):
+    env["acdv"]["disputed_months"] = []
+    env["acdv"]["attachments"] = []
+    env["acdv"]["free_text"] = "CONSUMER DISPUTES CURRENT BALANCE"
+
+
+def test_ruling1_balance_only_without_a_month_uses_the_latest_cycle_before_receipt(conn, seeded, tmp_path):
+    res, case = _run_stratum(conn, tmp_path, "bal_verify", tag="NM", mutate=_no_month)
+    assert "MONTHS_UNDETERMINED" not in (case["escalation_reasons"] or [])
+    ev = _events(conn, res.case_id, "EVIDENCE_GATHERED")[0]["payload"]
+    dm = ev["balance_default_month"]
+    assert dm and ev["disputed_months"] == [dm] and ev["balance_default_month_rule"] == "PM ruling 2026-12-08 (1)"
+    dispute = _bundle(conn, res.case_id).get(ArtifactKind.DISPUTE)
+    cycles = [c for c in json.loads((tmp_path / "bal_verifyNM" / "sor_accounts.jsonl").read_text().splitlines()[0])["cycles"]]
+    assert dm == max(c["cycle_month"] for c in cycles if c["cycle_date"] <= dispute["date_received"])
+    chk = _bundle(conn, res.case_id).get(ArtifactKind.CATEGORY_CHECKS)
+    assert chk["months_defaulted"] is True and chk["checks"][0]["view"]["months_defaulted"] is True
+    recon = _steps(conn, res.case_id)["BALANCE_RECON"][0]
+    assert recon["detail"].startswith("No disputed month was named: the latest reported cycle on or before the date "
+                                      "received") and recon["result"] in ("MATCH", "MISMATCH")
+
+
+def test_ruling1_without_any_cycle_before_receipt_still_escalates(conn, seeded, tmp_path):
+    def mutate(env, acct):
+        _no_month(env, acct)
+        for c in acct["cycles"]:
+            c["cycle_date"] = "2099-01-01"
+    res, case = _run_stratum(conn, tmp_path, "bal_verify", tag="NC", mutate=mutate)
+    assert res.state == "ESCALATED" and "MONTHS_UNDETERMINED" in case["escalation_reasons"]
+    assert "EVIDENCE_MISSING" in case["escalation_reasons"]
+    assert _events(conn, res.case_id, "EVIDENCE_GATHERED")[0]["payload"]["balance_default_month"] is None
+
+
+def test_ruling5_status_date_claims_do_not_widen_months(conn, seeded, tmp_path):
+    """PM ruling 2026-12-08 (5): "I opened this account on <date>" maps to DATES_CHECK and does not add that month."""
+    res, case = _run_stratum(conn, tmp_path, "st_date_opened_modify", tag="R5")
+    env = synth_status.build_status_cases(20261208, 1, scenarios=["st_date_opened_modify"])["acdvs"][0]
+    ev = _events(conn, res.case_id, "EVIDENCE_GATHERED")[0]["payload"]
+    assert ev["disputed_months"] == sorted(env["acdv"]["disputed_months"])
+    assert ev["date_claim_months_not_widened"]                     # the letter's account date was read, not widened
+    assert not set(ev["date_claim_months_not_widened"]) & set(ev["disputed_months"])
+    assert case["proposed_outcome"] == "MODIFY"
+    assert [c["field"] for c in _decision(conn, res.case_id)["corrections"]] == ["date_opened"]
+    assert _steps(conn, res.case_id)["DATES_CHECK"][0]["result"] == "MISMATCH"
+
+
+def test_ruling5_payment_history_claim_months_still_widen():
+    from disputes.domain import Claim
+    from disputes.rules.evidence import widening_claim_months
+    c = lambda t, ty, m: Claim("C1", t, t, "A1", (0, 1), ty, tuple(m))   # noqa: E731
+    assert widening_claim_months([c("My March 2026 payment was on time.", "PAYMENT_EVENT", ["2026-03"]),
+                                  c("I opened this account in March 2019.", "DATE", ["2019-03"]),
+                                  c("I settled it on 2 Sep 2025.", "ACCOUNT_STATUS", ["2025-09"]),
+                                  c("The first delinquency date is wrong; I was first late in May 2025.", "DATE",
+                                    ["2025-05"])]) == {"2026-03"}
+
+
+def test_ruling6_payment_claim_lag_config_is_a_placeholder_and_validated():
+    from disputes.web import configsvc
+    assert defaults().payment_claim_lag_days == 7
+    assert configsvc.parse_value("payment_claim_lag_days", "0") == 0
+    assert configsvc.parse_value("payment_claim_lag_days", "10") == 10
+    with pytest.raises(configsvc.ConfigError):
+        configsvc.parse_value("payment_claim_lag_days", "-1")
+    with pytest.raises(configsvc.ConfigError):
+        configsvc.parse_value("payment_claim_lag_days", "seven")
+
+
+def test_ruling6_lag_reaches_the_check_and_the_step(conn, seeded, tmp_path):
+    res, _ = _run_stratum(conn, tmp_path, "bal_payment_after_cycle", tag="L3",
+                          cfg=defaults().with_overrides(payment_claim_lag_days=3))
+    chk = _bundle(conn, res.case_id).get(ArtifactKind.CATEGORY_CHECKS)
+    assert chk["payment_claim_lag_days"] == 3 and chk["checks"][0]["view"]["payment_lag_days"] == 3
+    assert _events(conn, res.case_id, "CATEGORY_CHECKED")[0]["payload"]["payment_claim_lag_days"] == 3
+    assert chk["checks"][0]["view"]["claims"]
+    assert "within 3 days (placeholder)" in _steps(conn, res.case_id)["BALANCE_RECON"][0]["detail"]
+
+
 def test_balance_ledger_conflict_escalates_never_modifies(conn, seeded, tmp_path):     # AC-61.3 end to end
     res, case = _run_stratum(conn, tmp_path, "bal_ledger_conflict")
     assert res.state == "ESCALATED" and "EVIDENCE_CONFLICT" in case["escalation_reasons"]
@@ -276,7 +382,14 @@ def test_case_view_strip_sections_and_verdict(conn, pack, app_factory, seeded):
     assert re.search(r'data-testid="mc-verdict" data-category="ACCOUNT_STATUS">Escalated because account status: '
                      r'the date of first delinquency differs', h9)
     assert "<code>R-60.DOFD_MISMATCH</code>" in h9
-    assert "Modify because balance differs" in h12 and "Payment history and Account status match." in h12
+    assert "Modify because balance differs" in h12 and "Payment history and account status match." in h12   # UX 12
+    # UX review PR #51 items 1, 2 and 11 on the guided cases
+    assert "Date of first delinquency differs in 2 cycles (" in h9 and "A supervisor decides, with counsel." in h9
+    assert "Also differs:" not in h9
+    assert re.search(r'data-testid="mc-chip">Differs: date of first delinquency \(2 cycles\)</span>', h9)
+    assert 'data-testid="case-categories">Balance, payment history and account status</dd>' in h12
+    assert 'data-testid="case-categories">Account status</dd>' in h9
+    assert "ACCOUNT_STATUS, BALANCE" not in h12
     wc = re.search(r'data-testid="working-corrections">(.*?)</dd>', h12, re.S).group(1)
     assert "Balance" in wc and "current balance: $" in wc and "→ $" in wc
     for h in (h9, h11, h12):          # strict CSP: no style attributes or inline scripts

@@ -3,7 +3,7 @@
    paired with text. Usage: {% from "_balance_section.html" import balance_section %}{{ balance_section(b) }} #}
 {% macro posting_row(p) %}
 <tr class="bal-posting{{ ' bal-claimed' if p.claimed }}{{ ' bal-cited' if p.cited }}" data-testid="balance-posting" data-txn="{{ p.txn_id }}">
-  <th scope="row">{{ p.label }}{% if p.claimed %} <span class="bal-match-note" data-testid="balance-claim-match">Matches the consumer's claim</span>{% endif %}</th>
+  <th scope="row">{{ p.label }}{% if p.claimed %} <span class="bal-match-note" data-testid="balance-claim-match">Matches the consumer's claim{% if p.claim_lag_words %}, {{ p.claim_lag_words }}{% endif %}</span>{% endif %}</th>
   <td class="num">{{ p.amount }}</td>
   <td>{{ p.source }} <span class="mono small">{{ p.evidence_ids | join(', ') }}</span></td>
 </tr>
@@ -24,7 +24,7 @@
       <dt>Reported on {{ b.reported_day }} (for reference)</dt><dd class="num">{{ b.reported }}</dd>
       <dt>Our cycle record, {{ b.reported_day }} (for reference)</dt><dd class="num">{{ b.record }} <span class="mono small">{{ b.record_evidence_ids | join(', ') }}</span></dd>
     </dl>
-    {% for c in b.unmatched_claims %}<p class="bal-nopost-line" data-testid="balance-no-posting">No posting found for the claimed {{ c.label }} ({{ c.claim_id }}).</p>{% endfor %}
+    {% for c in b.unmatched_claims %}<p class="bal-nopost-line" data-testid="balance-no-posting">No posting found for the claimed {{ c.label }}{% if c.lag_words %}, {{ c.lag_words }}{% endif %} ({{ c.claim_id }}).</p>{% endfor %}
     <p><a href="{{ manual_href }}">Add a manual step</a> that records what you checked.</p>
   </div>
   {% else %}
@@ -41,16 +41,22 @@
     </details></td></tr>
     {% endif %}
     {% for c in b.unmatched_claims %}
-    <tr class="bal-nopost" data-testid="balance-no-posting"><th scope="row">No posting found for the claimed {{ c.label }}</th><td class="num">—</td>
+    <tr class="bal-nopost" data-testid="balance-no-posting"><th scope="row">No posting found for the claimed {{ c.label }}{% if c.lag_words %}, {{ c.lag_words }}{% endif %}</th><td class="num">—</td>
       <td><span class="chip chip-warn">Claim unresolved</span> <a href="{{ manual_href }}">Add a manual step</a></td></tr>
     {% endfor %}
     <tr class="bal-sum"><th scope="row">Ledger sum at {{ b.reported_day }}</th><td class="num">{{ b.ledger_sum }}</td><td></td></tr>
-    <tr class="bal-record"><th scope="row">Our cycle record, {{ b.reported_day }}</th><td class="num">{{ b.record }}</td><td>{{ b.reported_month }} cycle <span class="mono small">{{ b.record_evidence_ids | join(', ') }}</span></td></tr>
+    <tr class="bal-record"><th scope="row">Our cycle record, {{ b.reported_day }}</th><td class="num">{{ b.record }}</td><td>{{ b.reported_month_label }} cycle <span class="mono small">{{ b.record_evidence_ids | join(', ') }}</span></td></tr>
     <tr class="bal-recon{{ ' bal-bad' if b.reconciled is sameas false }}{{ ' bal-ok' if b.reconciled }}" data-testid="balance-ledger-row">
       <th scope="row">Ledger vs our record</th>
       <td class="num">{{ b.ledger_diff }}</td>
       <td>{{ b.ledger_status }}</td></tr>
-    <tr class="bal-reported"><th scope="row">Reported</th><td class="num">{{ b.reported }}</td><td>as furnished for the {{ b.reported_month }} cycle <span class="mono small">{{ b.record_evidence_ids | join(', ') }}</span></td></tr>
+    {% for u in b.unreconciled_cycles if u.cycle_month != b.reported_month %}
+    <tr class="bal-recon bal-bad" data-testid="balance-ledger-row-cycle" data-cycle="{{ u.cycle_month }}">
+      <th scope="row">Ledger vs our record, {{ u.label }} cycle</th>
+      <td class="num">{{ u.diff }}</td>
+      <td>our records disagree: ledger {{ u.ledger_sum }}, our record {{ u.record }} <span class="mono small">{{ u.evidence_id }}</span></td></tr>
+    {% endfor %}
+    <tr class="bal-reported"><th scope="row">Reported</th><td class="num">{{ b.reported }}</td><td>as furnished for the {{ b.reported_month_label }} cycle <span class="mono small">{{ b.record_evidence_ids | join(', ') }}</span></td></tr>
     <tr class="bal-diff{{ ' bal-differs' if b.balance_result == 'MISMATCH' }}" data-testid="balance-diff-row"><th scope="row">Reported vs our record</th><td class="num">{{ b.diff }}</td><td>{{ b.diff_status }}</td></tr>
     </tbody>
   </table>

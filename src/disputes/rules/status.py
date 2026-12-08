@@ -30,10 +30,13 @@ Rules (rule IDs recorded by decide() as RuleFirings):
                           TRANSFERRED_OR_SOLD, or CHARGED_OFF -> PAID_IN_FULL; or any BANKRUPTCY /
                           SETTLEMENT structured note                               -> EVIDENCE_CONFLICT
   R-60.POLICY_STATUS      a status MISMATCH where either value is policy-heavy (settled, charged off,
-                          transferred or sold): escalated, never corrected (developer ruling, PM to
-                          confirm)                                                 -> EVIDENCE_CONFLICT
+                          transferred or sold): escalated, never corrected (PM ruling 2026-12-08 (4))
+                                                                                   -> EVIDENCE_CONFLICT
   other MISMATCH          Correction(cycle_month, "account_status"|"date_opened"|"date_closed"|"date_paid",
-                          reported, sor). A SoR blank is corrected to "" (blank the furnished date).
+                          reported, sor). We report blank and our record has a date: corrected to it.
+  record blank            (UX review PR #51 item 3, 2026-12-08) we report a date and our record has none (null,
+                          or a date after the cycle) -> NO_DATA "No record" -> EVIDENCE_MISSING, never a
+                          correction. For dofd R-60.DOFD_MISMATCH also fires (supervisor with counsel).
 Invariants (AC-60.1, property-tested): every NO_DATA row comes with EVIDENCE_MISSING; every MISMATCH row
 has a correction or an escalation; no Correction ever has field "dofd".
 
@@ -285,10 +288,17 @@ def check_status(*, months: list[str], evidence: list[Evidence], claims: list[Cl
             s_ok, s_val = _opt_date(acct, f)
             if s_ok and s_val is not None and cd is not None and s_val > cd:
                 s_val = None                    # not yet happened at this cycle
+            record_blank = False
             if not r_ok or not s_ok or cd is None:
                 why = ("no cycle record" if content is None else "cycle date unreadable" if cd is None
                        else "reported value missing or unreadable" if not r_ok else "no value in our account record")
                 res = MonthResult.NO_DATA
+            elif r_val is not None and s_val is None:
+                # UX item 3: we report a date, our record has none as of this cycle. Nothing to compare against:
+                # "No record", escalated, never corrected to blank.
+                why = f"we report a {SHORT_LABELS[f]}; our record has none as of this cycle"
+                res = MonthResult.NO_DATA
+                record_blank = True
             else:
                 why = ""
                 res = MonthResult.MATCH if r_val == s_val else MonthResult.MISMATCH
@@ -297,9 +307,14 @@ def check_status(*, months: list[str], evidence: list[Evidence], claims: list[Cl
             rec_s = s_val.isoformat() if s_val else None
             rows.append(FieldComparison(Category.ACCOUNT_STATUS, f, m, rep_s, rec_s, res, cites, why))
             cyc["fields"][f] = {"reported": r_val, "record": s_val, "result": res, "evidence_ids": list(cites),
-                                "detail": why}
+                                "detail": why, "record_blank": record_blank}
             if res == MonthResult.NO_DATA:
                 missing.append(f"{SHORT_LABELS[f]} at {m or 'the reported cycle'} ({why})")
+                if record_blank and f == "dofd":
+                    esc.append(CategoryFinding(
+                        EscalationReason.EVIDENCE_CONFLICT, f"{RULE_PREFIX}.DOFD_MISMATCH", cites,
+                        f"{m}: reported date of first delinquency {rep_s} vs no date in our record; "
+                        "never changed by the system, a supervisor decides with counsel"))
             elif res == MonthResult.MISMATCH:
                 if f == "dofd":
                     esc.append(CategoryFinding(
@@ -377,6 +392,8 @@ def _row(m: str, field: str, f: dict, statuses: dict) -> dict:
             "reported": _show(field, f["reported"], statuses), "record": rec, "record_since": since,
             "result": res, "result_words": DOFD_DIFFERS if is_dofd and res == "MISMATCH" else RESULT_WORDS[res],
             "evidence_ids": list(f["evidence_ids"]), "detail": f.get("detail", ""), "is_dofd": is_dofd,
+            "record_blank": bool(f.get("record_blank")),
+            "dofd_escalated": is_dofd and (res == "MISMATCH" or bool(f.get("record_blank"))),
             "anchor": f"st-{m or 'cycle'}-{field}", "timeline_anchor": f"st-tl-{m or 'cycle'}"}
 
 
@@ -392,18 +409,20 @@ def _view(*, cycles, statuses, tbl, events, escalations, corrections, claims, by
     nodata = [r for r in all_rows if r["result"] == "NO_DATA"]
     result = "MISMATCH" if differs else "NO_DATA" if nodata else "MATCH"
     rule_ids = sorted({e.rule_id for e in escalations})
-    dofd_cycles = [r["cycle_label"] for r in all_rows if r["is_dofd"] and r["result"] == "MISMATCH"]
+    dofd_cycles = [r["cycle_label"] for r in all_rows if r["dofd_escalated"]]
     status_events = [e for e in events]
     acdv = by_id.get("EV-ACDV")
     cra = (acdv.content or {}).get("cra") if acdv is not None and isinstance(acdv.content, dict) else None
 
     def names(rs):
-        out = []
+        """UX item 2: one entry per field, never the cycle in the field name: "date of first delinquency (2 cycles)"."""
+        by_field: dict[str, list[str]] = {}
         for r in rs:
-            n = SHORT_LABELS[r["field"]] if r["cycle_month"] == hm else f"{r['cycle_label']} {SHORT_LABELS[r['field']]}"
-            if n not in out:
-                out.append(n)
-        return out
+            by_field.setdefault(r["field"], [])
+            if r["cycle_month"] not in by_field[r["field"]]:
+                by_field[r["field"]].append(r["cycle_month"])
+        return [SHORT_LABELS[f] + (f" ({len(ms)} cycles)" if len(ms) > 1 else "")
+                for f in FIELDS if f in by_field for ms in [by_field[f]]]
 
     also = [r for r in other_rows]
     also_line = ""
@@ -423,6 +442,7 @@ def _view(*, cycles, statuses, tbl, events, escalations, corrections, claims, by
             for c in matched_cycles) + "."
 
     headline = _headline(hm=hm, rows=rows, other_rows=other_rows, events=status_events, dofd=bool(dofd_cycles),
+                         n_cycles=len(cycles),
                          corrections=corrections, missing=f"{RULE_PREFIX}.EVIDENCE_MISSING" in rule_ids,
                          policy_status=f"{RULE_PREFIX}.POLICY_STATUS" in rule_ids,
                          conflict=bool({f"{RULE_PREFIX}.CYCLE_CONFLICT", f"{RULE_PREFIX}.HISTORY_CONFLICT"} & set(rule_ids)))
@@ -455,8 +475,33 @@ def _view(*, cycles, statuses, tbl, events, escalations, corrections, claims, by
     }
 
 
-def _headline(*, hm, rows, other_rows, events, dofd, corrections, missing, policy_status, conflict) -> str:
-    """UX-60.1 / UX-MC. Correction wording only when a correction is proposed."""
+def _months_words(ms: list[str]) -> str:
+    """["2026-04", "2026-05"] -> "Apr, May 2026"; the year is written once per run of months in one year."""
+    groups: list[tuple[str, list[str]]] = []
+    for m in sorted(ms):
+        if not valid_month(m):
+            continue
+        if groups and groups[-1][0] == m[:4]:
+            groups[-1][1].append(_MON[int(m[5:7]) - 1])
+        else:
+            groups.append((m[:4], [_MON[int(m[5:7]) - 1]]))
+    return ", ".join(f"{', '.join(mm)} {y}" for y, mm in groups)
+
+
+def _field_sentence(field: str, months: list[str], verb: str, hm: str, n_cycles: int) -> str:
+    """"Date of first delinquency differs in 2 cycles (Apr, May 2026)." (UX item 1: no field name, no repetition)."""
+    label = FIELD_LABELS[field]
+    if n_cycles == 1 or months == [hm]:
+        return f"{label} {verb}."
+    if len(months) == 1:
+        return f"{label} {verb} in {_months_words(months)}."
+    return f"{label} {verb} in {len(months)} cycles ({_months_words(months)})."
+
+
+def _headline(*, hm, rows, other_rows, events, dofd, corrections, missing, policy_status, conflict, n_cycles=1) -> str:
+    """UX-60.1 / UX-MC, rewritten per UX review PR #51 item 1: one sentence per field across every compared
+    cycle ("Date of first delinquency differs in 2 cycles (Apr, May 2026)."), no rule or field codes.
+    Correction wording only when a correction is proposed."""
     st = rows[0]
     cyc = f"{_month_label(hm)} cycle" if hm else "Reported cycle"
     if st["result"] == "MATCH":
@@ -466,29 +511,27 @@ def _headline(*, hm, rows, other_rows, events, dofd, corrections, missing, polic
                  + (f" ({st['record_since']})." if st["record_since"] else ".")]
     else:
         parts = [f"{cyc}: no status to compare."]
-    dates = rows[1:]
-    dd = [SHORT_LABELS[r["field"]] for r in dates if r["result"] == "MISMATCH"]
-    dn = [SHORT_LABELS[r["field"]] for r in dates if r["result"] == "NO_DATA"]
-    if not dd and not dn:
+    all_rows = rows + other_rows
+    for res, verb in (("MISMATCH", "differs"), ("NO_DATA", "has no record to compare")):
+        for f in FIELDS:
+            ms = [r["cycle_month"] for r in all_rows if r["field"] == f and r["result"] == res
+                  and not (f == "account_status" and r["cycle_month"] == hm)]
+            if ms:
+                parts.append(_field_sentence(f, list(dict.fromkeys(ms)), verb, hm, n_cycles))
+    if not any(r["field"] != "account_status" and r["result"] != "MATCH" for r in all_rows):
         parts.append("All 4 dates match.")
-    else:
-        if dd:
-            parts.append(f"{len(dd)} date{'s' if len(dd) > 1 else ''} differ{'' if len(dd) > 1 else 's'}: {', '.join(dd)}.")
-        if dn:
-            parts.append(f"No record for: {', '.join(dn)}.")
-    od = [r for r in other_rows if r["result"] == "MISMATCH"]
-    if od:
-        parts.append("Also differs: " + ", ".join(f"{r['cycle_label']} {SHORT_LABELS[r['field']]}" for r in od) + ".")
-    if dofd:
-        parts.append("The date of first delinquency differs; the system never changes it: a supervisor decides, with counsel.")
     for e in events:
         parts.append(e["text"])
     if policy_status:
-        parts.append("A settled, charged-off or transferred status differs; the system never changes it: a supervisor decides.")
+        parts.append("A settled, charged-off or transferred status differs; the system never changes it.")
     if conflict:
-        parts.append("Our records disagree: a supervisor decides.")
+        parts.append("Our records disagree.")
     if missing:
         parts.append("Escalated: a record we need is missing.")
+    if dofd:
+        parts.append("A supervisor decides, with counsel.")
+    elif (policy_status or conflict) and not events:      # event texts already end "a supervisor decides"
+        parts.append("A supervisor decides.")
     if corrections and not (dofd or events or policy_status or conflict or missing):
         flds = []
         for c in corrections:

@@ -61,3 +61,16 @@ Files: `src/data/evals/results/t1_v2-2026-12-08-3f03aa72.json`, `t1-2026-12-08-3
   R-08 `parse_months`, so a month before the account history compares NO_DATA and escalates
   EVIDENCE_MISSING (`st_date_opened_modify`). PM question.
 - B12 over-escalation stays the largest gap (41% on v2, 60% on v1).
+
+## Re-run after the PM rulings and UX fixes of 2026-12-08 (developer, PR #51)
+Dirty tree over c93d2a4. Runs were not saved (`--save` not used), so the result files above are unchanged.
+| Set | Command (from `src/`) | Result |
+|---|---|---|
+| t1_frozen_v2 | `evals run --tier t1 --set data/evals/t1_frozen_v2 --baseline data/evals/baselines/t1_v2.json --gate regression` | **PASS**, 0 new errors, 3 fixed (`st_date_opened_modify` 0004, 0009, 0010: PM ruling (5)). Agreement 1345 of 1559 (was 1342). B2 2 of 1108, B3 671 of 673, B4 112 of 150, B12 181 of 441 (unchanged). Account status 294 of 294 (was 291), balance 395 of 395 |
+| t1_frozen_v1 | `evals run --tier t1 --baseline data/evals/baselines/t1.json --gate regression` | **PASS**, 0 new, 33 fixed (same as before); 783 of 1000, B2 3 of 690 |
+| T2 | `evals run --tier t2 --baseline data/evals/baselines/t2.json --gate regression` | **PASS**, 0 new, 1 fixed (FT03); B5 120 of 126 |
+
+- `baselines/t1_v2.json` is **not** updated: there are no new errors to explain. The 3 fixes are not locked in until someone runs `--set-baseline` on purpose.
+- **Frozen labels predate the rulings.** t1_frozen_v2 was labelled before rulings (1) and (3) and UX item 3. It is not edited. `synthgen/label_rules.py` holds the label-rule revision, and `evals freeze-t1` regenerates t1_frozen_v2 under revision "2.0.0", so `test_committed_t1_frozen_v2_matches_regeneration_and_meets_strata` still reproduces it byte for byte. Fresh generation, the stratum builders and the guided pack use the current revision. Where the frozen labels and the new rules differ, the outcome is the same on this set: the 14 v1 balance cases with no month are labelled [MONTHS_UNDETERMINED, EVIDENCE_MISSING], and the pipeline now gives [EVIDENCE_MISSING]. Both are ESCALATED. No frozen v2 case has a middle-cycle ledger mismatch, and no frozen v2 case has a non-DOFD furnished date with a blank record. The paired check compares outcomes, so it cannot see a reason-only difference.
+- A future set labelled under the current rules needs its own freeze function and path (e.g. t1_frozen_v3).
+- The U35 circularity caveat is now printed on the Account status and Balance rows of the scorecard (screen: full sentence; one-page PDF: "labels restate rules, U35"). The PDF stays one page, but only just: a longer short caveat ("labels restate the rules, U35") pushed it to two pages.

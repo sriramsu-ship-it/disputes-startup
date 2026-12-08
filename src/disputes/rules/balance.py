@@ -19,8 +19,14 @@ Definitions (roadmap §4b R-61 and PM ruling (4), 2026-12-06):
                         unusable row -> EVIDENCE_MISSING R-61.NO_AGREED_BALANCE (no fallback to an
                         earlier cycle: the ruling names that cycle).
   ledger window       = postings with agreed cycle_date < posted_date <= reported cycle_date.
-  reconciles          = agreed balance + sum(window postings) == our reported-cycle balance,
-                        EXACTLY (our own two records; tolerance never applies here).
+  reconciles          = ONE running chain from the agreed balance through EVERY disputed cycle (PM ruling
+                        2026-12-08 (3)): for each disputed cycle m, agreed balance + sum(postings with
+                        agreed cycle_date < posted_date <= m's cycle_date) == our m cycle balance,
+                        EXACTLY (our own records; tolerance never applies here). Any cycle that differs
+                        -> LEDGER_UNRECONCILED naming that cycle.
+  no disputed month   = BALANCE-only case (PM ruling 2026-12-08 (1)): the pipeline passes the latest SoR
+                        cycle on or before the ACDV date_received (`default_reported_month`) with
+                        months_defaulted=True; the view says so. None such -> EVIDENCE_MISSING as before.
 
 Rules (rule IDs recorded by decide() as RuleFirings):
   R-61.EVIDENCE_MISSING     any compared field NO_DATA (cycle missing, value missing or non-integer,
@@ -31,7 +37,7 @@ Rules (rule IDs recorded by decide() as RuleFirings):
   R-61.LEDGER_MALFORMED     a posting with an unparseable date or non-integer amount, or one txn_id
                             with two different contents                         -> EVIDENCE_MISSING
   R-61.CYCLE_CONFLICT       several SoR rows for the agreed or reported cycle   -> EVIDENCE_CONFLICT
-  R-61.LEDGER_UNRECONCILED  ledger sum != our cycle balance                     -> EVIDENCE_CONFLICT
+  R-61.LEDGER_UNRECONCILED  running ledger sum != our balance at any disputed cycle -> EVIDENCE_CONFLICT
   R-61.CLAIM_NO_POSTING     a payment/payoff claim with no matching credit posting -> CLAIM_UNRESOLVED
   R-61.MISMATCH             reported vs our record differs by more than tolerance; a Correction is
                             proposed ONLY when the ledger reconciles (AC-61.2/61.3). Otherwise the
@@ -43,7 +49,8 @@ Claims: domain.Claim carries no structured amount or date, so `parse_payment_cla
 deterministically from the located quote ("$1,234.56"; ISO, US numeric, "9 Sep 2026", "September 9,
 2026", "Sep 9"). A claim is a payment claim only if it has a payment word and an amount, or a payoff
 phrase. Matching posting: amount_cents < 0, |amount| equals a claimed amount (when one is stated),
-posted on the claimed date up to POSTING_LAG_DAYS after it (or in a claimed month when only months
+posted on the claimed date up to `payment_lag_days` after it (config payment_claim_lag_days, default
+POSTING_LAG_DAYS = 7: an UNVERIFIED placeholder, U60) (or in a claimed month when only months
 are known). A payment claim with no amount, date or month cannot be mapped -> CLAIM_NO_POSTING.
 Claim text is data: it is only regex-matched, never executed or used to choose a value.
 """
@@ -57,7 +64,8 @@ from disputes.rules.categories import CategoryCheck, CategoryFinding, FieldCompa
 from disputes.rules.evidence import shift_month, valid_month
 
 RULE_PREFIX = "R-61"
-POSTING_LAG_DAYS = 7          # a payment sent on day D may post up to D+7 (synthetic assumption, U20)
+POSTING_LAG_DAYS = 7          # default of config payment_claim_lag_days: a payment sent on day D may post up to
+                              # D+7. UNVERIFIED placeholder (U60), not an industry or regulatory figure.
 FOLD_AFTER = 8                # UX-61.5
 FIELDS = ("current_balance", "amount_past_due")
 _SOURCE = {"current_balance": ("reported_balance_cents", "balance_cents"),
@@ -68,7 +76,7 @@ TYPE_LABELS = {"PAYMENT": "Payment", "PAYOFF": "Payoff payment", "PURCHASE": "Pu
                "REVERSAL": "Reversal"}
 _MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
-__all__ = ["check_balance", "parse_payment_claim", "money", "export_lines", "RULE_PREFIX"]
+__all__ = ["check_balance", "parse_payment_claim", "money", "export_lines", "RULE_PREFIX", "default_reported_month"]
 
 
 # ------------------------------------------------------------------ formatting helpers
@@ -110,6 +118,23 @@ def _months_between(a: str, b: str) -> list[str]:
         out.append(m)
         m = shift_month(m, 1)
     return out
+
+
+def default_reported_month(cycles, date_received) -> str | None:
+    """PM ruling 2026-12-08 (1): for a BALANCE-only ACDV that names no month, the reported cycle is the latest SoR
+    cycle whose cycle_date is on or before the ACDV date_received. Rows with an unreadable month or date are
+    skipped; None when no such cycle exists (the caller then escalates as before)."""
+    recv = date_received if isinstance(date_received, date) else _date(date_received)
+    if recv is None:
+        return None
+    best = None
+    for c in cycles or ():
+        if not isinstance(c, dict):
+            continue
+        m, cd = c.get("cycle_month"), _date(c.get("cycle_date"))
+        if valid_month(m) and cd is not None and cd <= recv and (best is None or m > best):
+            best = m
+    return best
 
 
 # ------------------------------------------------------------------ claim parsing (deterministic)
@@ -221,9 +246,12 @@ def _cycle(by_id: dict, month: str) -> tuple[dict | None, Evidence | None, bool]
 
 # ------------------------------------------------------------------ the check
 def check_balance(*, months: list[str], evidence: list[Evidence], claims: list[Claim],
-                  tolerance_cents: int = 0) -> CategoryCheck:
+                  tolerance_cents: int = 0, payment_lag_days: int = POSTING_LAG_DAYS,
+                  months_defaulted: bool = False) -> CategoryCheck:
     tol = tolerance_cents if isinstance(tolerance_cents, int) and not isinstance(tolerance_cents, bool) \
         and tolerance_cents >= 0 else 0
+    lag = payment_lag_days if isinstance(payment_lag_days, int) and not isinstance(payment_lag_days, bool) \
+        and payment_lag_days >= 0 else POSTING_LAG_DAYS
     by_id = {e.evidence_id: e for e in evidence}
     good = sorted({m for m in months or () if valid_month(m)})
     bad = sorted({m for m in months or () if not valid_month(m)}, key=str)
@@ -265,6 +293,7 @@ def check_balance(*, months: list[str], evidence: list[Evidence], claims: list[C
     window: list[dict] = []
     ledger_sum = None
     reconciled: bool | None = None
+    unreconciled: list[dict] = []
     record_bal = _cents((rep or {}).get("balance_cents"))
     if agreed is not None and rep is not None and rep_date is not None:
         gaps = [m for m in _months_between(agreed["cycle_month"], rep_month) if f"EV-CYCLE-{m}" not in by_id]
@@ -280,15 +309,35 @@ def check_balance(*, months: list[str], evidence: list[Evidence], claims: list[C
         else:
             window = [p for p in postings if agreed["cycle_date"] < p["posted"] <= rep_date]
             ledger_sum = agreed["balance_cents"] + sum(p["amount_cents"] for p in window)
-            if record_bal is not None:
-                reconciled = ledger_sum == record_bal
-                if not reconciled:
-                    cites = tuple(dict.fromkeys([agreed["evidence_id"], *(p["evidence_id"] for p in window),
-                                                 rep_ev.evidence_id]))
+            # PM ruling 2026-12-08 (3): one running chain, checked at EVERY disputed cycle (the reported one last).
+            unusable = False
+            for m in good:
+                row, ev_m, conflict_m = (rep, rep_ev, False) if m == rep_month else _cycle(by_id, m)
+                if conflict_m:
+                    esc.append(CategoryFinding(EscalationReason.EVIDENCE_CONFLICT, f"{RULE_PREFIX}.CYCLE_CONFLICT",
+                                               (ev_m.evidence_id,), f"several system-of-record rows for the {m} cycle"))
+                    unusable = True
+                    continue
+                cd_m, bal_m = _date((row or {}).get("cycle_date")), _cents((row or {}).get("balance_cents"))
+                if row is None or cd_m is None or bal_m is None:
+                    if m != rep_month:        # the reported cycle's own NO_DATA is covered by the field rows
+                        missing_details.append(f"balance or cycle date at {m} (ledger checkpoint)")
+                    unusable = True
+                    continue
+                run_m = agreed["balance_cents"] + sum(p["amount_cents"] for p in postings
+                                                      if agreed["cycle_date"] < p["posted"] <= cd_m)
+                if run_m != bal_m:
+                    win_m = [p for p in postings if agreed["cycle_date"] < p["posted"] <= cd_m]
+                    unreconciled.append({"cycle_month": m, "label": _month_label(m), "ledger_sum_cents": run_m,
+                                         "record_cents": bal_m, "diff_cents": run_m - bal_m,
+                                         "evidence_id": ev_m.evidence_id})
+                    cites = tuple(dict.fromkeys([agreed["evidence_id"], *(p["evidence_id"] for p in win_m),
+                                                 ev_m.evidence_id]))
                     esc.append(CategoryFinding(
                         EscalationReason.EVIDENCE_CONFLICT, f"{RULE_PREFIX}.LEDGER_UNRECONCILED", cites,
-                        f"ledger sum {ledger_sum} cents vs our {rep_month} cycle balance {record_bal} cents "
-                        f"(difference {ledger_sum - record_bal}); our own records disagree, a supervisor decides"))
+                        f"{m} cycle: ledger sum {run_m} cents vs our cycle balance {bal_m} cents "
+                        f"(difference {run_m - bal_m}); our own records disagree, a supervisor decides"))
+            reconciled = False if unreconciled else (None if unusable else True)
 
     # ---- field rows
     rows: list[FieldComparison] = []
@@ -333,13 +382,14 @@ def check_balance(*, months: list[str], evidence: list[Evidence], claims: list[C
             (parse_payment_claim(c.text, ref=rep_date) if c.quote and c.text != c.quote else None)
         if parsed is None:
             continue
-        matched = _match_claim(parsed, tuple(c.months or ()), postings)
+        matched = _match_claim(parsed, tuple(c.months or ()), postings, lag)
         cv = {"claim_id": c.claim_id, "quote": c.quote or c.text, "source_id": c.source_id, "kind": parsed["kind"],
               "amounts_cents": parsed["amounts_cents"], "dates": parsed["dates"],
               "matched_txn_ids": [p["txn_id"] for p in matched],
               "matched_evidence_ids": sorted({p["evidence_id"] for p in matched}),
               "in_window": bool(set(p["txn_id"] for p in matched) & {p["txn_id"] for p in window}),
-              "label": _claim_label(parsed)}
+              "label": _claim_label(parsed),
+              "lag_words": f"within {lag} days (placeholder)" if parsed["dates"] else ""}
         claim_view.append(cv)
         if not matched:
             esc.append(CategoryFinding(EscalationReason.CLAIM_UNRESOLVED, f"{RULE_PREFIX}.CLAIM_NO_POSTING",
@@ -348,7 +398,8 @@ def check_balance(*, months: list[str], evidence: list[Evidence], claims: list[C
 
     view = _view(rep_month=rep_month, rep_date=rep_date, rep_ev=rep_ev, agreed=agreed, window=window,
                  ledger_sum=ledger_sum, reconciled=reconciled, fields=field_view, claims=claim_view,
-                 explain=explain, tol=tol, escalations=esc, corrections=corrections)
+                 explain=explain, tol=tol, escalations=esc, corrections=corrections, unreconciled=unreconciled,
+                 lag=lag, months_defaulted=months_defaulted and bool(good))
     return CategoryCheck(Category.BALANCE, tuple(rows), tuple(esc), tuple(corrections), view)
 
 
@@ -359,7 +410,8 @@ def _explaining_postings(window: list[dict], diff: int) -> list[dict]:
     return hits[-1:] if hits else []
 
 
-def _match_claim(parsed: dict, claim_months: tuple[str, ...], postings: list[dict]) -> list[dict]:
+def _match_claim(parsed: dict, claim_months: tuple[str, ...], postings: list[dict],
+                 lag: int = POSTING_LAG_DAYS) -> list[dict]:
     amounts = set(parsed["amounts_cents"])
     dates = [date.fromisoformat(d) for d in parsed["dates"]]
     months = {m for m in claim_months if valid_month(m)}
@@ -372,7 +424,7 @@ def _match_claim(parsed: dict, claim_months: tuple[str, ...], postings: list[dic
         if amounts and -p["amount_cents"] not in amounts:
             continue
         if dates:
-            if not any(d <= p["posted"] <= d + timedelta(days=POSTING_LAG_DAYS) for d in dates):
+            if not any(d <= p["posted"] <= d + timedelta(days=lag) for d in dates):
                 continue
         elif months and p["posted"].isoformat()[:7] not in months:
             continue
@@ -392,7 +444,7 @@ def _claim_label(parsed: dict) -> str:
 
 # ------------------------------------------------------------------ view (UX-61.1..61.7)
 def _view(*, rep_month, rep_date, rep_ev, agreed, window, ledger_sum, reconciled, fields, claims, explain, tol,
-          escalations, corrections) -> dict:
+          escalations, corrections, unreconciled=(), lag=POSTING_LAG_DAYS, months_defaulted=False) -> dict:
     bal, pd = fields["current_balance"], fields["amount_past_due"]
     claimed_ids = {t for c in claims for t in c["matched_txn_ids"]}
     cited_ids = {p["txn_id"] for p in explain}
@@ -404,7 +456,9 @@ def _view(*, rep_month, rep_date, rep_ev, agreed, window, ledger_sum, reconciled
                           f"{_day(p['posted'])}",
                  "amount_cents": p["amount_cents"], "amount": money(p["amount_cents"]),
                  "source": f"Ledger {p['txn_id']}", "evidence_ids": [p["evidence_id"]],
-                 "claimed": p["txn_id"] in claimed_ids, "cited": p["txn_id"] in cited_ids} for p in window]
+                 "claimed": p["txn_id"] in claimed_ids, "cited": p["txn_id"] in cited_ids,
+                 "claim_lag_words": next((c["lag_words"] for c in claims if p["txn_id"] in c["matched_txn_ids"]
+                                          and c["lag_words"]), "")} for p in window]
     fold = len(postings) > FOLD_AFTER
     if fold:
         keep = [p for p in postings if p["claimed"] or p["cited"]]
@@ -418,8 +472,15 @@ def _view(*, rep_month, rep_date, rep_ev, agreed, window, ledger_sum, reconciled
 
     rep_day = _day(rep_date)
     unmatched = [c for c in claims if not c["matched_txn_ids"]]
+    unrec = [{**u, "ledger_sum": money(u["ledger_sum_cents"]), "record": money(u["record_cents"]),
+              "diff": money(u["diff_cents"], signed=True)} for u in unreconciled]
     headline = _headline(bal=bal, rep_day=rep_day, reconciled=reconciled, ledger_sum=ledger_sum,
-                         no_agreed=no_agreed, explain=explain, corrections=corrections)
+                         no_agreed=no_agreed, explain=explain, corrections=corrections, unreconciled=unrec,
+                         rep_month=rep_month)
+    months_note = (f"No disputed month was named: the latest reported cycle on or before the date received "
+                   f"({_month_label(rep_month)}) is used as the reported cycle." if months_defaulted else "")
+    if months_note:
+        headline = months_note + " " + headline
     table = []
     if agreed and not no_agreed:
         table.append({"kind": "start", "label": f"Last agreed balance, {_day(agreed['cycle_date'])} cycle",
@@ -427,6 +488,10 @@ def _view(*, rep_month, rep_date, rep_ev, agreed, window, ledger_sum, reconciled
                       "source": f"{_month_label(agreed['cycle_month'])} cycle", "evidence_ids": [agreed["evidence_id"]]})
     view = {
         "category": "BALANCE", "rules_prefix": RULE_PREFIX, "reported_month": rep_month,
+        "reported_month_label": _month_label(rep_month) if rep_month else "the reported",
+        "months_defaulted": bool(months_note), "months_note": months_note,
+        "unreconciled_cycles": unrec,
+        "payment_lag_days": lag, "payment_lag_note": f"within {lag} days (placeholder)",
         "reported_cycle_date": rep_date.isoformat() if rep_date else None, "reported_day": rep_day,
         "headline": headline, "no_agreed_balance": no_agreed,
         "agreed": None if not agreed else {"cycle_month": agreed["cycle_month"],
@@ -464,7 +529,8 @@ def _view(*, rep_month, rep_date, rep_ev, agreed, window, ledger_sum, reconciled
     return view
 
 
-def _headline(*, bal, rep_day, reconciled, ledger_sum, no_agreed, explain, corrections) -> str:
+def _headline(*, bal, rep_day, reconciled, ledger_sum, no_agreed, explain, corrections, unreconciled=(),
+              rep_month="") -> str:
     """UX-61.1. Never uses correction wording unless a correction is actually proposed (UX-61.3)."""
     rep, rec = bal["reported_cents"], bal["record_cents"]
     parts = [f"Reported {money(rep)} on {rep_day}." if rep is not None else f"No reported balance on record for {rep_day}.",
@@ -476,8 +542,14 @@ def _headline(*, bal, rep_day, reconciled, ledger_sum, no_agreed, explain, corre
     if reconciled is True:
         parts.append("Ledger reconciles to our record.")
     elif reconciled is False:
-        parts.append(f"Ledger does not reconcile to our record ({money(ledger_sum - rec, signed=True)}): "
-                     "our records disagree; a supervisor decides.")
+        bad = [u for u in unreconciled if u["cycle_month"] != rep_month]
+        at_rep = next((u for u in unreconciled if u["cycle_month"] == rep_month), None)
+        bits = [f"{u['label']} cycle ({u['diff']})" for u in bad] + \
+               ([f"{at_rep['label']} cycle ({at_rep['diff']})"] if at_rep else [])
+        where = ", ".join(bits) if bits else (f"({money(ledger_sum - rec, signed=True)})" if rec is not None else "")
+        parts.append(f"Ledger does not reconcile to our record at the {where}: "
+                     "our records disagree; a supervisor decides." if bits else
+                     f"Ledger does not reconcile to our record {where}: our records disagree; a supervisor decides.")
     else:
         parts.append("Ledger not reconciled: a record we need is missing.")
     if rep is not None and rec is not None:
@@ -510,13 +582,19 @@ def export_lines(view: dict) -> list[str]:
         for r in view["table_head"]:
             out.append(f"{r['label']} | {r['amount']} | {', '.join(r['evidence_ids'])}")
         for p in view["postings"]:
-            flag = " | matches the consumer's claim" if p["claimed"] else ""
+            flag = (" | matches the consumer's claim" + (f", {p['claim_lag_words']}" if p.get("claim_lag_words") else "")
+                    if p["claimed"] else "")
             out.append(f"{p['label']} | {p['amount']} | {p['source']} {', '.join(p['evidence_ids'])}{flag}")
         for c in view["unmatched_claims"]:
-            out.append(f"No posting found for the claimed {c['label']} | | claim {c['claim_id']}")
+            lag = f", {c['lag_words']}" if c.get("lag_words") else ""
+            out.append(f"No posting found for the claimed {c['label']}{lag} | | claim {c['claim_id']}")
         out.append(f"Ledger sum at {view['reported_day']} | {view['ledger_sum']} |")
         out.append(f"Our cycle record, {view['reported_day']} | {view['record']} | {', '.join(view['record_evidence_ids'])}")
         out.append(f"Ledger vs our record | {view['ledger_diff']} · {view['ledger_status']} |")
+        for u in view.get("unreconciled_cycles") or ():
+            if u["cycle_month"] != view["reported_month"]:
+                out.append(f"Ledger vs our record, {u['label']} cycle | {u['diff']} · our records disagree "
+                           f"(ledger {u['ledger_sum']}, our record {u['record']}) | {u['evidence_id']}")
         out.append(f"Reported | {view['reported']} | {', '.join(view['record_evidence_ids'])}")
         out.append(f"Reported vs our record | {view['diff']} · {view['diff_status']} |")
     pdv = view["past_due"]

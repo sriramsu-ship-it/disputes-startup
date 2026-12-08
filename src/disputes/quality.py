@@ -187,6 +187,14 @@ def holdout_facts(h: dict | None) -> dict | None:
 
 
 CATEGORY_WORDS = {"PAYMENT_HISTORY": "Payment history", "ACCOUNT_STATUS": "Account status", "BALANCE": "Balance"}
+# U35: the oracle's status and balance labels restate the R-60 / R-61 rules, so agreement on these strata shows
+# consistency, not correctness. Shown on the row itself (screen and one-page PDF) so it cannot be read without it.
+CATEGORY_CAVEATS = {
+    "ACCOUNT_STATUS": ("Labels restate the R-60 rules (U35): agreement shows consistency, not correctness.",
+                       "labels restate rules, U35"),
+    "BALANCE": ("Labels restate the R-61 rules (U35): agreement shows consistency, not correctness.",
+                "labels restate rules, U35"),
+}
 
 
 def category_facts(pc: dict | None) -> list[dict] | None:
@@ -201,7 +209,9 @@ def category_facts(pc: dict | None) -> list[dict] | None:
         if not int(c.get("cases") or 0):
             continue
         k2, n2, ka, na = int(b2.get("k", 0)), int(b2.get("n", 0)), int(ag.get("k", 0)), int(ag.get("n", 0))
+        cav = CATEGORY_CAVEATS.get(cat)
         out.append({"category": cat, "name": words, "cases": int(c["cases"]),
+                    "caveat": cav[0] if cav else "", "caveat_short": cav[1] if cav else "",
                     "b2": {"k": k2, "n": n2, "point": k2 / n2 if n2 else None,
                            "bound": one_sided(k2, n2, "failure") if n2 else None},
                     "agree": {"k": ka, "n": na, "point": ka / na if na else None}})

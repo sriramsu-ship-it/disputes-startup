@@ -17,6 +17,10 @@ ORDER = ("PAYMENT_HISTORY", "ACCOUNT_STATUS", "BALANCE")
 NAMES = {"PAYMENT_HISTORY": "Payment history", "ACCOUNT_STATUS": "Account status", "BALANCE": "Balance"}
 KEYS = {"PAYMENT_HISTORY": "ph", "ACCOUNT_STATUS": "status", "BALANCE": "balance"}
 CHIP = {"MATCH": "res-MATCH", "MISMATCH": "res-MISMATCH", "NO_DATA": "res-NO_DATA", "ESCALATED": "res-NO_DATA"}
+# UX review PR #51: a category whose fields all match but which escalated is never a neutral "Matches".
+ESCALATED_WORDS = "Matches · escalated"
+# Strip sort order (UX review PR #51): Differs, Matches · escalated, No record, Matches; then the fixed order.
+RESULT_ORDER = {"MISMATCH": 0, "ESCALATED": 1, "NO_DATA": 2, "MATCH": 3}
 _MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
 # Plain words for the batch 2 rule IDs (verdict line). Unknown IDs fall back to the escalation reason's label.
@@ -60,6 +64,24 @@ def _join(words: list[str]) -> str:
     return ", ".join(words[:-1]) + " and " + words[-1]
 
 
+def category_words(cats) -> str:
+    """UX review PR #51 item 11: "Balance, payment history and account status" from the UXF-5 label table
+    (views.CATEGORY_WORDS), in the order given; unknown codes are lower-cased words, never raw enums."""
+    from disputes.web.views import CATEGORY_WORDS
+    words = [CATEGORY_WORDS.get(str(c), str(c).replace("_", " ").lower()) for c in cats or ()]
+    out = _join(words)
+    return out[:1].upper() + out[1:] if out else ""
+
+
+def _escalated_summary(rules: list[str], notes: list[dict] | None = None) -> str:
+    """"All fields match. Settled on 2 Sep 2026, inside the disputed period: a supervisor decides." Names the
+    policy event when there is one, else the first escalating rule in plain words."""
+    if notes:
+        return "All fields match. " + str(notes[0].get("text") or "")
+    why = next((RULE_WORDS[r] for r in rules if r in RULE_WORDS), "a rule escalated the case")
+    return f"All fields match. Escalated because {why}: a supervisor decides."
+
+
 def checks_by_category(b) -> dict[str, dict]:
     data = b.get(ArtifactKind.CATEGORY_CHECKS) or {}
     out = {}
@@ -101,15 +123,17 @@ def _status_row(check: dict) -> dict:
     v = check.get("view") or {}
     rules = _escalated_rules(check)
     differs, nodata = list(v.get("differs_fields") or []), list(v.get("no_record_fields") or [])
-    if differs:
-        result, words = "MISMATCH", f"{len(differs)} differ{'s' if len(differs) == 1 else ''}: {', '.join(differs)}"
+    summary = v.get("summary") or "Status and dates compared"
+    if differs:      # UX item 2: "Differs: date of first delinquency (2 cycles)"
+        result, words = "MISMATCH", "Differs: " + ", ".join(differs)
     elif nodata:
         result, words = "NO_DATA", "No record: " + ", ".join(nodata)
     elif rules:
-        result, words = "ESCALATED", "Matches, escalated"
+        result, words = "ESCALATED", ESCALATED_WORDS
+        summary = _escalated_summary(rules, v.get("policy_notes"))
     else:
         result, words = "MATCH", "Matches"
-    return {"summary": v.get("summary") or "Status and dates compared", "result": result, "words": words,
+    return {"summary": summary, "result": result, "words": words,
             "escalated": rules, "problem": result != "MATCH"}
 
 
@@ -136,7 +160,8 @@ def _balance_row(check: dict) -> dict:
     if result == "MATCH" and (rows_nodata or set(rules) & set(_BAL_UNAVAILABLE)):
         result, parts = "NO_DATA", ["No record"]
     elif result == "MATCH" and rules:
-        result, parts = "ESCALATED", ["Matches, escalated"]
+        result, parts = "ESCALATED", [ESCALATED_WORDS]
+        summary = _escalated_summary(rules)
     words = "; ".join(parts) if parts else "Matches"
     return {"summary": summary, "result": result, "words": words[:1].upper() + words[1:], "escalated": rules,
             "problem": result != "MATCH"}
@@ -158,8 +183,8 @@ def strip(b) -> dict | None:
             r = {"summary": "Not compared", "result": "NO_DATA", "words": "No record", "escalated": [], "problem": True}
         rows.append({"category": c, "name": NAMES[c], "key": KEYS[c], "anchor": f"cat-{KEYS[c]}",
                      "chip": CHIP[r["result"]], "open": r["problem"], **r})
-    rows.sort(key=lambda r: (not r["problem"], ORDER.index(r["category"])))
-    return {"rows": rows, "status": (checks.get("ACCOUNT_STATUS") or {}).get("view") if "ACCOUNT_STATUS" in cats else None,
+    rows.sort(key=lambda r: (RESULT_ORDER.get(r["result"], 2), ORDER.index(r["category"])))
+    return {"rows": rows, "categories_words": category_words([r["category"] for r in rows]), "status": (checks.get("ACCOUNT_STATUS") or {}).get("view") if "ACCOUNT_STATUS" in cats else None,
             "balance": (checks.get("BALANCE") or {}).get("view") if "BALANCE" in cats else None,
             "ph": "PAYMENT_HISTORY" in cats, "multi": len(cats) > 1}
 
@@ -230,8 +255,9 @@ def verdict(b, st: dict | None = None) -> dict | None:
         lead_cat, ok = None, []
     else:
         return None
-    if ok:
-        text += f" {_join(ok)} {'match' if len(ok) > 1 else 'matches'}."
+    if ok:      # UX item 12: category names lower case mid-sentence ("Payment history and account status match.")
+        ok_words = _join([ok[0]] + [w.lower() for w in ok[1:]])
+        text += f" {ok_words} {'match' if len(ok) > 1 else 'matches'}."
     return {"text": text, "rule_ids": rules, "category": lead_cat, "category_name": NAMES.get(lead_cat or "", None)}
 
 

@@ -29,6 +29,16 @@ RELABELLED = {
     "multi_issue": ("ESCALATED", "EVIDENCE_MISSING"),
 }
 EXPECTED_V2 = {**g1.EXPECTED, **RELABELLED}
+
+
+def expected_v2(scenario: str) -> tuple[str, str | None]:
+    """Intent under the active label rules. Since PM ruling 2026-12-08 (1) a BALANCE-only case naming no month
+    takes the latest cycle on or before the date received, so the v1 `balance` scenario escalates
+    EVIDENCE_MISSING (no balance fields) instead of MONTHS_UNDETERMINED; t1_frozen_v2 keeps the 2.0.0 intent."""
+    from . import label_rules
+    if scenario == "balance" and label_rules.at_least(label_rules.PM_2026_12_08):
+        return ("ESCALATED", "EVIDENCE_MISSING")
+    return EXPECTED_V2[scenario]
 DEFAULTS = {"n_v1": 1000, "per_status": 12, "per_balance": 20, "per_multi": 15}
 
 
@@ -43,7 +53,7 @@ def _relabel_v1(data: dict) -> None:
             intent = {"categories": lab["categories"], "claims": lab["claims"]}
             lab["gold"] = g1.derive_gold(e, acct_by_no.get(e["acdv"].get("account_number")), intent, seen,
                                          lab["note_conflicts"], routing="v2")
-            exp = ("MODIFY", None) if "repeat" in lab["edge_tags"] else EXPECTED_V2[lab["scenario"]]
+            exp = ("MODIFY", None) if "repeat" in lab["edge_tags"] else expected_v2(lab["scenario"])
             check_intent(lab, exp)
             if (old["outcome"], old["escalation_reasons"]) != (lab["gold"]["outcome"], lab["gold"]["escalation_reasons"]):
                 lab["relabelled_from_v1"] = {"outcome": old["outcome"], "escalation_reasons": old["escalation_reasons"]}

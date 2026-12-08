@@ -29,7 +29,7 @@ MIN_REASON = 10
 BANNER = "DEMO · Synthetic data only · Not connected to e-OSCAR or any credit bureau · Never enter real personal information"
 # R-51: every channel name ends "(not sent)"; the SoR row is an instruction for the client's team.
 CHANNEL_LABELS = {"ACDV_RESPONSE": "In the dispute response package (not sent)",
-                  "AUD_STUB": "Correction record AUD, placeholder (not sent)",
+                  "AUD_STUB": "Correction record, placeholder code AUD (not sent)",   # UX review PR #51 item 9
                   "SOR_UPDATE_INSTRUCTION": "Update instruction for your team (not sent)"}
 STATE_LABELS = {"GENERATED": "Generated", "CONFIRMED_NEXT_CYCLE": "Confirmed next cycle",
                 "MISMATCH_NEXT_CYCLE": "Differs next cycle", "CANCELLED": "Cancelled"}

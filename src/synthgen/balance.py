@@ -44,11 +44,11 @@ from __future__ import annotations
 import random
 from datetime import date, timedelta
 
-from . import bizdays, oracle, tables, vocab
+from . import bizdays, label_rules, oracle, tables, vocab
 
 BALANCE_SCHEMA = "synthetic-balance-0.1"
 CREDIT_TYPES = {"PAYMENT", "PAYOFF", "CREDIT"}
-POSTING_LAG_DAYS = 7
+POSTING_LAG_DAYS = 7          # default of config payment_claim_lag_days; UNVERIFIED placeholder (U60)
 DISPUTABLE = [f"2026-{m:02d}" for m in range(3, 10)]    # m-1 and m-2 exist in the 24-month history
 _MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
@@ -337,7 +337,24 @@ BALANCE_EXPECTED = {
 
 
 # ------------------------------------------------------------------ oracle (independent of disputes.rules)
-def balance_findings(sor_account: dict | None, months: list[str], claims: list[dict]) -> dict:
+def oracle_default_month(sor_account: dict | None, date_received) -> str | None:
+    """PM ruling 2026-12-08 (1), restated independently: the latest SoR cycle with cycle_date <= date_received."""
+    try:
+        recv = date.fromisoformat(str(date_received))
+    except ValueError:
+        return None
+    ok = []
+    for c in (sor_account or {}).get("cycles") or ():
+        try:
+            if isinstance(c, dict) and date.fromisoformat(c["cycle_date"]) <= recv and len(c["cycle_month"]) == 7:
+                ok.append(c["cycle_month"])
+        except (KeyError, TypeError, ValueError):
+            continue
+    return max(ok) if ok else None
+
+
+def balance_findings(sor_account: dict | None, months: list[str], claims: list[dict],
+                     lag_days: int = POSTING_LAG_DAYS) -> dict:
     """{reasons, corrections, field_results, reconciled, agreed_month} for the BALANCE category."""
     out = {"reasons": [], "corrections": [], "field_results": {}, "reconciled": None, "agreed_month": None}
     cycles = {c["cycle_month"]: c for c in (sor_account or {}).get("cycles", [])}
@@ -362,12 +379,30 @@ def balance_findings(sor_account: dict | None, months: list[str], claims: list[d
         out["reasons"].append("EVIDENCE_MISSING")     # no usable agreed balance (e.g. a pre-batch-2 account)
     elif agreed_m is not None and rep is not None and isinstance(rep.get("balance_cents"), int):
         a_date = date.fromisoformat(cycles[agreed_m]["cycle_date"])
-        r_date = date.fromisoformat(rep["cycle_date"])
-        total = cycles[agreed_m]["balance_cents"] + sum(
-            t["amount_cents"] for t in txns if a_date < date.fromisoformat(t["posted_date"]) <= r_date)
-        out["reconciled"] = total == rep["balance_cents"]
-        if not out["reconciled"]:
+        def run_sum(upto: date) -> int:
+            return cycles[agreed_m]["balance_cents"] + sum(
+                t["amount_cents"] for t in txns if a_date < date.fromisoformat(t["posted_date"]) <= upto)
+        if label_rules.at_least(label_rules.PM_2026_12_08):
+            # PM ruling 2026-12-08 (3): one running chain checked at every disputed cycle
+            checkpoints = good
+        else:
+            checkpoints = [rep_m]
+        unusable, bad = False, False
+        if any(m not in cycles for m in checkpoints):      # a ledger month gap (the rule's LEDGER_INCOMPLETE)
+            checkpoints, unusable = [], True
+        for m in checkpoints:
+            c = cycles[m]
+            if not isinstance(c.get("balance_cents"), int):
+                unusable = True
+                out["reasons"].append("EVIDENCE_MISSING")
+                continue
+            if run_sum(date.fromisoformat(c["cycle_date"])) != c["balance_cents"]:
+                bad = True
+        out["reconciled"] = False if bad else (None if unusable else True)
+        if bad:
             out["reasons"].append("EVIDENCE_CONFLICT")
+        if unusable and not bad and checkpoints != [rep_m]:
+            out["reasons"].append("EVIDENCE_MISSING")
     for c in claims:
         p = c.get("payment")
         if not p:
@@ -375,7 +410,7 @@ def balance_findings(sor_account: dict | None, months: list[str], claims: list[d
         hits = [t for t in txns if t["amount_cents"] < 0
                 and (p.get("amount_cents") is None or -t["amount_cents"] == p["amount_cents"])
                 and (p.get("date") is None or 0 <= (date.fromisoformat(t["posted_date"])
-                                                     - date.fromisoformat(p["date"])).days <= POSTING_LAG_DAYS)]
+                                                     - date.fromisoformat(p["date"])).days <= lag_days)]
         if not hits or (p.get("amount_cents") is None and p.get("date") is None):
             out["reasons"].append("CLAIM_UNRESOLVED")
     if out["reconciled"] and not out["reasons"]:
@@ -414,6 +449,11 @@ def derive_balance_gold(envelope: dict, sor_account: dict | None, intent: dict, 
         raise ValueError("derive_balance_gold handles BALANCE-only cases; multi-category goes through derive_gold")
     claims = intent.get("claims", [])
     months = sorted(set(acdv.get("disputed_months", [])) | {m for c in claims for m in c.get("months", [])})
+    if not months and label_rules.at_least(label_rules.PM_2026_12_08):
+        dm = oracle_default_month(sor_account, acdv.get("date_received"))
+        if dm:
+            months = [dm]
+            out["months_defaulted"] = True
     out["disputed_months"] = months
     if not months:
         out.update(outcome="ESCALATED", escalation_reasons=reasons + ["MONTHS_UNDETERMINED"])

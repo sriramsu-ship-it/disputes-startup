@@ -238,6 +238,12 @@ def _derive_gold_v2(envelope: dict, sor_account: dict | None, intent: dict, seen
 
     claims = intent.get("claims", [])
     months = sorted(set(acdv.get("disputed_months", [])) | {m for c in claims for m in c.get("months", [])})
+    from . import label_rules
+    if not months and gold_cats == {"BALANCE"} and label_rules.at_least(label_rules.PM_2026_12_08):
+        dm = bal.oracle_default_month(sor_account, acdv.get("date_received"))      # PM ruling 2026-12-08 (1)
+        if dm:
+            months = [dm]
+            out["months_defaulted"] = True
     out["disputed_months"] = months
     if not months:
         reasons.append("MONTHS_UNDETERMINED")

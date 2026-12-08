@@ -291,6 +291,14 @@ def test_per_category_block_shows_the_stored_numbers_and_the_pdf_stays_one_page(
         assert _cell(row, "cat-b2").startswith(f"{b2['k']} of {b2['n']} (")
         assert _cell(row, "cat-agree").startswith(f"{ag['k']} of {ag['n']} (")
     assert "not floors" in h and 'data-testid="stand-in"' in h          # offline run is still marked stand-in
+    # U35 stays visible on the status and balance rows (screen and print), not on payment history
+    for cat in ("ACCOUNT_STATUS", "BALANCE"):
+        assert 'data-testid="cat-caveat"' in rows[cat] and "U35" in rows[cat]
+    assert 'data-testid="cat-caveat"' not in rows["PAYMENT_HISTORY"]
+    ph = app.state.quality_print_html({**quality.scorecard(conn), "pct": quality.pct, "pct_floor": quality.pct_floor,
+                                       "tenant_id": None})
+    prow = dict(re.findall(r'data-testid="category-row" data-category="(\w+)">(.*?)</tr>', ph, re.S))
+    assert all("U35" in prow[c] for c in ("ACCOUNT_STATUS", "BALANCE")) and "U35" not in prow["PAYMENT_HISTORY"]
     from disputes.package import pdf as pdfmod
     r = sup.get("/ops/quality.pdf")
     if pdfmod.available():

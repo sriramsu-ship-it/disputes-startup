@@ -53,10 +53,21 @@ def test_only_scenarios_out_of_scope_under_v1_are_relabelled(small):
 
 
 def test_default_mix_balance_scenario_relabelled_to_months_undetermined():
+    """Label rules 2.0.0 (t1_frozen_v2): MONTHS_UNDETERMINED. Since PM ruling 2026-12-08 (1): the latest cycle on
+    or before the date received is the reported cycle, so these legacy accounts (no balance fields) escalate
+    EVIDENCE_MISSING and never MONTHS_UNDETERMINED."""
+    from synthgen import label_rules
+    with label_rules.use(label_rules.V2_FROZEN):
+        data = g1.generate(99, 300, g1.MIXES["default"])
+        v2._relabel_v1(data)
+    bal = [l for l in data["labels"] if l["scenario"] == "balance"]
+    assert bal and all(l["gold"]["outcome"] == "ESCALATED" and "MONTHS_UNDETERMINED" in l["gold"]["escalation_reasons"]
+                       for l in bal)
     data = g1.generate(99, 300, g1.MIXES["default"])
     v2._relabel_v1(data)
     bal = [l for l in data["labels"] if l["scenario"] == "balance"]
-    assert bal and all(l["gold"]["outcome"] == "ESCALATED" and "MONTHS_UNDETERMINED" in l["gold"]["escalation_reasons"]
+    assert bal and all(l["gold"]["outcome"] == "ESCALATED" and l["gold"]["escalation_reasons"][-1:] == ["EVIDENCE_MISSING"]
+                       and "MONTHS_UNDETERMINED" not in l["gold"]["escalation_reasons"] and l["gold"]["months_defaulted"]
                        for l in bal)
 
 

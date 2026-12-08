@@ -54,7 +54,7 @@ import re
 from calendar import monthrange
 from datetime import date, timedelta
 
-from . import bizdays, oracle, tables, vocab
+from . import bizdays, label_rules, oracle, tables, vocab
 
 STATUS_SCHEMA = "synthetic-status-0.1"
 IDENTITY_SCHEMA = "synthetic-identity-0.1"
@@ -293,12 +293,14 @@ def _delinquent_since(d, months: list[str]) -> date:
     return y
 
 
-def sc_st_dofd_conflict(d) -> None:
-    """DOFD differs -> EVIDENCE_CONFLICT (R-60.DOFD_MISMATCH), never a correction."""
+def sc_st_dofd_conflict(d, kind: str | None = None) -> None:
+    """DOFD differs -> EVIDENCE_CONFLICT (R-60.DOFD_MISMATCH), never a correction. `kind` pins the variant (the
+    guided case G9 uses "shift"); the draw is made either way so the stratum's random stream is unchanged."""
     months = prepare(d)
     a = d.account
     y = _delinquent_since(d, months)
-    kind = d.rng.choice(["shift", "shift", "blank", "phantom"])
+    drawn = d.rng.choice(["shift", "shift", "blank", "phantom"])
+    kind = kind or drawn
     if kind == "phantom":            # our record has no DOFD (never delinquent); one is furnished
         set_history(a, [("CURRENT", _opened(a))])
         a["dofd"] = None
@@ -622,6 +624,10 @@ def status_findings(sor_account: dict | None, months: list[str]) -> dict:
                 s = None
             if r == s:
                 res[f] = "MATCH"
+            elif r is not None and s is None and label_rules.at_least(label_rules.PM_2026_12_08):
+                res[f] = "NO_DATA"                          # UX item 3: nothing in our record to compare against
+                if f == "dofd":
+                    reasons.add("EVIDENCE_CONFLICT")        # a furnished DOFD still goes to a supervisor with counsel
             else:
                 res[f] = "MISMATCH"
                 if f == "dofd":

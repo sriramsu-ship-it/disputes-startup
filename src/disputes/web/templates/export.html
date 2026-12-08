@@ -35,7 +35,7 @@
 <dl class="qa" data-testid="summary">
   <dt>What was disputed</dt>
   <dd><p>{{ c.channel }} dispute from bureau <span class="mono">{{ s.disputed.cra }}</span> on account <span class="mono">{{ s.disputed.account_masked }}</span>, received {{ dash(s.when.received) }}.
-      Dispute codes <span class="mono">{{ s.disputed.dispute_codes | join(', ') or '—' }}</span> (placeholder codes); disputed months {{ s.disputed.disputed_months | join(', ') or '—' }}; category {{ s.disputed.categories | join(', ') or '—' }}.</p>
+      Dispute codes <span class="mono">{{ s.disputed.dispute_codes | join(', ') or '—' }}</span> (placeholder codes); disputed months {{ s.disputed.disputed_months | join(', ') or '—' }}; category {{ (ex.categories_words if ex.categories_words is defined and ex.categories_words else s.disputed.categories | join(', ')) or '—' }}.</p>
       {% if s.disputed.consumer_statement %}<p>Bureau summary of the consumer's statement: &ldquo;{{ s.disputed.consumer_statement }}&rdquo;</p>{% endif %}
       <p class="small muted">{{ s.disputed.claims }} claim(s) extracted from {{ s.disputed.attachments }} attachment(s); see Claims below.</p></dd>
 
@@ -86,10 +86,12 @@
 </section>
 {% if ex.corrections %}
 <section aria-labelledby="corr-h" data-testid="export-corrections">
-<h2 id="corr-h">Corrections</h2>
+{% set corr_versions = ex.corrections | map(attribute='package_version') | unique | list %}
+<h2 id="corr-h">Corrections{% if corr_versions | length == 1 %}, package v{{ corr_versions[0] }}{% endif %}</h2>
 <p class="small">One per bureau the account is furnished to, plus an instruction for the client's system of record. None leaves the platform: this is a synthetic demonstration. Rating labels are placeholders until the Metro 2 mapping is verified; the JSON keeps the codes.</p>
-<table class="t compact"><thead><tr><th scope="col">Package</th><th scope="col">Bureau</th><th scope="col">How</th><th scope="col">What changes</th><th scope="col">Status</th></tr></thead>
-<tbody>{% for c in ex.corrections %}<tr><td class="num">v{{ c.package_version }}</td><td>{{ c.bureau }}</td><td>{{ c.channel_label }}</td><td>{{ c.changes | join('; ') }}{% if c.warning %}<br><strong data-testid="export-furnishing-missing">{{ c.warning }}</strong>{% endif %}</td><td>{{ c.state_label }}{% if c.state_reason %} ({{ c.state_reason }}){% endif %}</td></tr>{% endfor %}</tbody></table>
+{% for v in corr_versions %}{% if corr_versions | length > 1 %}<h3>Package v{{ v }}</h3>{% endif %}
+<table class="t compact"><thead><tr><th scope="col">Bureau</th><th scope="col">How</th><th scope="col">What changes</th><th scope="col">Status</th></tr></thead>
+<tbody>{% for c in ex.corrections if c.package_version == v %}<tr><td>{{ c.bureau }}</td><td>{{ c.channel_label }}</td><td>{{ c.changes | join('; ') }}{% if c.warning %}<br><strong data-testid="export-furnishing-missing">{{ c.warning }}</strong>{% endif %}</td><td>{{ c.state_label }}{% if c.state_reason %} ({{ c.state_reason }}){% endif %}</td></tr>{% endfor %}</tbody></table>{% endfor %}
 </section>
 {% endif %}
 
@@ -121,14 +123,14 @@
 {% if ex.categories_compared %}<section aria-labelledby="cmp-x-h" data-testid="export-compared">
 <h2 id="cmp-x-h">What was compared</h2>
 <table class="t compact"><thead><tr><th scope="col">Category</th><th scope="col">Summary</th><th scope="col">Result</th></tr></thead>
-<tbody>{% for r in ex.categories_compared %}<tr class="{{ 'changed' if r.result != 'MATCH' else '' }}"><td>{{ r.name }}</td><td>{{ r.summary }}</td><td>{{ r.words }}{% if r.escalated %} <span class="mono small">{{ r.escalated | join(', ') }}</span>{% endif %}</td></tr>{% endfor %}</tbody></table>
+<tbody>{% for r in ex.categories_compared %}<tr class="{{ 'changed escalated' if r.result == 'ESCALATED' else ('changed' if r.result != 'MATCH' else '') }}" data-testid="export-compared-row" data-result="{{ r.result }}"><td>{{ r.name }}</td><td>{{ r.summary }}</td><td>{{ r.words }}{% if r.escalated %} <span class="mono small">{{ r.escalated | join(', ') }}</span>{% endif %}</td></tr>{% endfor %}</tbody></table>
 </section>{% endif %}
 
 <section><h2>Month by month</h2>{% if ex.payment_history_investigated is sameas false %}
 <p class="small muted" data-testid="export-ph-not-investigated">Payment history was not an investigated category for this case. The month comparison below was computed and stored but did not decide the outcome.</p>{% endif %}
 <table class="t compact"><thead><tr><th scope="col">Month</th><th scope="col">Days past due (system of record)</th><th scope="col">Expected rating</th><th scope="col">Reported rating</th><th scope="col">Result</th><th scope="col">Evidence</th></tr></thead>
-<tbody>{% for m in ex.comparison %}<tr class="{{ 'changed' if m.result == 'MISMATCH' else '' }}"><td>{{ m.month }}</td><td class="num">{{ dash(m.dpd) }}</td><td class="mono">{{ dash(m.expected_rating) }}</td><td class="mono">{{ dash(m.reported_rating) }}</td><td>{{ m.result }}</td><td class="mono small">{{ m.evidence_ids | join(', ') }}</td></tr>{% else %}<tr><td colspan="6" class="muted">None.</td></tr>{% endfor %}</tbody></table>
-<p class="small muted">Ratings are invented placeholder codes (payment_rating_map, unverified), not Metro 2 values.</p></section>
+<tbody>{% for m in (ex.comparison_rows if ex.comparison_rows is defined else ex.comparison) %}<tr class="{{ 'changed' if m.result == 'MISMATCH' else '' }}" data-testid="export-month-row"><td>{{ m.month }}</td><td class="num">{{ dash(m.dpd) }}</td><td>{{ m.expected_words or dash(m.expected_rating) }}{% if m.expected_rating %} (placeholder){% endif %}</td><td>{{ m.reported_words or dash(m.reported_rating) }}{% if m.reported_rating %} (placeholder){% endif %}</td><td>{{ m.result_words or m.result }}</td><td class="mono small">{{ m.evidence_ids | join(', ') }}</td></tr>{% else %}<tr><td colspan="6" class="muted">None.</td></tr>{% endfor %}</tbody></table>
+<p class="small muted">Rating labels are placeholders (payment_rating_map, unverified), not Metro 2 values; the JSON keeps the codes.</p></section>
 {% if ex.status %}{{ status_export(ex.status) }}{% endif %}
 {% if ex.balance %}{{ balance_export(ex.balance) }}{% endif %}
 

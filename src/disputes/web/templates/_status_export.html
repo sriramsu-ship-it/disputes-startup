@@ -22,7 +22,7 @@
 </tbody></table>
 {% if s.matched_cycles_line %}<p class="small">{{ s.matched_cycles_line }}</p>{% endif %}
 {% if s.dofd_note %}<p class="changed-note" data-testid="export-status-dofd-note"><span class="pill warn">Supervisor and counsel</span> {{ s.dofd_note }}</p>{% endif %}
-<p class="small muted">Rules: <span class="mono">{{ s.rule_ids | join(', ') if s.rule_ids else 'no escalation' }}</span>. Synthetic demonstration data.</p>
+<p class="small muted">{% if s.rule_ids %}Rules: <span class="mono">{{ s.rule_ids | join(', ') }}</span>.{% else %}No rule escalated.{% endif %} Synthetic demonstration data.</p>
 <p class="small muted" data-testid="export-status-footer">{{ s.placeholder_footer }}</p>
 </section>
 {% endmacro %}

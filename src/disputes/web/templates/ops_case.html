@@ -64,7 +64,7 @@
       <dt>Proposed outcome</dt><dd>{{ label('outcome', decision.outcome or case.proposed_outcome) }}{% if decision.rules_version %} <span class="muted">(rules {{ decision.rules_version }})</span>{% endif %}</dd>
       <dt>Suspicious content</dt><dd><span class="chip {{ 'chip-warn' if case.suspicion_level == 'HIGH' else 'chip-soft' }}">{{ case.suspicion_level | lower | capitalize }}</span>
         {% if case.suspicion_level == 'HIGH' %}<span class="muted">A second supervisor approval is required (R-19). The flag cannot change the outcome.</span>{% endif %}</dd>
-      <dt>Categories</dt><dd>{{ (case.categories or []) | join(', ') or '—' }}</dd>
+      <dt>Categories</dt><dd data-testid="case-categories">{{ categories_words or '—' }}</dd>
     </dl>
     {% if outcome_firings %}
     <h3>Rules behind the proposal</h3>
