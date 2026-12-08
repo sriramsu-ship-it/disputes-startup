@@ -251,12 +251,15 @@ def test_recording_without_a_case_needs_notice_source_reference_and_date(conn, s
     assert len(ev) == 1 and ev[0]["case_id"] is None and ev[0]["payload"]["old"] is None
 
 
-def test_listed_fields_first_shows_the_field_choices(conn, seeded, app_factory):
+def test_field_checkboxes_always_show_and_listed_fields_needs_one(conn, seeded, app_factory):
     sup = login(TestClient(app_factory()), seeded, "u-sup1")
+    assert 'data-testid="block-fields"' in sup.get(f"{Q}/blocks").text
+    page = sup.get(f"{Q}/blocks").text
+    assert 'data-testid="alert-coverage"' in page and "payment history only" in page
     r = sup.post(f"{Q}/blocks", data={"csrf": csrf_of(sup), "account": "SYNACCT0000000043", "cras": "SYNTH-CRA-2",
                                       "scope": "FIELDS", "source": "CRA_605B_NOTICE", "received": REC.isoformat(),
                                       "reference": "N-43"})
-    assert r.status_code == 400 and 'data-testid="block-fields"' in r.text and 'value="BALANCE"' in r.text
+    assert r.status_code == 400 and "Choose at least one field" in r.text
     assert blocks.listing(conn, tenant_id=A) == []
 
 
@@ -360,6 +363,7 @@ def test_banner_queue_chip_alert_row_counsel_line_and_client_panel(conn, seeded,
     assert row8 and 'data-testid="blocked-chip">Blocked account<' in row8.group(1)
     assert not re.search(r'is-blocked[^"]*" data-case-id="BL9"', q)
     alert = re.search(r'<tr class="alert-row is-blocked-data".*?</tr>', q, re.S).group(0)
+    assert "Block alert · ••••" + a8[-4:] in alert
     assert "Blocked data refurnished: whole tradeline to SYNTH-CRA-3" in alert
     assert q.index("is-blocked-data") < q.index('data-case-id="BL9"')
     reg = sup.get(f"{Q}/blocks").text
@@ -407,15 +411,36 @@ def test_other_tenant_never_sees_the_block(conn, seeded, app_factory):
     assert blocks.listing(conn, tenant_id=B) == []
 
 
-def test_an_open_case_on_a_newly_blocked_account_cannot_be_approved_as_verified(conn, seeded, app_factory, sink):
+def test_recording_a_block_escalates_open_cases_on_the_account(conn, seeded, app_factory, sink):
+    """UX review of #45 (spec 2c): an open VERIFY case is re-evaluated, not left contradicting the banner."""
     case(conn, "BLC", "verify")
     act.open_case(conn, tenant_id=A, case_id="BLC", actor=actor("u-spec"))
     conn.commit()
-    _block(conn, _acct(conn, "BLC"))
-    with pytest.raises(act.ActionError, match="identity-theft block"):
-        act.approve(conn, tenant_id=A, case_id="BLC", actor=actor("u-spec"), sink=sink, cfg=defaults())
-    conn.rollback()
+    b = _block(conn, _acct(conn, "BLC"))
+    assert b["escalated_cases"] == ["BLC"]
+    c = repo.get_case(conn, tenant_id=A, case_id="BLC")
+    assert c["state"] == "ESCALATED" and "BLOCKED_ACCOUNT" in c["escalation_reasons"]
+    assert c["proposed_outcome"] == "ESCALATED"
+    d = repo.latest_artifact(conn, tenant_id=A, case_id="BLC", kind="decision")["data"]
+    assert d["outcome"] == "ESCALATED" and d["firings"][-1]["rule_id"] == "R-62.BLOCKED_ACCOUNT"
+    assert len(_events(conn, "BLOCK_APPLIED_TO_CASE")) == 1
     spec = login(TestClient(app_factory()), seeded, "u-spec")
     page = spec.get(f"{Q}/cases/BLC").text
-    assert re.search(r'data-testid="approve-btn"[^>]*|disabled[^>]*data-testid="approve-btn"', page)
-    assert "active identity-theft block, so it can" in page
+    assert 'data-testid="block-banner"' in page and "Identity-theft block on the account" in page
+    assert not re.search(r"Proposal</\w+>\s*<\w+>Verified as reported", page)
+    # an approval path stays shut even if someone reopens it with the old working decision
+    from disputes.web import casedata as cd
+    bundle = cd.load_bundle(conn, tenant_id=A, case_id="BLC")
+    assert cd.approval_blockers(bundle, narrative_max_words=200, w={**cd.working_state(bundle),
+                                "outcome": "VERIFIED_AS_REPORTED"}, blocked=True)
+
+
+def test_id_fraud_case_says_it_is_resolved_by_handoff_not_approval(conn, seeded, app_factory):
+    case(conn, "BLD", "fraud")
+    act.close_client_handoff(conn, tenant_id=A, case_id="BLD", actor=actor("u-sup1"), result="CONTINUE",
+                             note="Client confirmed identity theft; record the block.")
+    conn.commit()
+    page = login(TestClient(app_factory()), seeded, "u-sup1").get(f"{Q}/cases/BLD").text
+    blk = re.search(r'data-testid="blockers">(.*?)</div>', page, re.S).group(1)
+    assert "Resolved by handing to the client and recording a block, not by approval." in blk
+    assert "Choose an outcome" not in blk

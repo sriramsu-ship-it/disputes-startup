@@ -40,7 +40,7 @@
   {% set brows = blocks_active if blocks_tab == 'active' else blocks_released %}
   {% if brows %}
   <table class="grid compact"><thead><tr><th scope="col">Account</th><th scope="col">Bureaus</th><th scope="col">What is blocked</th><th scope="col">Since</th>{% if blocks_tab == 'released' %}<th scope="col">Released on</th>{% endif %}</tr></thead>
-    <tbody>{% for b in brows %}<tr data-testid="client-block-row"><td class="num">{{ b.account }}</td><td>{{ b.bureaus }}</td><td>{{ b.what }}</td><td>{{ b.since }}</td>{% if blocks_tab == 'released' %}<td>{{ b.released }}</td>{% endif %}</tr>{% endfor %}</tbody></table>
+    <tbody>{% for b in brows %}<tr data-testid="client-block-row"><td>{{ b.account }}</td><td>{{ b.bureaus }}</td><td>{{ b.what }}</td><td>{{ b.since }}</td>{% if blocks_tab == 'released' %}<td>{{ b.released }}</td>{% endif %}</tr>{% endfor %}</tbody></table>
   {% else %}<p class="muted">{{ 'No active blocks.' if blocks_tab == 'active' else 'No blocks released in this period.' }}</p>{% endif %}
   <p class="small muted" data-testid="counsel-line">{{ blocks_counsel }}</p>
 </section>

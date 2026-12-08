@@ -788,9 +788,6 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
         v = block_form_values(form)
         if ctx.principal.role != Role.SUPERVISOR:
             blocks_denied(conn, ctx, request, tenant_id, case_id)
-        if v["scope"] == "FIELDS" and not v["fields"] and not v["ph_from"] and form.get("fields_shown") != "1":
-            # "Listed fields only" first shows the field checkboxes (server re-render, no JS; design note R-62)
-            raise blocks.BlockError("Choose the fields to block, then press Record block.", field="fields")
         try:
             received = date.fromisoformat(v["received"]) if v["received"] else None
         except ValueError:
@@ -805,14 +802,16 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
             blocks_denied(conn, ctx, request, tenant_id, case_id)
 
     def blocks_page(conn, ctx, tenant_id, *, tab="active", error=None, mform=None, mform_for=None,
-                    error_field=None, status=200, notice=None):
+                    error_field=None, status=200, notice=None, page: int = 1):
         from disputes import blocks
         from disputes.web.views import block_form_view, block_row, local_today
         role = ctx.principal.role
-        since = datetime.now(timezone.utc) - timedelta(days=ctx.cfg.blocks_released_days)
         active = [block_row(b) for b in blocks.listing(conn, tenant_id=tenant_id)]
-        released = [block_row(b) for b in blocks.listing(conn, tenant_id=tenant_id, status="RELEASED",
-                                                         released_since=since)]
+        # UX review of #45: the ops registry is an audit record, so it shows every release, 50 a page
+        released_all = blocks.listing(conn, tenant_id=tenant_id, status="RELEASED")
+        pages = max(1, -(-len(released_all) // 50))
+        page = min(max(page, 1), pages)
+        released = [block_row(b) for b in released_all[(page - 1) * 50:page * 50]]
         bf = None
         if role == Role.SUPERVISOR:
             bf = {"cras": list(blocks.known_cras()), "default_cras": list(blocks.known_cras()),
@@ -822,6 +821,7 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
         return Page("ops_blocks.html", {"tenant_id": tenant_id, "tenant_name": tname["display_name"],
                                         "tab": "released" if tab == "released" else "active",
                                         "active": active, "released": released, "block_form": bf,
+                                        "released_n": len(released_all), "page": page, "pages": pages,
                                         "can_act": role == Role.SUPERVISOR, "counsel": blocks.COUNSEL_LINE,
                                         "error": error, "mform": mform or {}, "mform_for": mform_for,
                                         "mform_error": error if mform_for else None, "error_field": error_field,
@@ -835,10 +835,10 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
             raise HttpError(403, "The block registry is for supervisors, admins and auditors.")
 
     @app.get("/ops/t/{tenant_id}/blocks", response_class=HTMLResponse)
-    async def ops_blocks(request: Request, tenant_id: str, tab: str = "active", notice: str = ""):
+    async def ops_blocks(request: Request, tenant_id: str, tab: str = "active", notice: str = "", page: int = 1):
         def work(conn, ctx):
             blocks_gate(conn, ctx, request, tenant_id)
-            return blocks_page(conn, ctx, tenant_id, tab=tab,
+            return blocks_page(conn, ctx, tenant_id, tab=tab, page=page,
                                notice={"recorded": "Block recorded.", "released": "Block released."}.get(notice))
         return await handle(request, work)
 

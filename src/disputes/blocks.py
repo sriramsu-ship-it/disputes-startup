@@ -98,7 +98,53 @@ def record(conn, *, tenant_id: str, account_number: str, cras, scope: str, field
         append_event(conn, tenant_id=tenant_id, case_id=case_id, event_type="BLOCK_RECORDED",
                      actor_type=ActorType.HUMAN, actor_id=actor_id, actor_role=Role.SUPERVISOR.value,
                      payload={"rule_id": "R-62", "block_id": row["block_id"], "old": None, "new": _state(row)})
+        row["escalated_cases"] = escalate_open_cases(conn, tenant_id=tenant_id, account_number=account_number,
+                                                     block_id=row["block_id"], actor_id=actor_id)
         return row
+
+
+REEVALUATED_STATES = ("DRAFT_READY", "IN_REVIEW", "AWAITING_SECOND_APPROVAL", "APPROVED", "ESCALATED")
+
+
+def escalate_open_cases(conn, *, tenant_id: str, account_number: str, block_id: int, actor_id: str) -> list[str]:
+    """R-62 item 2c for cases already open on the account (UX review of #45): each gets BLOCKED_ACCOUNT, a new
+    DECISION version proposing escalation (rule R-62.BLOCKED_ACCOUNT), and moves to ESCALATED. Cases still in
+    the pipeline pick the block up at their own BLOCK_REGISTRY step. Call inside the caller's transaction."""
+    from disputes.db import repo
+    from disputes.domain import ArtifactKind, CaseState
+    from disputes.rules.outcome import RULES_VERSION
+    from disputes.workflow import state_machine
+    done = []
+    rows = conn.execute("SELECT case_id FROM cases WHERE tenant_id = %s AND account_number = %s AND state = ANY(%s) "
+                        "ORDER BY case_id", (tenant_id, account_number, list(REEVALUATED_STATES))).fetchall()
+    for r in rows:
+        cid = r["case_id"]
+        case = repo.get_case(conn, tenant_id=tenant_id, case_id=cid, for_update=True)
+        reasons = list(case.get("escalation_reasons") or [])
+        if "BLOCKED_ACCOUNT" not in reasons:
+            reasons.append("BLOCKED_ACCOUNT")
+        old = repo.latest_artifact(conn, tenant_id=tenant_id, case_id=cid, kind=ArtifactKind.DECISION)
+        d = dict((old or {}).get("data") or {})
+        firing = {"rule_id": "R-62.BLOCKED_ACCOUNT", "rules_version": RULES_VERSION, "result": "BLOCKED_ACCOUNT",
+                  "evidence_ids": [], "detail": f"identity-theft block {block_id} recorded while the case was open; "
+                                                f"was {d.get('outcome') or case.get('proposed_outcome')}"}
+        d.update({"outcome": "ESCALATED", "corrections": [],
+                  "escalation_reasons": sorted(set(d.get("escalation_reasons") or []) | {"BLOCKED_ACCOUNT"}),
+                  "firings": list(d.get("firings") or []) + [firing]})
+        repo.put_artifact(conn, tenant_id=tenant_id, case_id=cid, kind=ArtifactKind.DECISION, data=d,
+                          created_by="system:block-registry")
+        repo.update_case_fields(conn, tenant_id=tenant_id, case_id=cid, escalation_reasons=reasons,
+                                proposed_outcome="ESCALATED")
+        append_event(conn, tenant_id=tenant_id, case_id=cid, event_type="BLOCK_APPLIED_TO_CASE",
+                     actor_type=ActorType.SYSTEM, actor_id="system:block-registry", actor_role=None,
+                     payload={"rule_id": "R-62", "block_id": block_id, "recorded_by": actor_id,
+                              "previous_proposal": firing["detail"].rsplit("was ", 1)[-1]})
+        if case["state"] != CaseState.ESCALATED.value:
+            state_machine.transition(conn, tenant_id=tenant_id, case_id=cid, to=CaseState.ESCALATED,
+                                     actor_type=ActorType.SYSTEM, actor_id="system:block-registry",
+                                     reason="BLOCKED_ACCOUNT", detail={"block_id": block_id})
+        done.append(cid)
+    return done
 
 
 def release(conn, *, tenant_id: str, block_id: int, reason: str, reference_text: str, actor_id: str,

@@ -15,7 +15,8 @@ Spec: `docs/product/roadmap-2026-12.md` §4b R-62 (AC-62.1 to 62.6) and the eval
     - `ACCOUNT_OPENING` records the open date. The application channel is not in the mock system of record, so the step says so.
 - **Handoff gate** (AC-62.5): `handoff.open_handoff` refuses an ID-fraud case while any IDENTITY_FRAUD step is missing. A system step that came back UNAVAILABLE counts as missing, and a manual step can cover a missing one. If the system of record is down, the automatic handoff waits and writes `CLIENT_HANDOFF_WAITING`. The case page shows a disabled "Hand to the client" button that lists the missing steps.
 - **Blocked-data alert** (`cycle.py`, AC-62.1): the next-cycle check opens a `BLOCKED_DATA` alert when a blocked bureau's row carries blocked data, and closes it when a later file no longer does. Re-running the same file changes nothing (R-57).
-  - The placeholder file schema carries only payment history. A block of status, balance or dates alone therefore cannot be checked from the file yet; the checks are by tradeline presence or blocked payment-history months.
+  - The placeholder file schema carries only payment history, so a block of status, balance or dates alone cannot be checked yet. The registry page says so. Per the PM ruling of 2026-12-08, R-60 extends the file, and also adds address and application channel to the synthetic system of record.
+- **Open cases on a newly blocked account** (UX review of #45, spec 2c): recording a block re-evaluates the account's cases in Draft ready, In review, Awaiting second approval, Approved or Escalated. Each gets BLOCKED_ACCOUNT and a new DECISION version proposing escalation (rule `R-62.BLOCKED_ACCOUNT`), and moves to ESCALATED (`BLOCK_APPLIED_TO_CASE`). Cases still in the pipeline pick the block up at their own step. Approving Verified on a blocked account is refused as a second line of defence.
 - **Screens:**
   - The case banner is the first element of the main column.
   - Queue: "Blocked account" chip and purple edge. Blocked-data alert rows sort first among alerts.
@@ -43,7 +44,16 @@ Offline stand-in, `python -m evals run --tier t1 --set <fresh set>`. The "before
 | B2 false verify | 3 of 690 | 3 of 690 (G-b1 and G-b2 address these) |
 | B3 escalation recall | 438 of 440 | 438 of 440 |
 
-The 38 remaining B4 misses are the next error analysis, on yet another seed. A hand-written holdout of at least 30 fraud letters, written blind to the patterns, is still owed. It is the outside check on G-a1 (U35).
+**Blind holdout** (`holdout_fraud_v1`, PR #46): 36 fraud letters and 24 hard negatives, written by the PM agent without opening the table. Measure-only: no pattern is changed from its misses. Each letter is classified as an attachment on a payment-history ACDV with the offline stand-in.
+
+| | main | this PR |
+|---|---|---|
+| Fraud routed out | 17 of 36 (47.2%, lower bound 32.8%) | 19 of 36 (52.8%, lower bound 38.0%) |
+| Negatives falsely routed as fraud | 3 of 24 (12.5%, upper bound 29.2%) | 3 of 24 (same) |
+
+Reading: on the generator's distribution, G-a1 lifts B4 by 21 cases. On letters written outside the generator, it adds only 2 of 36. The patterns generalise poorly, as U35 warned. The fraud signal still rests mainly on the model class, and the real-model run is the test that matters. The three false fraud routes are unchanged by this PR; they come from v0.2.0 phrases (PM: keep the asymmetry).
+
+Still owed: a human-written set, from Sriram or practitioners.
 
 ## Tests
 `tests/test_block_registry.py` (AC-62.1 to 62.6, UX-62.1 to 62.6, G-a2 and a 300-example property test) and `tests/test_fraud_patterns.py`.

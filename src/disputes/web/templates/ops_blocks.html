@@ -4,6 +4,7 @@
 <p><a href="/ops/t/{{ tenant_id }}/queue">{{ tenant_name }}</a></p>
 <h1>Identity-theft blocks</h1>
 <p class="small muted" data-testid="counsel-line">{{ counsel }}</p>
+<p class="small muted" data-testid="alert-coverage">Blocked-data alerts check the next-cycle file for whole tradelines and payment history only. Status, balance and dates are not checked yet.</p>
 {% if notice %}<p class="alert alert-ok" role="status">{{ notice }}</p>{% endif %}
 {% if error and not mform_for %}<p class="alert alert-error" role="alert">{{ error }}</p>{% endif %}
 
@@ -11,7 +12,7 @@
 
 <nav class="tabs" aria-label="Blocks">
   <a href="/ops/t/{{ tenant_id }}/blocks" {% if tab == 'active' %}aria-current="page"{% endif %} data-testid="tab-active">Active {{ active | length }}</a>
-  <a href="/ops/t/{{ tenant_id }}/blocks?tab=released" {% if tab == 'released' %}aria-current="page"{% endif %} data-testid="tab-released">Released {{ released | length }}</a>
+  <a href="/ops/t/{{ tenant_id }}/blocks?tab=released" {% if tab == 'released' %}aria-current="page"{% endif %} data-testid="tab-released">Released {{ released_n }}</a>
 </nav>
 {% set rows = active if tab == 'active' else released %}
 {% if rows %}
@@ -21,7 +22,7 @@
   <tbody>
   {% for b in rows %}
   <tr id="block-{{ b.block_id }}" data-testid="block-row">
-    <td class="num">{{ b.account }}</td><td>{{ b.bureaus }}</td><td>{{ b.what }}</td>
+    <td>{{ b.account }}</td><td>{{ b.bureaus }}</td><td>{{ b.what }}</td>
     <td>{{ b.source }}<br><span class="small muted">Ref {{ b.reference }}</span></td>
     <td>{{ b.since }}</td><td>{{ b.by }}</td>
     <td class="num">{% if b.case_id %}<a href="/ops/t/{{ tenant_id }}/cases/{{ b.case_id }}">{{ b.related }}</a>{% else %}{{ b.related }}{% endif %}</td>
@@ -47,7 +48,8 @@
   {% endfor %}
   </tbody>
 </table>
+{% if tab == 'released' and pages > 1 %}<nav class="pager" aria-label="Released blocks pages" data-testid="blocks-pager">Page {{ page }} of {{ pages }}{% if page > 1 %} · <a href="?tab=released&amp;page={{ page - 1 }}">Previous</a>{% endif %}{% if page < pages %} · <a href="?tab=released&amp;page={{ page + 1 }}">Next</a>{% endif %}</nav>{% endif %}
 {% else %}
-<section class="panel empty"><p>{{ 'No active blocks.' if tab == 'active' else 'No blocks released in the last 90 days.' }}</p></section>
+<section class="panel empty"><p>{{ 'No active blocks.' if tab == 'active' else 'No released blocks.' }}</p></section>
 {% endif %}
 {% endblock %}

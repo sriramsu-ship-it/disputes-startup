@@ -228,9 +228,11 @@ def case_view(conn, b: cd.CaseBundle, *, role: Role, cfg) -> dict:
         "escalations": escalation_rows(b), "outcome_firings": outcome_firings(b),
         "ruler": deadline_ruler(b.case), "prior": prior,
         "proposal": cd.proposal(b), "working": w, "departs": cd.departs_from_proposal(b, w),
-        "blockers": cd.approval_blockers(b, narrative_max_words=cfg.narrative_max_words, w=w,
-                                     checklist_skip=cfg.investigation_checklist_skip,
-                                     blocked=bool(block_banner(conn, b.case)))
+        "blockers": (["Resolved by handing to the client and recording a block, not by approval."]
+                     if _is_fraud(b.case) else   # UX review of #45
+                     cd.approval_blockers(b, narrative_max_words=cfg.narrative_max_words, w=w,
+                                          checklist_skip=cfg.investigation_checklist_skip,
+                                          blocked=bool(block_banner(conn, b.case))))
         if b.case["state"] == S.IN_REVIEW.value else [],
         "missing_findings": cd.claims_needing_finding(b, w),
         "reviews": [r["data"] | {"at": r["created_at"], "version": r["version"]} for r in b.reviews],
@@ -650,3 +652,8 @@ def block_form_view(conn, case: dict, role, handoff_open: bool, furnished=None) 
     return {"cras": list(blocks.known_cras()), "default_cras": furnished or list(blocks.known_cras()),
             "sources": [(k, blocks.SOURCE_LABELS[k]) for k in blocks.SOURCES],
             "fields": [(k, blocks.FIELD_LABELS[k]) for k in blocks.FIELDS], "counsel": blocks.COUNSEL_LINE}
+
+
+def _is_fraud(case: dict) -> bool:
+    from disputes.investigation import log as inv
+    return inv.is_fraud_case(case)

@@ -21,13 +21,12 @@
     {% set sc = f.scope or 'TRADELINE' %}
     <label class="radio-row"><input type="radio" name="scope" value="TRADELINE" {% if sc == 'TRADELINE' %}checked{% endif %}> Whole tradeline</label>
     <label class="radio-row"><input type="radio" name="scope" value="FIELDS" {% if sc == 'FIELDS' %}checked{% endif %}> Listed fields only</label>
-    {% if sc == 'FIELDS' %}
     <div class="block-fields" data-testid="block-fields">
+      <p class="hint">For Listed fields only: choose the fields.</p>
       {% for v, l in bf.fields %}<label class="radio-row"><input type="checkbox" name="fields" value="{{ v }}" {% if v in (f.fields or []) %}checked{% endif %}> {{ l | capitalize }}</label>{% endfor %}
       <label for="bf-ph_from">Payment history blocked from (YYYY-MM, optional)</label>
       <input id="bf-ph_from" name="ph_from" value="{{ f.ph_from or '' }}" inputmode="numeric">
     </div>
-    {% else %}<p class="hint">Choose Listed fields only and press Record block to pick the fields.</p>{% endif %}
   </fieldset>
   <label for="bf-source">Source</label>
   <select id="bf-source" name="source">{% for v, l in bf.sources %}{% if bf_case or v != 'CLIENT_DECISION' %}<option value="{{ v }}" {% if f.source == v %}selected{% endif %}>{{ l }}</option>{% endif %}{% endfor %}</select>

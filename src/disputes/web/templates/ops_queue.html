@@ -32,7 +32,7 @@
 
 {% macro alert_row(a) %}
   <tr class="alert-row{% if a.blocked %} is-blocked-data{% endif %}" data-testid="alert-row" data-case-id="{{ a.case_id or '' }}">
-    <td>{% if a.case_id %}<a class="case-link" href="/ops/t/{{ tenant_id }}/cases/{{ a.case_id }}#alert">{{ a.case_id }}</a>{% else %}<a class="case-link" href="/ops/t/{{ tenant_id }}/blocks#block-{{ a.block_id }}">Block {{ a.block_id }}</a>{% endif %}
+    <td>{% if a.case_id %}<a class="case-link" href="/ops/t/{{ tenant_id }}/cases/{{ a.case_id }}#alert">{{ a.case_id }}</a>{% else %}<a class="case-link" href="/ops/t/{{ tenant_id }}/blocks#block-{{ a.block_id }}">Block alert · {{ a.account }}</a>{% endif %}
         <span class="muted small">{{ a.bureau }}</span></td>
     <td class="num">{{ a.account }}</td>
     <td><strong data-testid="alert-head">{{ a.head }}</strong><br><span class="small">{{ a.detail }}</span></td>
