@@ -71,6 +71,15 @@ UX designer, 2026-12-08. Spec: roadmap §4c. Same constraints as before (Jinja, 
 - Compliance-condition codes appear only as "placeholder code XB" with the label "not verified"; the words lead.
 - **UX-66.1** Flag alerts use the R-57 row and banner pattern, with wording that names the bureau, the file date and the case state (open or closed on a date). **UX-66.2** One row per bureau; the client item says what to add or remove in words.
 
-## Open questions for PM (short)
+## 6. Contact block, follow-up correspondence and the extension (PM answers, 2026-12-08)
+- **Contact block in the case header (Direct only):** "Consumer: Pat Example · Springfield, IL", with phone and street masked ("•••• Main St", "(•••) •••-12") behind the same audited **Show** reveal as account numbers (UXF-4). The client portal shows initials only ("P. E."). The notice stub shows the full synthetic block.
+- **Follow-up before close:** a "Correspondence" panel directly under the sufficiency panel lists each item in date order: "Letter, 2 Dec (original)" · "**New: letter and bank statement, 9 Dec**". The newest item gets a teal "New" tag until a reviewer opens it. Arriving correspondence re-runs the sufficiency check, and the panel shows "Re-checked after 9 Dec correspondence".
+- **Extension control** (SPECIALIST or SUPERVISOR, open cases only), as a `<details>` in the decision rail, "Record the extension for new information":
+  - Which correspondence (select, newest first) · "What new relevant information it adds" (textarea, at least 10 characters, hint above) · button "Record extension" (secondary).
+  - The control is offered only when correspondence arrived before close and no extension is already recorded. Once recorded: "Extension recorded by S. Okafor, 9 Dec: <reason>. Due date moved from 1 Jan to 16 Jan (placeholder 15 days, not verified)". The deadline ruler redraws, and history shows the old and new due dates.
+- **Follow-up after close:** a new linked case, shown with the §2 banner. Its sufficiency panel's "Same as earlier?" row links to the compare view.
+- **UX-66.4** Direct case headers show name, city and state, with phone and street masked behind the audited Show; the client sees initials only. **UX-66.5** Correspondence received before close is listed in date order, with the newest item tagged until opened, and triggers a visible re-check. **UX-66.6** The extension control needs a selected correspondence item and a reason of at least 10 characters, appears at most once per case, and shows the old and new due dates with "placeholder, not verified".
+
+## Open questions for PM (answered 2026-12-08, see §6)
 1. Does the case header show the consumer's contact block (from the direct letter), or only on the notice stub? I assumed the header shows name only, with the full block on the stub.
 2. If the consumer later supplies the missing element, is that a new case or a resumption of the same one? The panel design assumes the same case, with a "New information received" row that restarts the check.
