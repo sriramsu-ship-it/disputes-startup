@@ -1,0 +1,83 @@
+{# R-60 status and dates (docs/ux/batch2-design-notes.md UX-60.1-60.6). Renders the `view` dict of
+   disputes.rules.status.check_status. Strict CSP: no inline styling, no inline script; colour always
+   paired with words. The timeline is server-rendered SVG, aria-hidden, geometry copied from the view;
+   every fact in it is also in the table. No control on this page changes the date of first delinquency.
+   Usage: {% from "_status_section.html" import status_section %}{{ status_section(s) }} #}
+{% macro evlinks(ids) %}{% for e in ids %}<a href="#ev-{{ e }}" class="evref">{{ e }}</a>{% if not loop.last %} {% endif %}{% else %}—{% endfor %}{% endmacro %}
+
+{% macro result_chip(r, manual_href) %}
+{% if r.result == 'MATCH' %}<span class="chip res-chip-neutral">{{ r.result_words }}</span>
+{% elif r.result == 'MISMATCH' %}<span class="chip res-chip-amber" data-testid="status-differs">{{ r.result_words }}</span>
+{% else %}<span class="chip res-chip-missing">{{ r.result_words }}</span> <a href="{{ manual_href }}">Add a manual step</a>{% endif %}
+{% endmacro %}
+
+{% macro field_row(r, s, manual_href, with_cycle=false) %}
+<tr id="{{ r.anchor }}" class="st-row st-{{ r.result | lower }}{{ ' st-dofd' if r.is_dofd }}" data-testid="status-row" data-field="{{ r.field }}" data-cycle="{{ r.cycle_month }}">
+  <th scope="row">{% if with_cycle %}{{ r.cycle_label }} {{ r.label | lower }}{% else %}{{ r.label }}{% endif %}</th>
+  <td>{{ r.reported }}</td>
+  <td>{{ r.record }}{% if r.record_since %} <span class="small muted">{{ r.record_since }}</span>{% endif %}{% if r.detail and r.result == 'NO_DATA' %}<br><span class="small muted">{{ r.detail }}</span>{% endif %}</td>
+  <td>{{ result_chip(r, manual_href) }}</td>
+  <td class="mono small">{{ evlinks(r.evidence_ids) }}</td>
+</tr>
+{% if r.is_dofd and r.result == 'MISMATCH' %}
+<tr class="st-note st-note-dofd" data-testid="status-dofd-note"><td colspan="5"><span class="chip res-chip-amber">Supervisor and counsel</span> {{ s.dofd_note }}</td></tr>
+{% endif %}
+{% if r.field == 'account_status' and not with_cycle %}
+{% for p in s.policy_notes %}
+<tr class="st-note st-note-policy" data-testid="status-policy-note" data-event="{{ p.event }}"><td colspan="5"><span class="chip res-chip-amber">Policy event</span> {{ p.text }} <span class="small muted">{{ p.source }}</span> <span class="mono small">{{ evlinks(p.evidence_ids) }}</span> <code class="small">{{ p.rule_id }}</code></td></tr>
+{% endfor %}
+{% endif %}
+{% endmacro %}
+
+{% macro status_section(s, manual_href="#manual-step") %}
+<section class="panel st" id="status" data-testid="status-section" aria-labelledby="st-h">
+  <h2 id="st-h">Status and dates</h2>
+  <p class="st-headline" data-testid="status-headline">{{ s.headline }}</p>
+  <p class="small muted">{{ s.summary }}</p>
+  {% for c in s.claims %}
+  <blockquote class="st-quote" data-testid="status-claim-quote">&ldquo;{{ c.quote }}&rdquo; <span class="small muted">{{ c.claim_id }}, {{ c.source_id }}</span></blockquote>
+  <p class="small" data-testid="status-claim-summary">{{ c.our_record }}. {{ c.summary }}</p>
+  {% endfor %}
+
+  <table class="grid st-table" data-testid="status-table">
+    <thead><tr><th scope="col">Field</th><th scope="col">{{ s.column_reported }}</th><th scope="col">Our record</th><th scope="col">Result</th><th scope="col">Evidence</th></tr></thead>
+    <tbody>
+    {% for r in s.rows %}{{ field_row(r, s, manual_href) }}{% endfor %}
+    </tbody>
+    {% if s.other_rows %}
+    <tbody data-testid="status-other-cycles">
+      <tr class="st-sub"><th scope="rowgroup" colspan="5">Other disputed cycles with a difference or no record</th></tr>
+      {% for r in s.other_rows %}{{ field_row(r, s, manual_href, true) }}{% endfor %}
+    </tbody>
+    {% endif %}
+  </table>
+  {% if s.matched_cycles_line %}<p class="small muted" data-testid="status-matched-cycles">{{ s.matched_cycles_line }}</p>{% endif %}
+
+  {% if s.timeline.months %}
+  {% set t = s.timeline %}
+  <figure class="st-tl-fig" data-testid="status-timeline">
+    <svg class="st-tl" aria-hidden="true" focusable="false" width="{{ t.width }}" height="{{ t.height }}" viewBox="0 0 {{ t.width }} {{ t.height }}">
+      {% for sh in t.shade %}<rect class="tl-shade" x="{{ sh.x }}" y="{{ sh.y }}" width="{{ sh.width }}" height="{{ sh.height }}"></rect>{% endfor %}
+      {% for lane in t.lanes %}
+      <text class="tl-lane" x="0" y="{{ lane.label_y }}">{{ lane.label }}</text>
+      {% for b in lane.bands %}
+      <rect class="{{ b.cls }}" x="{{ b.x }}" y="{{ b.y }}" width="{{ b.width }}" height="{{ b.height }}"></rect>
+      {% if b.inside %}<text class="tl-label" x="{{ b.label_x }}" y="{{ b.label_y }}">{{ b.label }}</text>{% endif %}
+      {% endfor %}
+      {% endfor %}
+      {% for k in t.ticks %}
+      <line class="{{ k.cls }}" x1="{{ k.x }}" x2="{{ k.x }}" y1="{{ k.y1 }}" y2="{{ k.y2 }}"></line>
+      <text class="tl-letter" x="{{ k.letter_x }}" y="{{ k.letter_y }}">{{ k.letter }}</text>
+      {% endfor %}
+      <line class="tl-axis" x1="{{ t.left }}" x2="{{ t.width - 8 }}" y1="{{ t.axis_y1 }}" y2="{{ t.axis_y1 }}"></line>
+      {% for a in t.axis %}{% if a.show %}<text class="tl-month" x="{{ a.x }}" y="{{ a.y }}">{{ a.text }}</text>{% endif %}{% endfor %}
+    </svg>
+    <figcaption class="small muted">Timeline of the disputed cycles: what we report (top) and our record (bottom). Marks: O opened, D first delinquency, C closed, P paid. Every value is in the table above.</figcaption>
+  </figure>
+  {% elif s.timeline.too_long %}
+  <p class="small muted" data-testid="status-timeline-too-long">The disputed period is too long to draw. Every value is in the table above.</p>
+  {% endif %}
+
+  <p class="small muted" data-testid="status-rules">Rules: <span class="mono">{{ s.rule_ids | join(', ') if s.rule_ids else 'no escalation' }}</span>. {{ s.placeholder_footer }}</p>
+</section>
+{% endmacro %}

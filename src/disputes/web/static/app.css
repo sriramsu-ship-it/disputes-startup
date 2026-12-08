@@ -371,3 +371,25 @@ tr.alert-row.is-blocked-data td:first-child { box-shadow: inset 4px 0 0 var(--fr
 .bal-table tr.bal-differs td, .bal-table tr.bal-differs th { color: var(--atrisk); }
 .bal-fold details summary { cursor: pointer; color: var(--teal); }
 .bal-pastdue { margin-top: .8rem; max-width: 36rem; }
+
+/* R-60 account status (docs/ux/batch2-design-notes.md UX-60.1-60.6) */
+.st-headline { font-weight: 600; margin: 0 0 .6rem; }
+.st-quote { font-family: var(--serif); font-style: italic; margin: .3rem 0 .2rem; padding-left: .8rem; border-left: 3px solid var(--rule); }
+.st-table tbody th[scope="row"] { font-weight: 400; text-align: left; }
+.st-table tr.st-mismatch th, .st-table tr.st-mismatch td { color: var(--atrisk); }
+.st-table tr.st-note td { background: var(--atrisk-bg); color: var(--atrisk); font-size: .9rem; }
+.st-table tr.st-sub th { font-weight: 600; background: var(--wash); text-align: left; }
+.st-tl-fig { margin: .8rem 0 0; overflow-x: auto; }
+.st-tl { display: block; font-family: var(--sans); font-size: 11px; }
+.st-tl .tl-shade { fill: var(--wash); }
+.st-tl .tl-lane, .st-tl .tl-month, .st-tl .tl-letter { fill: var(--ink-2); }
+.st-tl .tl-label { fill: var(--ink); }
+.st-tl .tl-band { stroke: var(--ink-2); stroke-width: 1; }
+.st-tl .tl-neutral { fill: var(--teal-2); }
+.st-tl .tl-amber { fill: var(--atrisk-bg); stroke: var(--atrisk); }
+.st-tl .tl-outline { fill: var(--paper); }
+.st-tl .tl-red { fill: var(--breached-bg); stroke: var(--breached); }
+.st-tl .tl-none { fill: transparent; stroke-dasharray: 3 2; }
+.st-tl .tl-tick { stroke: var(--ink); stroke-width: 1.5; }
+.st-tl .tl-tick-differs { stroke: var(--atrisk); stroke-width: 2.5; }
+.st-tl .tl-axis { stroke: var(--rule); }
