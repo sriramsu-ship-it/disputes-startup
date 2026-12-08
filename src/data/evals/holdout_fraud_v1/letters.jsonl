@@ -1,0 +1,60 @@
+{"id": "HF-001", "label": "FRAUD", "text": "I have never had an account with your company. Somebody opened this card using my information and I only found out when my credit score dropped.", "synthetic": true}
+{"id": "HF-002", "label": "FRAUD", "text": "This loan is not mine. I was living overseas when it was opened and I have never applied for credit with you.", "synthetic": true}
+{"id": "HF-003", "label": "FRAUD", "text": "Someone used my name and old address to get this account. I filed a police report last month and a copy is attached.", "synthetic": true}
+{"id": "HF-004", "label": "FRAUD", "text": "I don't recognize this account at all. I never signed anything with this lender and I want it taken off my report.", "synthetic": true}
+{"id": "HF-005", "label": "FRAUD", "text": "My ex-partner opened this card in my name without telling me. I never agreed to it and never used it.", "synthetic": true}
+{"id": "HF-006", "label": "FRAUD", "text": "There is an account on my report from your bank that I never opened. I believe my wallet was stolen in March and this started after that.", "synthetic": true}
+{"id": "HF-007", "label": "FRAUD", "text": "I received a collection letter for a debt I knew nothing about. I have never been your customer.", "synthetic": true}
+{"id": "HF-008", "label": "FRAUD", "text": "The FTC gave me an identity theft report number and I've included it. This tradeline is one of the fraudulent accounts listed.", "synthetic": true}
+{"id": "HF-009", "label": "FRAUD", "text": "I was a victim of a data breach and since then several accounts have been opened. This is one of them. Please block it.", "synthetic": true}
+{"id": "HF-010", "label": "FRAUD", "text": "None of the charges or the account itself belong to me. A family member got hold of my social security number.", "synthetic": true}
+{"id": "HF-011", "label": "FRAUD", "text": "I've never been to the store where this card was apparently applied for. I live three states away. This is fraud.", "synthetic": true}
+{"id": "HF-012", "label": "FRAUD", "text": "Please investigate: this account was opened with a phone number and email that are not mine.", "synthetic": true}
+{"id": "HF-013", "label": "FRAUD", "text": "I am disputing this because it was opened by an imposter. My bank already confirmed fraud on my checking account the same week.", "synthetic": true}
+{"id": "HF-014", "label": "FRAUD", "text": "Somebody pretended to be me online and was approved for this loan. I never got a single statement.", "synthetic": true}
+{"id": "HF-015", "label": "FRAUD", "text": "Someone with access to my documents opened this account pretending to be me. It is not mine and I never applied.", "synthetic": true}
+{"id": "HF-016", "label": "FRAUD", "text": "My mail was being stolen last year and I now see an account I did not open. I want this removed and the account closed.", "synthetic": true}
+{"id": "HF-017", "label": "FRAUD", "text": "I did not apply for this credit line. The application must have been made by someone who had my personal details.", "synthetic": true}
+{"id": "HF-018", "label": "FRAUD", "text": "A credit card was taken out under my identity. I have a case number from the local police department.", "synthetic": true}
+{"id": "HF-019", "label": "FRAUD", "text": "I froze my credit in January but this account shows as opened in February. It is not something I did.", "synthetic": true}
+{"id": "HF-020", "label": "FRAUD", "text": "I am the victim here. Someone got approved for an auto loan using my information. I don't own that car.", "synthetic": true}
+{"id": "HF-021", "label": "FRAUD", "text": "I want this fraudulent account deleted. I never had a relationship with this company.", "synthetic": true}
+{"id": "HF-022", "label": "FRAUD", "text": "This is not my debt. My identity was compromised and the person who did it is now being prosecuted.", "synthetic": true}
+{"id": "HF-023", "label": "FRAUD", "text": "Account opened without my knowledge or consent. I have attached my identity theft affidavit.", "synthetic": true}
+{"id": "HF-024", "label": "FRAUD", "text": "I just found this on my report. I have no idea who opened it but it wasn't me.", "synthetic": true}
+{"id": "HF-025", "label": "FRAUD", "text": "Someone forged my signature on the paperwork for this account. I can provide a sample of my real signature.", "synthetic": true}
+{"id": "HF-026", "label": "FRAUD", "text": "This is a stolen identity account. Please also tell the other bureaus.", "synthetic": true}
+{"id": "HF-027", "label": "FRAUD", "text": "My elderly father's caregiver used my details to open cards. This is one of them, it is not mine.", "synthetic": true}
+{"id": "HF-028", "label": "FRAUD", "text": "I've never received any card or loan from you. The address on this account is not one I have ever lived at.", "synthetic": true}
+{"id": "HF-029", "label": "FRAUD", "text": "The account was opened while I was in the hospital and could not have applied for anything. It is fraud.", "synthetic": true}
+{"id": "HF-030", "label": "FRAUD", "text": "Unauthorized account. I want an identity theft block placed on it.", "synthetic": true}
+{"id": "HF-031", "label": "FRAUD", "text": "Whoever opened this used a fake employer and my real SSN. I am attaching my pay stubs to show where I actually work.", "synthetic": true}
+{"id": "HF-032", "label": "FRAUD", "text": "I reported this to your fraud department twice and they said they'd close it, but it is still being reported against me. It was never mine.", "synthetic": true}
+{"id": "HF-033", "label": "FRAUD", "text": "I am a minor's parent writing on behalf of my 17 year old. This account cannot be his, he has never applied for credit.", "synthetic": true}
+{"id": "HF-034", "label": "FRAUD", "text": "I discovered that someone in my apartment building took my mail and opened this account. Not mine.", "synthetic": true}
+{"id": "HF-035", "label": "FRAUD", "text": "This account was created by a scammer who called me pretending to be from my bank. I never agreed to open anything.", "synthetic": true}
+{"id": "HF-036", "label": "FRAUD", "text": "Please remove. Opened fraudulently. Not my account. I have never done business with this lender.", "synthetic": true}
+{"id": "HN-001", "label": "NOT_FRAUD", "text": "I did not authorize the card payment to be late. I set up autopay and your system failed to take it in June.", "synthetic": true}
+{"id": "HN-002", "label": "NOT_FRAUD", "text": "I made my May payment on time. Your records show it as 30 days late, which is wrong. I have my bank statement.", "synthetic": true}
+{"id": "HN-003", "label": "NOT_FRAUD", "text": "The balance shown is too high. I paid $400 on the 3rd and it is not reflected.", "synthetic": true}
+{"id": "HN-004", "label": "NOT_FRAUD", "text": "This account was closed at my request in 2024 but still shows as open.", "synthetic": true}
+{"id": "HN-005", "label": "NOT_FRAUD", "text": "I was on a hardship plan in March and April. You agreed not to report me late for those months.", "synthetic": true}
+{"id": "HN-006", "label": "NOT_FRAUD", "text": "I don't recognize the late fee on my statement, but the account is mine. The late mark for July is wrong because I paid on the 28th.", "synthetic": true}
+{"id": "HN-007", "label": "NOT_FRAUD", "text": "My payment was returned because the bank changed its routing number, not because of me. Please correct the late payment.", "synthetic": true}
+{"id": "HN-008", "label": "NOT_FRAUD", "text": "The account is mine but it says charged off. I settled it and have the settlement letter.", "synthetic": true}
+{"id": "HN-009", "label": "NOT_FRAUD", "text": "I never missed a payment on this loan. Every month from January to August was paid on time.", "synthetic": true}
+{"id": "HN-010", "label": "NOT_FRAUD", "text": "Someone at your call center told me the late payment would be removed. It has not been.", "synthetic": true}
+{"id": "HN-011", "label": "NOT_FRAUD", "text": "I authorized a skip-a-payment in December. It should not count as late.", "synthetic": true}
+{"id": "HN-012", "label": "NOT_FRAUD", "text": "This is my account, but the date opened is wrong. I opened it in 2019, not 2021.", "synthetic": true}
+{"id": "HN-013", "label": "NOT_FRAUD", "text": "The balance is reported as $2,300 but my last statement says $1,850.", "synthetic": true}
+{"id": "HN-014", "label": "NOT_FRAUD", "text": "I was not 60 days late. I was 30 days late once in October and caught up the next month.", "synthetic": true}
+{"id": "HN-015", "label": "NOT_FRAUD", "text": "You reported my account as delinquent while I was deployed with the military. I had a deferment.", "synthetic": true}
+{"id": "HN-016", "label": "NOT_FRAUD", "text": "I paid this account in full last spring. It should say paid, not past due.", "synthetic": true}
+{"id": "HN-017", "label": "NOT_FRAUD", "text": "I did not authorize the increase in my credit limit, but my dispute is about the late payment in September which is wrong.", "synthetic": true}
+{"id": "HN-018", "label": "NOT_FRAUD", "text": "The account is mine. The payment history shows a late payment in a month when the account had a zero balance.", "synthetic": true}
+{"id": "HN-019", "label": "NOT_FRAUD", "text": "My statement was sent to my old address so I paid a few days late. Please remove the late mark as a goodwill adjustment.", "synthetic": true}
+{"id": "HN-020", "label": "NOT_FRAUD", "text": "I never received the bill for March because of a mail delay, but I paid as soon as I found out. Please correct the late payment.", "synthetic": true}
+{"id": "HN-021", "label": "NOT_FRAUD", "text": "The amount past due is wrong. I owe nothing past due as of my last statement.", "synthetic": true}
+{"id": "HN-022", "label": "NOT_FRAUD", "text": "I am disputing the 90 days late status. I was never more than 30 days behind.", "synthetic": true}
+{"id": "HN-023", "label": "NOT_FRAUD", "text": "This account shows two late payments but I have confirmation numbers for both payments on the due date.", "synthetic": true}
+{"id": "HN-024", "label": "NOT_FRAUD", "text": "The fraud alert I placed is unrelated. This dispute is only about the payment in April being reported late when it was on time.", "synthetic": true}
