@@ -256,9 +256,12 @@ def test_external_fraud_holdout_line_shows_next_to_b4_and_is_not_a_floor(conn, s
     conn.commit()
     data = json.loads(ho.read_text())["metrics"]
     h = login(TestClient(app_factory()), seeded, "u-sup1").get("/ops/quality").text
-    line = htmlmod.unescape(re.sub(r"<[^>]+>", "", re.search(r'data-testid="external-holdout">(.*?)</p>', h, re.S).group(1)))
+    block = htmlmod.unescape(re.sub(r"<[^>]+>", " ", re.search(r'data-testid="external-holdout"[^>]*>(.*?)</section>', h, re.S).group(1)))
+    block = re.sub(r"\s+", " ", block)
     r, f = data["HF_fraud_routed_out"], data["HF_false_fraud_route"]
-    assert f"caught {r['k']} of {r['n']}" in line and f"{f['k']} of {f['n']}" in line and "not a floor" in line
+    assert "Check on letters written outside the test generator (not a floor)" in block
+    assert f"Identity-theft letters caught {r['k']} of {r['n']}" in block and f"{f['k']} of {f['n']}" in block
+    assert "B4 overstates" in block and "holdout dataset holdout_fraud_v1" in h
     assert "HF" not in [m["code"] for m in quality.MEASURES]          # never counted against the floors
     with pytest.raises(quality.QualityImportError):
         quality.build_record(json.loads(T1.read_text()), None, json.loads(ho.read_text()))   # other code version
