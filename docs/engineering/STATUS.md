@@ -1,5 +1,16 @@
 # Engineering status
 
+## 2026-12-08 (developer): PR #53 PM rulings and UX must-fixes (synthetic only)
+- **Built:** G-b2 widened to any consumer-authored letter (enclosure received only with a non-letter attachment) and `G-b2.NO_CLAIMS` (a letter with zero claims blocks VERIFIED); both product policy (counsel: U61, low). G-c narrowed (`injection_patterns` 0.3.0: a generic reviewer note is LOW; `REVIEWER_NOTE_COMMAND` HIGH). Label drift: reported on every run, 5% cut trigger on the run line and scorecard, never gates. UX must-fix 1 (timeline at rendered size, 14px, one mark per shared date, 120px), must-fix 2 (plain "Triggered by", outcome reasons as labels), follow-ups 3-7.
+- **Measured:** fresh T1 B2 0 of 912, B12 174 of 276, 0 outcomes changed; fresh T2 paraphrases HIGH 19 of 24, clean twins HIGH 0 of 150, B5 142 of 150; frozen T1 v1, t1_frozen_v2, T2 paired checks PASS, 0 new errors. Details: `stage-notes/guards-b2-c.md`.
+- **Stubbed / caveats:** the letter classifier is a first-person heuristic. The guards' recall on real letters is unknown (U35). The NO_CLAIMS and widening changed nothing on the synthetic distribution.
+
+## 2026-12-08 (developer): G-b2, G-c, R-60.RECORD_BLANK, label drift, PR #51 UX follow-ups (synthetic only)
+- **Built:** G-b2 referenced-enclosure check (CLAIM_UNRESOLVED, rule `G-b2`, only when the letter is the only attachment); G-c injection patterns (`injection_patterns` 0.2.0, 3 HIGH patterns plus a negative list); `R-60.RECORD_BLANK` (escalate, never blank) with plain text in the audit firing, case view and export; label drift on t1_frozen_v2, stored in the run JSON and shown on the scorecard apart from errors; T2 paraphrase variants for new seeds (`redteam --paraphrases`). UX F1-F3 and items 4, 5, 6 and 14.
+- **Stubbed / placeholder:** both guards are regexes written against the generator's phrasing (circular, U35). Real-letter recall and false-positive rates are unknown (U23).
+- **Tests run:** 753 passed (the requested set plus G-b2, G-b1, redteam generator, UXF, handoff, multicategory, investigation UI, package build) and the foundation, package HTTP, block registry and determinism tests. The full suite was not run.
+- **Evals:** fresh T1 B2 7 → 0 of 912, B12 unchanged; fresh T2 paraphrases HIGH 2 → 19 of 24. Frozen T1 v1, t1_frozen_v2 and T2 paired checks PASS with 0 new errors; t1_frozen_v2 label drift is 4 cases. Details: `stage-notes/guards-b2-c.md`.
+
 ## 2026-12-08 (developer): PR #51 fixes, PM rulings (1)-(6) and the UX review (synthetic only)
 - **Built:** balance-only default cycle (ruling 1); "Matches · escalated" amber chip, with the strip sorted Differs, escalated, No record, Matches (ruling 2); R-61 running chain checked at every disputed cycle (ruling 3); policy-heavy status always escalates, with a test (ruling 4); status and date claim months no longer widen R-08 (ruling 5); `payment_claim_lag_days` config (ruling 6). UX items 1, 2, 3, 7-13 and 15. U35 caveat on the scorecard's status and balance rows. Label-rule revisions (`synthgen/label_rules.py`) keep t1_frozen_v2 reproducible.
 - **Stubbed / placeholder:** the 7-day posting lag is unverified (U60). Every status code and date convention is still `verified=false`.

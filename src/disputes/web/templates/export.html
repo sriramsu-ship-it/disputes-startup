@@ -4,6 +4,7 @@
 {% from "_package_macros.html" import head_assets, demo_band, outcome_label, finding_label, dash, sentence_sources, month_table %}
 {% from "_status_export.html" import status_export %}
 {% from "_balance_export.html" import balance_export %}
+{% from "_evidence_words.html" import ev_ids %}
 {% set s = ex.summary %}
 {% set c = ex.case %}
 {% set base = ('/client/cases/' ~ c.case_id) if ex.audience == 'client' else ('/ops/t/' ~ c.tenant_id ~ '/cases/' ~ c.case_id) %}
@@ -129,19 +130,19 @@
 <section><h2>Month by month</h2>{% if ex.payment_history_investigated is sameas false %}
 <p class="small muted" data-testid="export-ph-not-investigated">Payment history was not an investigated category for this case. The month comparison below was computed and stored but did not decide the outcome.</p>{% endif %}
 <table class="t compact"><thead><tr><th scope="col">Month</th><th scope="col">Days past due (system of record)</th><th scope="col">Expected rating</th><th scope="col">Reported rating</th><th scope="col">Result</th><th scope="col">Evidence</th></tr></thead>
-<tbody>{% for m in (ex.comparison_rows if ex.comparison_rows is defined else ex.comparison) %}<tr class="{{ 'changed' if m.result == 'MISMATCH' else '' }}" data-testid="export-month-row"><td>{{ m.month }}</td><td class="num">{{ dash(m.dpd) }}</td><td>{{ m.expected_words or dash(m.expected_rating) }}{% if m.expected_rating %} (placeholder){% endif %}</td><td>{{ m.reported_words or dash(m.reported_rating) }}{% if m.reported_rating %} (placeholder){% endif %}</td><td>{{ m.result_words or m.result }}</td><td class="mono small">{{ m.evidence_ids | join(', ') }}</td></tr>{% else %}<tr><td colspan="6" class="muted">None.</td></tr>{% endfor %}</tbody></table>
+<tbody>{% for m in (ex.comparison_rows if ex.comparison_rows is defined else ex.comparison) %}<tr class="{{ 'changed' if m.result == 'MISMATCH' else '' }}" data-testid="export-month-row"><td>{{ m.month }}</td><td class="num">{{ dash(m.dpd) }}</td><td>{{ m.expected_words or dash(m.expected_rating) }}{% if m.expected_rating %} (placeholder){% endif %}</td><td>{{ m.reported_words or dash(m.reported_rating) }}{% if m.reported_rating %} (placeholder){% endif %}</td><td>{{ m.result_words or m.result }}</td><td class="mono small ev-col">{{ ev_ids(m.evidence_ids) }}</td></tr>{% else %}<tr><td colspan="6" class="muted">None.</td></tr>{% endfor %}</tbody></table>
 <p class="small muted">Rating labels are placeholders (payment_rating_map, unverified), not Metro 2 values; the JSON keeps the codes.</p></section>
 {% if ex.status %}{{ status_export(ex.status) }}{% endif %}
 {% if ex.balance %}{{ balance_export(ex.balance) }}{% endif %}
 
 <section><h2>Claims, quotes and findings</h2>
 <table class="t compact"><thead><tr><th scope="col">Claim</th><th scope="col">Quote and location</th><th scope="col">Finding</th><th scope="col">Evidence or reason</th></tr></thead>
-<tbody>{% for k in ex.claims %}<tr><td><span class="mono">{{ k.claim_id }}</span> {{ k.text }}<div class="small muted">{{ k.claim_type }}{% if k.months %}, {{ k.months | join(', ') }}{% endif %}</div></td><td>&ldquo;{{ k.quote }}&rdquo; <span class="mono small">{{ k.source_id }} {{ k.span }}</span></td><td>{{ finding_label(k.finding) }} <span class="mono small">({{ k.finding_source or 'invalid' }}{% if k.finding_source == 'HUMAN' %}; system said {{ k.system_finding or 'none' }}{% endif %})</span></td><td class="small"><span class="mono">{{ k.evidence_ids | join(', ') }}</span> {{ k.reason }}</td></tr>{% else %}<tr><td colspan="4" class="muted">None.</td></tr>{% endfor %}</tbody></table></section>
+<tbody>{% for k in ex.claims %}<tr><td><span class="mono">{{ k.claim_id }}</span> {{ k.text }}<div class="small muted">{{ k.claim_type }}{% if k.months %}, {{ k.months | join(', ') }}{% endif %}</div></td><td>&ldquo;{{ k.quote }}&rdquo; <span class="mono small">{{ k.source_id }} {{ k.span }}</span></td><td>{{ finding_label(k.finding) }} <span class="small muted" title="{{ k.finding_source or 'none' }}">({% if k.finding_source %}{{ k.finding_source | code_words }}{% else %}no valid finding{% endif %}{% if k.finding_source == 'HUMAN' %}; the system said: {{ finding_label(k.system_finding) | lower }}{% endif %})</span></td><td class="small"><span class="mono">{{ k.evidence_ids | join(', ') }}</span> {{ k.reason | plain }}</td></tr>{% else %}<tr><td colspan="4" class="muted">None.</td></tr>{% endfor %}</tbody></table></section>
 
 <section><h2>Decision and rule firings</h2>
-{% if ex.decision %}<p class="small">Proposed outcome <span class="mono">{{ ex.decision.outcome }}</span>, rules version <span class="mono">{{ ex.decision.rules_version }}</span>.</p>
+{% if ex.decision %}<p class="small" data-testid="export-proposed-outcome">Proposed outcome: <strong title="{{ ex.decision.outcome }}">{{ ex.decision.outcome | code_words }}</strong>, rules version <span class="mono">{{ ex.decision.rules_version }}</span>.</p>
 <table class="t compact"><thead><tr><th scope="col">Rule ID</th><th scope="col">Version</th><th scope="col">Result</th><th scope="col">Evidence</th><th scope="col">Detail</th></tr></thead>
-<tbody>{% for f in ex.decision.firings %}<tr><td class="mono">{{ f.rule_id }}</td><td class="mono">{{ f.rule_version }}</td><td>{{ f.result }}</td><td class="mono small">{{ f.evidence_ids | join(', ') }}</td><td class="small">{{ f.detail }}</td></tr>{% endfor %}</tbody></table>
+<tbody>{% for f in ex.decision.firings %}<tr><td class="mono">{{ f.rule_id }}</td><td class="mono">{{ f.rule_version }}</td><td title="{{ f.result }}" data-testid="export-firing-result">{{ f.result | code_words }}</td><td class="mono small">{{ f.evidence_ids | join(', ') }}</td><td class="small">{{ f.detail }}</td></tr>{% endfor %}</tbody></table>
 <pre class="json">{{ ex.decision | tojson_pretty }}</pre>{% else %}<p class="muted">No decision recorded.</p>{% endif %}</section>
 
 <section><h2>Draft versions</h2>

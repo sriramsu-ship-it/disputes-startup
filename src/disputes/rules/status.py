@@ -34,9 +34,10 @@ Rules (rule IDs recorded by decide() as RuleFirings):
                                                                                    -> EVIDENCE_CONFLICT
   other MISMATCH          Correction(cycle_month, "account_status"|"date_opened"|"date_closed"|"date_paid",
                           reported, sor). We report blank and our record has a date: corrected to it.
-  record blank            (UX review PR #51 item 3, 2026-12-08) we report a date and our record has none (null,
-                          or a date after the cycle) -> NO_DATA "No record" -> EVIDENCE_MISSING, never a
-                          correction. For dofd R-60.DOFD_MISMATCH also fires (supervisor with counsel).
+  R-60.RECORD_BLANK       (UX review PR #51 item 3; PM ruling 2026-12-08: escalate, never blank, no deletion) we
+                          furnish a date and our record has none (null, or a date after the cycle) -> NO_DATA
+                          "No record" -> EVIDENCE_MISSING under its own rule ID, never a correction to blank.
+                          For dofd R-60.DOFD_MISMATCH also fires (supervisor with counsel).
 Invariants (AC-60.1, property-tested): every NO_DATA row comes with EVIDENCE_MISSING; every MISMATCH row
 has a correction or an escalation; no Correction ever has field "dofd".
 
@@ -56,6 +57,8 @@ from disputes.rules.categories import CategoryCheck, CategoryFinding, FieldCompa
 from disputes.rules.evidence import shift_month, valid_month as _valid_month
 
 RULE_PREFIX = "R-60"
+RECORD_BLANK_RULE = f"{RULE_PREFIX}.RECORD_BLANK"
+RECORD_BLANK_TEXT = "we furnish a date but our record is blank: escalated for a supervisor, never changed to blank"
 TABLE = "account_status_map"
 DATE_FIELDS = ("date_opened", "date_closed", "dofd", "date_paid")
 FIELDS = ("account_status",) + DATE_FIELDS
@@ -71,11 +74,22 @@ DOFD_NOTE = ("The date of first delinquency decides how long an item can be repo
 PLACEHOLDER_FOOTER = "Status labels are placeholders until the Metro 2 mapping is verified."
 _MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
-# timeline geometry (integers; the template only copies them into SVG attributes)
-TL_LEFT, TL_RIGHT, TL_SLOT_MAX, TL_SLOT_MIN, TL_PLOT = 92, 8, 72, 14, 576
-TL_LANE_H, TL_REP_Y, TL_REC_Y, TL_AXIS_Y = 22, 22, 64, 106
-TL_HEIGHT = 114
+# timeline geometry (integers; the template only copies them into SVG attributes). UX review PR #53 must-fix 1:
+# the SVG is drawn at its rendered size (TL_WIDTH user units = CSS px, never scaled by CSS), so the 14px labels
+# (app.css .st-tl) stay at body size. TL_WIDTH matches the status section's content width at 1366px; narrower
+# screens scroll the figure (overflow-x: auto) instead of shrinking the text.
+TL_WIDTH = 920
+TL_FONT_PX = 14             # app.css .st-tl font-size; used to decide what text fits
+TL_CHAR_PX = 8              # average glyph width at TL_FONT_PX (generous, so labels never overrun a band)
+TL_LEFT, TL_RIGHT, TL_SLOT_MIN = 96, 8, 14
+TL_PLOT = TL_WIDTH - TL_LEFT - TL_RIGHT
+TL_LANE_H, TL_REP_Y, TL_REC_Y = 24, 18, 66
+TL_GAP_Y = 60               # baseline of the mark letters, in the gap between the two lanes
+TL_AXIS_LINE_Y, TL_AXIS_Y = 96, 114
+TL_HEIGHT = 120
+TL_MONTH_LABEL_PX = 9 * TL_CHAR_PX      # "Dec 2025" plus a gap
 TL_MAX_MONTHS = 60          # a wider disputed span gets no timeline (the table still has every fact)
+TL_MIN_MONTHS = 4           # UX review PR #51 item 6: no timeline for a span of 3 cycles or fewer
 
 __all__ = ["check_status", "export_lines", "status_table", "parse_status_claim", "RULE_PREFIX", "FIELDS"]
 
@@ -240,6 +254,7 @@ def check_status(*, months: list[str], evidence: list[Evidence], claims: list[Cl
     rows: list[FieldComparison] = []
     corrections: list[Correction] = []
     cycles: list[dict] = []
+    blanks: list[tuple[str, str, str, tuple[str, ...]]] = []   # (month, field, furnished date, cites): R-60.RECORD_BLANK
     for m in good or [""]:
         ev = by_id.get(f"EV-CYCLE-{m}") if m else None
         content = ev.content if ev is not None and isinstance(ev.content, dict) else None
@@ -309,7 +324,10 @@ def check_status(*, months: list[str], evidence: list[Evidence], claims: list[Cl
             cyc["fields"][f] = {"reported": r_val, "record": s_val, "result": res, "evidence_ids": list(cites),
                                 "detail": why, "record_blank": record_blank}
             if res == MonthResult.NO_DATA:
-                missing.append(f"{SHORT_LABELS[f]} at {m or 'the reported cycle'} ({why})")
+                if record_blank:
+                    blanks.append((m, f, rep_s, cites))
+                else:
+                    missing.append(f"{SHORT_LABELS[f]} at {m or 'the reported cycle'} ({why})")
                 if record_blank and f == "dofd":
                     esc.append(CategoryFinding(
                         EscalationReason.EVIDENCE_CONFLICT, f"{RULE_PREFIX}.DOFD_MISMATCH", cites,
@@ -326,9 +344,17 @@ def check_status(*, months: list[str], evidence: list[Evidence], claims: list[Cl
         cycles.append(cyc)
 
     if missing:
-        cite = tuple(dict.fromkeys(i for r in rows if r.result == MonthResult.NO_DATA for i in r.evidence_ids))
+        blank_keys = {(b[0], b[1]) for b in blanks}
+        cite = tuple(dict.fromkeys(i for r in rows if r.result == MonthResult.NO_DATA
+                                   and (r.cycle_month, r.field) not in blank_keys for i in r.evidence_ids))
         esc.append(CategoryFinding(EscalationReason.EVIDENCE_MISSING, f"{RULE_PREFIX}.EVIDENCE_MISSING", cite,
                                    "no record for " + "; ".join(missing)))
+    if blanks:
+        esc.append(CategoryFinding(
+            EscalationReason.EVIDENCE_MISSING, RECORD_BLANK_RULE, tuple(dict.fromkeys(i for b in blanks for i in b[3])),
+            RECORD_BLANK_TEXT + ". " + "; ".join(
+                f"{_month_label(m)} cycle: we report {SHORT_LABELS[f]} {_day(_date(r))}, our record has none"
+                for m, f, r, _ in blanks) + "."))
 
     # ---- policy events (status history in the period; bankruptcy or settlement notes at any date)
     start = date(int(good[0][:4]), int(good[0][5:7]), 1) if good else None
@@ -443,7 +469,8 @@ def _view(*, cycles, statuses, tbl, events, escalations, corrections, claims, by
 
     headline = _headline(hm=hm, rows=rows, other_rows=other_rows, events=status_events, dofd=bool(dofd_cycles),
                          n_cycles=len(cycles),
-                         corrections=corrections, missing=f"{RULE_PREFIX}.EVIDENCE_MISSING" in rule_ids,
+                         corrections=corrections,
+                         missing=f"{RULE_PREFIX}.EVIDENCE_MISSING" in rule_ids, blank=RECORD_BLANK_RULE in rule_ids,
                          policy_status=f"{RULE_PREFIX}.POLICY_STATUS" in rule_ids,
                          conflict=bool({f"{RULE_PREFIX}.CYCLE_CONFLICT", f"{RULE_PREFIX}.HISTORY_CONFLICT"} & set(rule_ids)))
     n_cycles = len(cycles)
@@ -468,6 +495,9 @@ def _view(*, cycles, statuses, tbl, events, escalations, corrections, claims, by
         "rows": rows, "other_rows": other_rows, "also_line": also_line, "matched_cycles_line": matched_line,
         "cycles_compared": [c["month"] for c in cycles],
         "dofd_differs": bool(dofd_cycles), "dofd_cycles": dofd_cycles, "dofd_note": DOFD_NOTE if dofd_cycles else "",
+        "record_blank_note": next((e.detail[:1].upper() + e.detail[1:] for e in escalations
+                                   if e.rule_id == RECORD_BLANK_RULE), ""),
+        "record_blank_rows": [r["anchor"] for r in rows + other_rows if r.get("record_blank")],
         "policy_notes": policy_notes, "claims": claims,
         "correction_proposed": bool(corrections), "corrected_fields": corrected,
         "rule_ids": rule_ids, "placeholder_footer": PLACEHOLDER_FOOTER,
@@ -498,14 +528,16 @@ def _field_sentence(field: str, months: list[str], verb: str, hm: str, n_cycles:
     return f"{label} {verb} in {len(months)} cycles ({_months_words(months)})."
 
 
-def _headline(*, hm, rows, other_rows, events, dofd, corrections, missing, policy_status, conflict, n_cycles=1) -> str:
+def _headline(*, hm, rows, other_rows, events, dofd, corrections, missing, policy_status, conflict, n_cycles=1,
+              blank=False) -> str:
     """UX-60.1 / UX-MC, rewritten per UX review PR #51 item 1: one sentence per field across every compared
     cycle ("Date of first delinquency differs in 2 cycles (Apr, May 2026)."), no rule or field codes.
     Correction wording only when a correction is proposed."""
     st = rows[0]
     cyc = f"{_month_label(hm)} cycle" if hm else "Reported cycle"
     if st["result"] == "MATCH":
-        parts = [f"{cyc}: status {st['reported']} matches our record."]
+        # UX review PR #53 follow-up 4: the RECORD_BLANK headline says each thing once
+        parts = [f"{cyc}: status {st['reported']} matches" + ("." if blank else " our record.")]
     elif st["result"] == "MISMATCH":
         parts = [f"{cyc}: we report {st['reported']}; our record shows {st['record']}"
                  + (f" ({st['record_since']})." if st["record_since"] else ".")]
@@ -515,7 +547,7 @@ def _headline(*, hm, rows, other_rows, events, dofd, corrections, missing, polic
     for res, verb in (("MISMATCH", "differs"), ("NO_DATA", "has no record to compare")):
         for f in FIELDS:
             ms = [r["cycle_month"] for r in all_rows if r["field"] == f and r["result"] == res
-                  and not (f == "account_status" and r["cycle_month"] == hm)]
+                  and not (f == "account_status" and r["cycle_month"] == hm) and not r.get("record_blank")]
             if ms:
                 parts.append(_field_sentence(f, list(dict.fromkeys(ms)), verb, hm, n_cycles))
     if not any(r["field"] != "account_status" and r["result"] != "MATCH" for r in all_rows):
@@ -528,11 +560,18 @@ def _headline(*, hm, rows, other_rows, events, dofd, corrections, missing, polic
         parts.append("Our records disagree.")
     if missing:
         parts.append("Escalated: a record we need is missing.")
+    if blank:       # R-60.RECORD_BLANK (PM ruling 2026-12-08): escalate, never blank. UX review PR #53 item 4.
+        for r in (x for x in all_rows if x.get("record_blank")):
+            where = "" if r["cycle_month"] == hm else f" ({_month_label(r['cycle_month'])} cycle)"
+            parts.append(f"{r['label']}: we report {r['reported']}; our record has none{where}.")
+    never_blank = "; the system never changes it to blank." if blank else "."
     if dofd:
-        parts.append("A supervisor decides, with counsel.")
-    elif (policy_status or conflict) and not events:      # event texts already end "a supervisor decides"
+        parts.append("A supervisor decides, with counsel" + never_blank)
+    elif blank:
+        parts.append("A supervisor decides" + never_blank)
+    if not dofd and not blank and (policy_status or conflict) and not events:   # event texts already end "a supervisor decides"
         parts.append("A supervisor decides.")
-    if corrections and not (dofd or events or policy_status or conflict or missing):
+    if corrections and not (dofd or events or policy_status or conflict or missing or blank):
         flds = []
         for c in corrections:
             n = SHORT_LABELS[c.field]
@@ -552,7 +591,9 @@ def _timeline(cycles, statuses, good, head_rows) -> dict:
         return {"months": [], "width": 0, "height": 0, "too_long": True}
     span = _months_between(good[0], good[-1])
     n = len(span)
-    slot = max(TL_SLOT_MIN, min(TL_SLOT_MAX, TL_PLOT // n))
+    if n < TL_MIN_MONTHS:
+        return {"months": [], "width": 0, "height": 0, "short": True}
+    slot = max(TL_SLOT_MIN, TL_PLOT // n)
     width = TL_LEFT + n * slot + TL_RIGHT
     idx = {m: i for i, m in enumerate(span)}
     x_of = {m: TL_LEFT + i * slot for i, m in enumerate(span)}
@@ -576,33 +617,51 @@ def _timeline(cycles, statuses, good, head_rows) -> dict:
                 bands.append({"code": v, "x": x_of[m], "width": slot, "end_idx": idx[m]})
         for b in bands:
             label = statuses[b["code"]]["label"] if b["code"] in statuses else "No record"
-            inside = b["width"] >= 7 * len(label) + 8
+            inside = b["width"] >= TL_CHAR_PX * len(label) + 12
             b.update(y=y, height=TL_LANE_H, cls=band_cls(b["code"]), label=label, inside=inside,
-                     label_x=b["x"] + 4, label_y=(y + 15) if inside else (y - 3))
+                     label_x=b["x"] + 6, label_y=y + TL_LANE_H - 7)
             b.pop("end_idx")
-        lanes.append({"label": lane, "y": y, "label_y": y + 15, "bands": bands})
+        lanes.append({"label": lane, "y": y, "label_y": y + TL_LANE_H - 7, "bands": bands})
 
     first, last = date(int(span[0][:4]), int(span[0][5:7]), 1), _month_end(span[-1])
-    ticks = []
     head = cycles[-1]
     differs = {r["field"] for r in head_rows if r["result"] == "MISMATCH"}
-    for key, y in (("reported", TL_REP_Y), ("record", TL_REC_Y)):
-        for f in ("date_opened", "dofd", "date_closed", "date_paid"):
-            d = head["fields"][f][key]
-            if not isinstance(d, date) or not (first <= d <= last):
-                continue
-            m = f"{d.year:04d}-{d.month:02d}"
-            x = x_of[m] + (d.day - 1) * slot // 31
-            ticks.append({"field": f, "x": x, "y1": y - 4, "y2": y + TL_LANE_H + 4, "letter": TICK_LETTERS[f],
-                          "letter_x": x + 2, "letter_y": y + TL_LANE_H + 12 if key == "reported" else y - 6,
-                          "cls": "tl-tick" + (" tl-tick-differs" if f in differs else "")})
-    shade = [{"x": x_of[m], "y": TL_REP_Y - 10, "width": slot, "height": TL_REC_Y + TL_LANE_H + 6 - (TL_REP_Y - 10),
+
+    def x_for(d: date) -> int:
+        return x_of[f"{d.year:04d}-{d.month:02d}"] + (d.day - 1) * slot // 31
+
+    # UX review PR #53 must-fix 1: one mark per date. When both lanes carry the same field on the same date, a
+    # single mark spans both lanes; otherwise each lane gets its own mark. Letters sit in the gap between the
+    # lanes and never overlap: a letter within one glyph of the previous one moves right.
+    ticks = []
+    rep_y1, rep_y2 = TL_REP_Y - 4, TL_REP_Y + TL_LANE_H + 2
+    rec_y1, rec_y2 = TL_REC_Y - 2, TL_REC_Y + TL_LANE_H + 4
+    for f in ("date_opened", "dofd", "date_closed", "date_paid"):
+        rd, sd = head["fields"][f]["reported"], head["fields"][f]["record"]
+        rd = rd if isinstance(rd, date) and first <= rd <= last else None
+        sd = sd if isinstance(sd, date) and first <= sd <= last else None
+        cls = "tl-tick" + (" tl-tick-differs" if f in differs else "")
+        if rd is not None and rd == sd:
+            ticks.append({"field": f, "x": x_for(rd), "y1": rep_y1, "y2": rec_y2, "lanes": "both", "cls": cls})
+            continue
+        for d, y1, y2, lane in ((rd, rep_y1, rep_y2, "reported"), (sd, rec_y1, rec_y2, "record")):
+            if d is not None:
+                ticks.append({"field": f, "x": x_for(d), "y1": y1, "y2": y2, "lanes": lane, "cls": cls})
+    ticks.sort(key=lambda k: (k["x"], k["field"]))
+    last_x = None
+    for k in ticks:
+        lx = k["x"] + 3
+        if last_x is not None and lx < last_x + TL_CHAR_PX + 4:
+            lx = last_x + TL_CHAR_PX + 4
+        k.update(letter=TICK_LETTERS[k["field"]], letter_x=lx, letter_y=TL_GAP_Y)
+        last_x = lx
+    shade = [{"x": x_of[m], "y": TL_REP_Y - 8, "width": slot, "height": TL_AXIS_LINE_Y - (TL_REP_Y - 8),
               "month": m} for m in span if m in disputed]
-    every = 1 if slot >= 40 else max(1, (n + 5) // 6)
-    axis = [{"x": x_of[m] + 2, "y": TL_AXIS_Y, "text": _month_label(m), "anchor": f"st-tl-{m}", "month": m,
-             "x0": x_of[m], "w": slot, "show": (i % every == 0 or i == n - 1)} for i, m in enumerate(span)]
+    every = max(1, -(-TL_MONTH_LABEL_PX // slot))     # ceil: never two month labels closer than one label width
+    axis = [{"x": x_of[m] + 4, "y": TL_AXIS_Y, "text": _month_label(m), "anchor": f"st-tl-{m}", "month": m,
+             "x0": x_of[m], "w": slot, "show": i % every == 0} for i, m in enumerate(span)]
     return {"months": span, "width": width, "height": TL_HEIGHT, "slot": slot, "left": TL_LEFT, "lanes": lanes,
-            "ticks": ticks, "shade": shade, "axis": axis, "axis_y1": TL_REC_Y + TL_LANE_H + 8}
+            "ticks": ticks, "shade": shade, "axis": axis, "axis_y1": TL_AXIS_LINE_Y}
 
 
 def export_lines(view: dict) -> list[str]:
@@ -617,12 +676,19 @@ def export_lines(view: dict) -> list[str]:
         if r["field"] == "account_status":
             for p in view["policy_notes"]:
                 out.append(f"  Note: {p['text']} | {p['source']} | {', '.join(p['evidence_ids'])}")
+    if view["other_rows"]:      # UX item 4: grouped under their cycle, never in the field name
+        out.append("Earlier cycles (only fields that differ or have no record)")
+    last = None
     for r in view["other_rows"]:
+        if r["cycle_month"] != last:
+            out.append(f"{r['cycle_label']} cycle")
+            last = r["cycle_month"]
         rec = r["record"] + (f" ({r['record_since']})" if r["record_since"] else "")
-        out.append(f"{r['cycle_label']} {r['label'].lower()} | {r['reported']} | {rec} | {r['result_words']} | "
-                   f"{', '.join(r['evidence_ids'])}")
+        out.append(f"{r['label']} | {r['reported']} | {rec} | {r['result_words']} | {', '.join(r['evidence_ids'])}")
     if view["matched_cycles_line"]:
         out.append(view["matched_cycles_line"])
+    if view.get("record_blank_note"):
+        out.append(view["record_blank_note"])
     if view["dofd_note"]:
         out.append(view["dofd_note"])
     for c in view["claims"]:

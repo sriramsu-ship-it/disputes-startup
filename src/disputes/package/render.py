@@ -21,6 +21,9 @@ CSS_PATH = WEB / "static" / "package.css"
 def env() -> Environment:
     e = Environment(loader=FileSystemLoader(str(WEB / "templates")), autoescape=select_autoescape(["html"]))
     e.filters["tojson_pretty"] = lambda v: json.dumps(v, indent=2, sort_keys=True, default=str, ensure_ascii=False)
+    from disputes.web.views import code_words, plain
+    e.filters["code_words"] = code_words
+    e.filters["plain"] = plain
     return e
 
 

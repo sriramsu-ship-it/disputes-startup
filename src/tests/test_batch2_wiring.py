@@ -576,3 +576,23 @@ def test_client_portal_case_shows_balance_corrections_in_words(conn, pack, app_f
     assert r.status_code == 200 and "current balance: $" in r.text and "265982" not in r.text
     assert x.status_code == 200 and 'data-testid="export-balance"' in x.text
     assert " style=" not in r.text
+
+
+def test_f2_f3_policy_event_reason_in_plain_words(conn, seeded, tmp_path, app_factory):
+    """UX review PR #51 F2/F3: on a matches-escalated case the Decision panel names the policy event instead of
+    "Our records disagree", and the escalation list shows "Policy event" / "Settled <d Mon yyyy>" instead of the raw
+    EVIDENCE_CONFLICT chip and "SETTLED yyyy-mm-dd"; the code stays in the title attribute and the rule ID is shown."""
+    res, case = _run_stratum(conn, tmp_path, "st_settled_in_period", tag="F23")
+    with TestClient(app_factory()) as c:
+        login(c, seeded, "u-spec")
+        h = _html(c, res.case_id)
+    panel = h[h.index('data-testid="escalated-panel"'):]
+    panel = panel[:panel.index("</div>")]
+    m = re.search(r"<strong>A policy event needs a supervisor: settled (\d{1,2} [A-Z][a-z]{2} \d{4}), "
+                  r"inside the disputed period</strong>\.", panel)
+    assert m and "Our records disagree" not in panel and "SETTLED" not in panel
+    esc = h[h.index('data-testid="escalations"'):]
+    esc = esc[:esc.index("</ul>")]
+    assert 'title="EVIDENCE_CONFLICT" data-testid="escalation-chip">Policy event</span>' in esc
+    assert f'<strong data-testid="escalation-words">Settled {m.group(1)}</strong>' in esc
+    assert "R-60.POLICY_EVENT" in esc and not re.search(r"SETTLED \d{4}-\d{2}-\d{2}", esc)

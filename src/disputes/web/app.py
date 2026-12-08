@@ -178,6 +178,7 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
     templates.env.globals.update(label=views.label, mask_account=mask_account,
                                  reason_codes=act.REASON_CODES, month_words=views.month_words, rating_words=views.rating_words)
     templates.env.filters["plain"] = views.plain   # UX review of #42: no raw codes in detail lines
+    templates.env.filters["code_words"] = views.code_words   # UX review PR #53 item 6: export codes as words
     templates.env.filters["tojson_pretty"] = lambda v: json.dumps(v, indent=2, sort_keys=True, default=str,
                                                                   ensure_ascii=False)
     if not any(isinstance(f, PiiMaskingFilter) for f in req_log.filters):

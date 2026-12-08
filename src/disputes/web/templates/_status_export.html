@@ -3,24 +3,28 @@
    Renders the `view` dict of disputes.rules.status.check_status with package.css classes. No timeline (the
    table carries every fact). Usage in export.html:
    {% from "_status_export.html" import status_export %}{% if ex.status %}{{ status_export(ex.status) }}{% endif %} #}
+{% from "_evidence_words.html" import ev_ids %}
 {% macro status_export(s) %}
 <section aria-labelledby="st-x-h" data-testid="export-status">
 <h2 id="st-x-h">Status and dates</h2>
 <p data-testid="export-status-headline">{{ s.headline }}</p>
 {% for c in s.claims %}<p class="small">Consumer's claim {{ c.claim_id }} ({{ c.source_id }}): &ldquo;{{ c.quote }}&rdquo; {{ c.our_record }}. {{ c.summary }}</p>{% endfor %}
-<table class="t compact"><thead><tr><th scope="col">Field</th><th scope="col">{{ s.column_reported }}</th><th scope="col">Our record</th><th scope="col">Result</th><th scope="col">Evidence IDs</th></tr></thead>
+<table class="t compact"><thead><tr><th scope="col">Field</th><th scope="col">{{ s.column_reported }}</th><th scope="col">Our record</th><th scope="col">Result</th><th scope="col" class="ev-col">Evidence IDs</th></tr></thead>
 <tbody>
 {% for r in s.rows %}
-<tr class="{{ 'changed' if r.result != 'MATCH' }}" data-testid="export-status-row"><td>{{ r.label }}</td><td>{{ r.reported }}</td><td>{{ r.record }}{% if r.record_since %} ({{ r.record_since }}){% endif %}</td><td>{{ r.result_words }}</td><td class="mono small">{{ r.evidence_ids | join(', ') }}</td></tr>
+<tr class="{{ 'changed' if r.result != 'MATCH' }}" data-testid="export-status-row"><td>{{ r.label }}</td><td>{{ r.reported }}</td><td>{{ r.record }}{% if r.record_since %} ({{ r.record_since }}){% endif %}</td><td>{{ r.result_words }}</td><td class="mono small ev-col">{{ ev_ids(r.evidence_ids) }}</td></tr>
 {% if r.field == 'account_status' %}{% for p in s.policy_notes %}
-<tr class="changed" data-testid="export-status-policy"><td colspan="4">Policy event: {{ p.text }} ({{ p.source }}; rule {{ p.rule_id }})</td><td class="mono small">{{ p.evidence_ids | join(', ') }}</td></tr>
+<tr class="changed" data-testid="export-status-policy"><td colspan="4">Policy event: {{ p.text }} ({{ p.source }}; rule {{ p.rule_id }})</td><td class="mono small ev-col">{{ ev_ids(p.evidence_ids) }}</td></tr>
 {% endfor %}{% endif %}
 {% endfor %}
+{% if s.other_rows %}<tr class="sub" data-testid="export-status-earlier"><th scope="rowgroup" colspan="5">Earlier cycles (only fields that differ or have no record)</th></tr>{% endif %}
 {% for r in s.other_rows %}
-<tr class="changed" data-testid="export-status-row"><td>{{ r.cycle_label }} {{ r.label | lower }}</td><td>{{ r.reported }}</td><td>{{ r.record }}{% if r.record_since %} ({{ r.record_since }}){% endif %}</td><td>{{ r.result_words }}</td><td class="mono small">{{ r.evidence_ids | join(', ') }}</td></tr>
+{% if loop.first or r.cycle_month != loop.previtem.cycle_month %}<tr class="sub" data-testid="export-status-earlier-cycle"><th scope="rowgroup" colspan="5">{{ r.cycle_label }} cycle</th></tr>{% endif %}
+<tr class="changed" data-testid="export-status-row" data-cycle="{{ r.cycle_month }}"><td>{{ r.label }}</td><td>{{ r.reported }}</td><td>{{ r.record }}{% if r.record_since %} ({{ r.record_since }}){% endif %}</td><td>{{ r.result_words }}</td><td class="mono small ev-col">{{ ev_ids(r.evidence_ids) }}</td></tr>
 {% endfor %}
 </tbody></table>
 {% if s.matched_cycles_line %}<p class="small">{{ s.matched_cycles_line }}</p>{% endif %}
+{% if s.record_blank_note %}<p class="changed-note" data-testid="export-status-record-blank"><span class="pill warn">No record</span> {{ s.record_blank_note }}</p>{% endif %}
 {% if s.dofd_note %}<p class="changed-note" data-testid="export-status-dofd-note"><span class="pill warn">Supervisor and counsel</span> {{ s.dofd_note }}</p>{% endif %}
 <p class="small muted">{% if s.rule_ids %}Rules: <span class="mono">{{ s.rule_ids | join(', ') }}</span>.{% else %}No rule escalated.{% endif %} Synthetic demonstration data.</p>
 <p class="small muted" data-testid="export-status-footer">{{ s.placeholder_footer }}</p>

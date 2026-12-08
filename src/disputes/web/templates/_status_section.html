@@ -2,26 +2,31 @@
    disputes.rules.status.check_status. Strict CSP: no inline styling, no inline script; colour always
    paired with words. The timeline is server-rendered SVG, aria-hidden, geometry copied from the view;
    every fact in it is also in the table. No control on this page changes the date of first delinquency.
+   UX review PR #51 follow-ups: "Differs" chip red like the strip (F1); earlier cycles grouped under their cycle,
+   never in the field name (item 4); the DOFD counsel note once under the table (item 5); no timeline at 3 cycles
+   or fewer, full width otherwise (item 6); evidence as words with the ID in the title (item 14).
+   UX review PR #53: timeline drawn at its rendered size with body-size labels and one mark per shared date
+   (must-fix 1); DOFD values in ink (item 3); "Add a manual step" for a record-blank row sits in the No record
+   note, not the Result cell (item 5).
    Usage: {% from "_status_section.html" import status_section %}{{ status_section(s) }} #}
-{% macro evlinks(ids) %}{% for e in ids %}<a href="#ev-{{ e }}" class="evref">{{ e }}</a>{% if not loop.last %} {% endif %}{% else %}—{% endfor %}{% endmacro %}
+{% from "_evidence_words.html" import ev_links %}
+{% macro evlinks(ids) %}{{ ev_links(ids) }}{% endmacro %}
 
 {% macro result_chip(r, manual_href) %}
 {% if r.result == 'MATCH' %}<span class="chip res-chip-neutral">{{ r.result_words }}</span>
-{% elif r.result == 'MISMATCH' %}<span class="chip res-chip-amber" data-testid="status-differs">{{ r.result_words }}</span>
+{% elif r.result == 'MISMATCH' %}<span class="chip res-chip-red" data-testid="status-differs">{{ r.result_words }}</span>
+{% elif r.record_blank %}<span class="chip res-chip-missing">{{ r.result_words }}</span>{# UX review PR #53 item 5: the link is in the No record note #}
 {% else %}<span class="chip res-chip-missing">{{ r.result_words }}</span> <a href="{{ manual_href }}">Add a manual step</a>{% endif %}
 {% endmacro %}
 
 {% macro field_row(r, s, manual_href, with_cycle=false) %}
-<tr id="{{ r.anchor }}" class="st-row st-{{ r.result | lower }}{{ ' st-dofd' if r.is_dofd }}" data-testid="status-row" data-field="{{ r.field }}" data-cycle="{{ r.cycle_month }}">
-  <th scope="row">{% if with_cycle %}{{ r.cycle_label }} {{ r.label | lower }}{% else %}{{ r.label }}{% endif %}</th>
+<tr id="{{ r.anchor }}" class="st-row st-{{ r.result | lower }}{{ ' st-dofd' if r.is_dofd }}{{ ' st-earlier' if with_cycle }}" data-testid="status-row" data-field="{{ r.field }}" data-cycle="{{ r.cycle_month }}">
+  <th scope="row">{{ r.label }}</th>
   <td>{{ r.reported }}</td>
   <td>{{ r.record }}{% if r.record_since %} <span class="small muted">{{ r.record_since }}</span>{% endif %}{% if r.detail and r.result == 'NO_DATA' %}<br><span class="small muted">{{ r.detail }}</span>{% endif %}</td>
   <td>{{ result_chip(r, manual_href) }}</td>
-  <td class="mono small">{{ evlinks(r.evidence_ids) }}</td>
+  <td class="small st-ev">{{ evlinks(r.evidence_ids) }}</td>
 </tr>
-{% if r.is_dofd and r.result == 'MISMATCH' %}
-<tr class="st-note st-note-dofd" data-testid="status-dofd-note"><td colspan="5"><span class="chip res-chip-amber">Supervisor and counsel</span> {{ s.dofd_note }}</td></tr>
-{% endif %}
 {% if r.field == 'account_status' and not with_cycle %}
 {% for p in s.policy_notes %}
 <tr class="st-note st-note-policy" data-testid="status-policy-note" data-event="{{ p.event }}"><td colspan="5"><span class="chip res-chip-amber">Policy event</span> {{ p.text }} <span class="small muted">{{ p.source }}</span> <span class="mono small">{{ evlinks(p.evidence_ids) }}</span> <code class="small">{{ p.rule_id }}</code></td></tr>
@@ -46,17 +51,22 @@
     </tbody>
     {% if s.other_rows %}
     <tbody data-testid="status-other-cycles">
-      <tr class="st-sub"><th scope="rowgroup" colspan="5">Other disputed cycles with a difference or no record</th></tr>
-      {% for r in s.other_rows %}{{ field_row(r, s, manual_href, true) }}{% endfor %}
+      <tr class="st-sub"><th scope="rowgroup" colspan="5">Earlier cycles <span class="small muted">(only fields that differ or have no record)</span></th></tr>
+      {% for r in s.other_rows %}
+      {% if loop.first or r.cycle_month != loop.previtem.cycle_month %}<tr class="st-sub-cycle" data-testid="status-earlier-cycle"><th scope="rowgroup" colspan="5">{{ r.cycle_label }} cycle</th></tr>{% endif %}
+      {{ field_row(r, s, manual_href, true) }}
+      {% endfor %}
     </tbody>
     {% endif %}
   </table>
   {% if s.matched_cycles_line %}<p class="small muted" data-testid="status-matched-cycles">{{ s.matched_cycles_line }}</p>{% endif %}
+  {% if s.dofd_note %}<p class="st-note-dofd" data-testid="status-dofd-note"><span class="chip res-chip-amber">Supervisor and counsel</span> {{ s.dofd_note }}</p>{% endif %}
+  {% if s.record_blank_note %}<p class="st-note-blank" data-testid="status-record-blank"><span class="chip res-chip-amber">No record</span> {{ s.record_blank_note }} <a href="{{ manual_href }}" data-testid="status-record-blank-manual">Add a manual step if you find it.</a></p>{% endif %}
 
   {% if s.timeline.months %}
   {% set t = s.timeline %}
   <figure class="st-tl-fig" data-testid="status-timeline">
-    <svg class="st-tl" aria-hidden="true" focusable="false" width="{{ t.width }}" height="{{ t.height }}" viewBox="0 0 {{ t.width }} {{ t.height }}">
+    <svg class="st-tl st-tl-full" aria-hidden="true" focusable="false" width="{{ t.width }}" height="{{ t.height }}" viewBox="0 0 {{ t.width }} {{ t.height }}">
       {% for sh in t.shade %}<rect class="tl-shade" x="{{ sh.x }}" y="{{ sh.y }}" width="{{ sh.width }}" height="{{ sh.height }}"></rect>{% endfor %}
       {% for lane in t.lanes %}
       <text class="tl-lane" x="0" y="{{ lane.label_y }}">{{ lane.label }}</text>

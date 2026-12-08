@@ -121,3 +121,6 @@ tr, .qa > dt, .qa > dd { break-inside: avoid; }
   a { color: inherit; text-decoration: none; }
 }
 .changed-note { margin-top: .8rem; }
+/* UX review PR #51 item 14: evidence IDs one per line in a narrow column */
+table.t .ev-col { width: 1%; white-space: nowrap; font-size: .72rem; }
+table.t tr.sub th { text-transform: none; letter-spacing: 0; font-size: .8rem; background: none; padding-top: .45rem; }

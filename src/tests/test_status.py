@@ -126,7 +126,15 @@ def test_furnished_date_with_blank_record_is_no_record_and_escalates(field, kw):
     ev[2] = cycle("2026-09", **kw)
     chk = check_status(months=["2026-09"], evidence=ev, claims=[])
     assert chk.corrections == ()
-    assert (MISSING, "R-60.EVIDENCE_MISSING") in reasons(chk) and "R-60.DOFD_MISMATCH" not in rule_ids(chk)
+    assert (MISSING, "R-60.RECORD_BLANK") in reasons(chk) and "R-60.DOFD_MISMATCH" not in rule_ids(chk)
+    assert "R-60.EVIDENCE_MISSING" not in rule_ids(chk)       # PM ruling 2026-12-08: its own rule ID
+    f = next(e for e in chk.escalations if e.rule_id == "R-60.RECORD_BLANK")
+    assert f.detail.startswith("we furnish a date but our record is blank") and "our record has none" in f.detail
+    # UX review PR #53 item 4: the headline says each thing once
+    lab = {"date_paid": "Date paid", "date_closed": "Date closed"}[field]
+    day = {"date_paid": "2 Jan 2026", "date_closed": "3 Feb 2026"}[field]
+    assert chk.view["headline"] == (f"Sep 2026 cycle: status Current matches. {lab}: we report {day}; our record has "
+                                    "none. A supervisor decides; the system never changes it to blank.")
     assert row(chk, field).result == MonthResult.NO_DATA and row(chk, field).record is None
     r = next(x for x in chk.view["rows"] if x["field"] == field)
     assert r["result_words"] == "No record" and r["record_blank"]
@@ -155,13 +163,15 @@ def test_dofd_mismatch_escalates_conflict_and_is_never_corrected(reported, recor
     r = next(x for x in chk.view["rows"] if x["field"] == "dofd")
     if record is None:      # UX item 3: our record has no DOFD -> "No record", still escalated (with counsel)
         assert r["result"] == "NO_DATA" and r["result_words"] == "No record"
-        assert (MISSING, "R-60.EVIDENCE_MISSING") in reasons(chk)
-        assert "Date of first delinquency has no record to compare." in chk.view["headline"]
+        assert (MISSING, "R-60.RECORD_BLANK") in reasons(chk)
+        # UX review PR #53 item 4: one sentence for the blank record, "never blank" once at the end
+        assert "Date of first delinquency: we report 11 May 2025; our record has none." in chk.view["headline"]
+        assert chk.view["headline"].endswith("A supervisor decides, with counsel; the system never changes it to blank.")
     else:
         assert r["result"] == "MISMATCH" and r["result_words"] == DOFD_DIFFERS
         assert "Date of first delinquency differs." in chk.view["headline"]
+        assert chk.view["headline"].endswith("A supervisor decides, with counsel.")
     assert chk.view["dofd_differs"] and chk.view["dofd_note"] == DOFD_NOTE
-    assert chk.view["headline"].endswith("A supervisor decides, with counsel.")
     assert "R-60" not in chk.view["headline"] and "dofd" not in chk.view["headline"]
     assert "correct" not in chk.view["headline"].lower().replace("never changes", "")
 
@@ -335,7 +345,7 @@ def test_every_disputed_cycle_is_compared_headline_latest_and_only_problem_cycle
     assert {r["cycle_month"] for r in v["other_rows"]} == {"2026-07"}
     assert v["matched_cycles_line"] == "Other cycles compared, every field matching: Aug 2026 (Closed by consumer)."
     assert "Status differs in Jul 2026. Date closed differs in Jul 2026." in v["headline"]
-    assert v["timeline"]["months"] == ["2026-07", "2026-08", "2026-09"]
+    assert v["timeline"]["months"] == [] and v["timeline"]["short"]      # UX item 6: 3 cycles or fewer, no timeline
 
 
 # ------------------------------------------------------------------ claims (summary only)
@@ -644,9 +654,10 @@ def test_templates_obey_strict_csp():
 
 def _dofd_view():
     hist = (("CURRENT", "2024-10-01"), ("DELINQUENT", "2025-05-11"))
-    ev = [acdv(), account(history=hist, dofd="2025-05-11"), cycle("2026-08", "DELINQUENT", dofd="2025-05-11"),
-          cycle("2026-09", "DELINQUENT", dofd="2025-06-11")]
-    return check_status(months=["2026-08", "2026-09"], evidence=ev,
+    ev = [acdv(), account(history=hist, dofd="2025-05-11")] + [
+        cycle(m, "DELINQUENT", dofd="2025-05-11") for m in ("2026-06", "2026-07", "2026-08")] + [
+        cycle("2026-09", "DELINQUENT", dofd="2025-06-11")]
+    return check_status(months=["2026-06", "2026-07", "2026-08", "2026-09"], evidence=ev,
                         claims=[claim('My first late payment was in June <script>alert("x")</script>')]).view
 
 
@@ -668,7 +679,7 @@ def test_render_dofd_mismatch_note_and_no_change_control(jenv):
 def test_render_timeline_svg_is_aria_hidden_without_style_and_copies_geometry(jenv):
     v = _dofd_view()
     svg = _svg(render(jenv, v))
-    assert svg.startswith('<svg class="st-tl" aria-hidden="true" focusable="false"')
+    assert svg.startswith('<svg class="st-tl st-tl-full" aria-hidden="true" focusable="false"')
     assert "style" not in svg.lower() and "<script" not in svg.lower()
     t = v["timeline"]
     assert f'width="{t["width"]}" height="{t["height"]}"' in svg
@@ -682,9 +693,9 @@ def test_render_timeline_svg_is_aria_hidden_without_style_and_copies_geometry(je
 
 
 def test_every_timeline_fact_is_also_in_the_table(jenv):
-    for v in (_dofd_view(), check_status(months=["2026-07", "2026-08", "2026-09"], evidence=[
+    for v in (_dofd_view(), check_status(months=["2026-06", "2026-07", "2026-08", "2026-09"], evidence=[
             acdv(), account(history=(("CURRENT", "2024-10-01"), ("CLOSED_BY_CONSUMER", "2026-06-20")), closed="2026-06-20"),
-            cycle("2026-07", "CURRENT"), cycle("2026-08", "CLOSED_BY_CONSUMER", closed="2026-06-20"),
+            cycle("2026-06", "CURRENT"), cycle("2026-07", "CURRENT"), cycle("2026-08", "CLOSED_BY_CONSUMER", closed="2026-06-20"),
             cycle("2026-09", "CLOSED_BY_CONSUMER", closed="2026-06-20")], claims=[]).view):
         html = render(jenv, v)
         outside = _text(html.replace(_svg(html), ""))
@@ -730,11 +741,13 @@ def test_render_no_record_row_links_manual_step_and_other_cycles_listed(jenv):
                               '{{ status_section(s, manual_href="#m2") }}').render(s=v)
     assert 'href="#m2"' in custom
     x = render_export(jenv, v)
-    rows = re.findall(r'data-testid="export-status-row"><td>([^<]+)</td>', x)
-    assert rows == [r["label"] for r in v["rows"]] + [f"{r['cycle_label']} {r['label'].lower()}" for r in v["other_rows"]]
+    rows = re.findall(r'data-testid="export-status-row"(?: data-cycle="[^"]*")?><td>([^<]+)</td>', x)
+    assert rows == [r["label"] for r in v["rows"]] + [r["label"] for r in v["other_rows"]]   # item 4: no cycle in the name
+    assert 'data-testid="export-status-earlier-cycle"><th scope="rowgroup" colspan="5">Jul 2026 cycle</th>' in x
     lines = export_lines(v)
     assert lines[0] == "Status and dates" and lines[-1] == PLACEHOLDER_FOOTER
-    assert any(ln.startswith("Jul 2026 status | Current | Closed by consumer") for ln in lines)
+    i = lines.index("Jul 2026 cycle")
+    assert lines[i - 1].startswith("Earlier cycles") and lines[i + 1].startswith("Status | Current | Closed by consumer")
 
 
 def test_render_without_timeline_when_span_too_long(jenv):
@@ -762,3 +775,77 @@ def test_ux1_months_words_writes_the_year_once_per_run():
     from disputes.rules.status import _months_words
     assert _months_words(["2026-05", "2026-04"]) == "Apr, May 2026"
     assert _months_words(["2025-12", "2026-01", "2026-02"]) == "Dec 2025, Jan, Feb 2026"
+
+
+# ------------------------------------------------------------------ UX review PR #51 follow-ups (F1, items 4, 5, 6, 14)
+def _two_cycle_dofd_view():
+    hist = (("CURRENT", "2024-10-01"),)
+    ev = [acdv(), account(history=hist, dofd="2025-12-01"),
+          cycle("2026-04", dofd="2025-12-07"), cycle("2026-05", dofd="2025-12-07")]
+    return check_status(months=["2026-04", "2026-05"], evidence=ev, claims=[]).view
+
+
+def test_f1_status_differs_chip_is_red_like_the_strip(jenv):
+    html = render(jenv, _two_cycle_dofd_view())
+    assert re.findall(r'<span class="chip ([\w-]+)" data-testid="status-differs">', html) == ["res-chip-red"] * 2
+    assert '<span class="chip res-chip-amber">Supervisor and counsel</span>' in html     # the counsel band stays amber
+
+
+def test_item4_earlier_cycles_grouped_under_their_cycle_without_cycle_in_field_name(jenv):
+    v = _two_cycle_dofd_view()
+    html = render(jenv, v)
+    other = html[html.index('data-testid="status-other-cycles"'):html.index("</table>")]
+    assert "Earlier cycles" in other and 'data-testid="status-earlier-cycle"><th scope="rowgroup" colspan="5">Apr 2026 cycle</th>' in other
+    assert re.findall(r'data-cycle="2026-04">\s*<th scope="row">([^<]+)</th>', other) == ["Date of first delinquency"]
+    assert "Apr 2026 date of first delinquency" not in html
+
+
+def test_item5_dofd_counsel_note_once_under_the_table(jenv):
+    v = _two_cycle_dofd_view()
+    html = render(jenv, v)
+    assert html.count('data-testid="status-dofd-note"') == 1 and html.count(v["dofd_note"]) == 1
+    assert html.index("</table>") < html.index('data-testid="status-dofd-note"')
+    assert render_export(jenv, v).count('data-testid="export-status-dofd-note"') == 1
+
+
+def test_item6_timeline_dropped_at_three_cycles_or_fewer_and_full_width_otherwise(jenv):
+    for v in (_two_cycle_dofd_view(), check_status(months=["2026-07", "2026-08", "2026-09"], evidence=clean() + [
+            cycle("2026-07"), cycle("2026-08")], claims=[]).view):
+        html = render(jenv, v)
+        assert "<svg" not in html and 'data-testid="status-timeline"' not in html
+        assert 'data-testid="status-timeline-too-long"' not in html
+    html = render(jenv, _dofd_view())                       # 4 cycles
+    assert '<svg class="st-tl st-tl-full"' in html
+
+
+def test_item14_evidence_as_words_with_id_in_title_and_export_ids_one_per_line(jenv):
+    v = _two_cycle_dofd_view()
+    html = render(jenv, v)
+    assert '<a href="#ev-EV-CYCLE-2026-05" class="evword" title="EV-CYCLE-2026-05">May 2026 cycle</a>, ' \
+           '<a href="#ev-EV-ACCOUNT" class="evword" title="EV-ACCOUNT">account record</a>' in html
+    assert ">EV-CYCLE-2026-05<" not in html
+    x = render_export(jenv, v)
+    assert '<td class="mono small ev-col">EV-CYCLE-2026-05<br>EV-ACCOUNT</td>' in x
+    assert "EV-CYCLE-2026-05, EV-ACCOUNT" not in x
+
+
+def test_evidence_words_macro_covers_every_id_kind(jenv):
+    t = jenv.from_string('{% from "_evidence_words.html" import ev_words %}'
+                         '{% for e in ids %}{{ ev_words(e) }}|{% endfor %}')
+    ids = ["EV-ACCOUNT", "EV-CYCLE-2026-03", "EV-PROFILE", "EV-NOTE-2", "EV-FTNOTE-1", "EV-ATT-A1", "EV-ACDV",
+           "EV-FURNISHING", "EV-CYCLE-2026-13", "EV-OTHER"]
+    assert t.render(ids=ids).split("|")[:-1] == [
+        "account record", "Mar 2026 cycle", "reported payment profile", "account note 2", "free-text note 1",
+        "attachment A1", "bureau request", "furnishing record", "EV-CYCLE-2026-13", "EV-OTHER"]
+
+
+def test_record_blank_note_in_case_view_and_export(jenv):
+    ev = clean()
+    ev[2] = cycle("2026-09", closed="2026-02-03")
+    v = check_status(months=["2026-09"], evidence=ev, claims=[]).view
+    assert v["record_blank_note"].startswith("We furnish a date but our record is blank")
+    assert "Sep 2026 cycle: we report date closed 3 Feb 2026, our record has none" in v["record_blank_note"]
+    assert v["record_blank_note"] in render(jenv, v) and 'data-testid="status-record-blank"' in render(jenv, v)
+    x = render_export(jenv, v)
+    assert 'data-testid="export-status-record-blank"' in x and v["record_blank_note"] in x
+    assert v["record_blank_note"] in export_lines(v)

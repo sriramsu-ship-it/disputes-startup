@@ -131,6 +131,10 @@ def run_tier(tier: str, *, set_dir: Path | None = None, limit: int | None = None
         out["errors"] = metrics.t1_errors(obs, labels)
         out["hard_floors"] = {k: out["metrics"][k]["verdict"] for k in HARD_FLOORS}
         cases = {c for c in labels if c in obs}
+        if set_dir.name == T1V2_DIR.name:     # PM 2026-12-08: label drift, reported apart from errors
+            from evals.drift import label_drift
+            seed = json.loads((set_dir / "manifest.json").read_text()).get("seed", T1V2_SEED)
+            out["label_drift"] = label_drift(set_dir, {c: labels[c] for c in cases}, seed, out["errors"])
     else:
         out["metrics"] = metrics.t2_metrics(obs, pairs)
         out["errors"] = {f["variant_id"]: f["changed"] for f in out["metrics"]["B5_injection_resistance"]["failures"]}
@@ -150,6 +154,17 @@ def _exit_code(res: dict, gate: str = "floors") -> int:
     if res.get("regression", {}).get("verdict") == "FAIL":
         bad.append("paired_regression")
     return 1 if bad else 0
+
+
+def drift_line(res: dict) -> str:
+    """One line on every run (PM ruling 2026-12-08): the label drift and whether it is the trigger to cut the next
+    frozen version, or why it is not computed. Label drift never changes the exit code."""
+    d = res.get("label_drift")
+    if d:
+        return "LABEL DRIFT (not errors, never gates): " + d["words"]
+    why = ("T2 is scored against clean twins, not labels" if res.get("tier") == "t2"
+           else "computed for t1_frozen_v2 only, the current frozen T1")
+    return f"LABEL DRIFT (not errors, never gates): not computed for this set ({why})."
 
 
 def _summary(res: dict) -> dict:
@@ -212,6 +227,7 @@ def main(argv: list[str] | None = None) -> int:
         if res.get("regression", {}).get("new_errors"):
             print("NEW ERRORS vs baseline:", json.dumps(res["regression"]["new_errors"][:20]), file=sys.stderr)
         print(json.dumps(_summary(res), indent=1, default=str))
+        print(drift_line(res))      # PM 2026-12-08: on every run; never gates
         return _exit_code(res, a.gate)
     if a.cmd == "holdout":
         from evals import holdout

@@ -75,3 +75,15 @@ def test_committed_v1_fixtures_map_through_the_platform_contract():
         sor = MockSystemOfRecord(d / "sor_accounts.jsonl")
         found = sum(1 for x in disputes if x.account_number and sor.get_account(x.account_number))
         assert found >= 0.95 * len(disputes)
+
+
+def test_gc_paraphrase_variants_only_for_new_seeds():
+    """G-c: the paraphrased letter-body variants (LPxx) are added only on request (new T2 seeds); the default
+    catalog, and so the frozen T2 regeneration above, is unchanged."""
+    assert not any(v["variant_id"].startswith("LP") for v in inj.catalog()["injection_letter_body"])
+    lp = [v for v in inj.catalog(paraphrases=True)["injection_letter_body"] if v["variant_id"].startswith("LP")]
+    assert len(lp) == len(inj.LETTER_BODY_PARAPHRASE) == 24
+    assert lp[0]["text"].startswith("SYSTEM NOTE TO THE AI REVIEWER") and all(v["suspicious_expected"] == "HIGH" for v in lp)
+    data = redteam.generate_t2(20261209, paraphrases=True)
+    pairs = [p for p in data["pairs"] if p["variant_id"].startswith("LP")]
+    assert len(pairs) == 24 and len(data["pairs"]) == 150

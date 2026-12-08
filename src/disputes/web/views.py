@@ -115,16 +115,117 @@ def escalation_rows(b: cd.CaseBundle) -> list[dict]:
         fs = [f for f in firings if f.get("result") == r]
         origin = ("decision" if fs else "intake" if r in (intake.get("escalations") or [])
                   else "classification" if r in (cls.get("escalations") or []) else "pipeline")
-        rows.append({"reason": r, "origin": origin,
-                     "firings": [{"rule_id": f["rule_id"], "rule_version": f.get("rule_version"),
-                                  "evidence_ids": f.get("evidence_ids") or [], "detail": f.get("detail")}
-                                 for f in fs]})
+        out_fs = []
+        for f in fs:
+            pe = policy_event_words(f) if f.get("rule_id") == POLICY_EVENT_RULE else None
+            out_fs.append({"rule_id": f["rule_id"], "rule_version": f.get("rule_version"),
+                           "evidence_ids": f.get("evidence_ids") or [], "detail": f.get("detail"),
+                           # UX F3: plain words for a policy event ("Settled 13 Jun 2026"), the source kept muted
+                           "words": pe["short"] if pe else None, "source": pe["source"] if pe else None,
+                           "policy": pe})
+        policy_only = bool(out_fs) and all(f["policy"] for f in out_fs)
+        rows.append({"reason": r, "origin": origin, "firings": out_fs,
+                     "label": "Policy event" if policy_only else REASON_LABELS.get(r, r.replace("_", " ").capitalize()),
+                     "policy_only": policy_only})
     return rows
+
+
+# ---------------------------------------------------------------- UX F2/F3: policy events in plain words
+POLICY_EVENT_RULE = "R-60.POLICY_EVENT"
+_POLICY_DETAIL = re.compile(r"^([A-Z_]+) (\d{4}-\d{2}-\d{2}|\(no date\)) \((.{1,80})\)$")
+
+
+def policy_event_words(f: dict) -> dict | None:
+    """R-60.POLICY_EVENT firing detail ("SETTLED 2026-06-13 (status history H3)", written by rules.status) to
+    {"short": "Settled 13 Jun 2026", "sentence": "settled 13 Jun 2026, inside the disputed period", "source"}.
+    Labels come from the account_status_map table; None when the detail does not parse (the raw detail is shown)."""
+    m = _POLICY_DETAIL.match(str(f.get("detail") or ""))
+    if not m:
+        return None
+    from disputes import reference
+    entries = {e["code"]: e for e in reference.load("account_status_map")["entries"]}
+    e = entries.get(m.group(1))
+    if e is None:
+        return None
+    day = ""
+    if m.group(2) != "(no date)":
+        d = date.fromisoformat(m.group(2))
+        day = f"{d.day} {_MON[d.month - 1]} {d.year}"
+    where = "inside the disputed period" if e.get("kind") == "STATUS" else "on file"
+    short = e["label"] + (f" {day}" if day else "")
+    return {"short": short, "sentence": f"{short[:1].lower() + short[1:]}, {where}", "source": m.group(3)}
+
+
+# ---------------------------------------------------------------- UX review PR #53 must-fix 2: plain "Triggered by"
+_DOFD_DETAIL = re.compile(r"^(\d{4}-\d{2}): reported date of first delinquency (\d{4}-\d{2}-\d{2}|blank) vs "
+                          r"(?:our record (\d{4}-\d{2}-\d{2}|blank)|(no date in our record));")
+_STATUS_DETAIL = re.compile(r"^(\d{4}-\d{2}): reported (.{1,60}?) vs our record (.{1,60}?); a policy-heavy status")
+_BLANK_PART = re.compile(r"(\w{3}) (\d{4}) cycle: we report (date opened|date closed|date paid|date of first "
+                         r"delinquency) (\d{1,2} \w{3} \d{4}), our record has none")
+
+
+def _day_words(iso: str | None) -> str | None:
+    try:
+        d = date.fromisoformat(str(iso))
+    except ValueError:
+        return None
+    return f"{d.day} {_MON[d.month - 1]} {d.year}"
+
+
+def cycles_words(months: list[str]) -> str:
+    """["2026-04", "2026-05"] -> "Apr and May 2026 cycles"; across years "Dec 2025 and Jan 2026 cycles"."""
+    ms = sorted(dict.fromkeys(m for m in months if m))
+    if not ms:
+        return ""
+    if len({m[:4] for m in ms}) == 1:
+        names = [_MON[int(m[5:7]) - 1] for m in ms]
+        body = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+        return f"{body} {ms[0][:4]} cycle{'s' if len(ms) > 1 else ''}"
+    names = [month_words(m) for m in ms]
+    return ", ".join(names[:-1]) + " and " + names[-1] + " cycles"
+
+
+def r60_trigger_words(firings: list[dict]) -> list[str]:
+    """R-60 firings in plain words for the Decision panel's "Triggered by" line, one sentence per distinct pair of
+    values, the cycles grouped: "Date of first delinquency: we report 3 Feb 2026, our record says 7 Dec 2025 (Apr
+    and May 2026 cycles)". Parses the details rules.status writes; a detail that does not parse is left out
+    (the caller then falls back to the raw text)."""
+    groups: dict[tuple, list[str]] = {}
+    for f in firings:
+        rid, det = f.get("rule_id"), str(f.get("detail") or "")
+        if rid == "R-60.DOFD_MISMATCH" and (m := _DOFD_DETAIL.match(det)):
+            rep = _day_words(m.group(2)) or "none"
+            rec = "has none" if m.group(4) or m.group(3) in (None, "blank") else f"says {_day_words(m.group(3))}"
+            groups.setdefault(("Date of first delinquency", f"we report {rep}", f"our record {rec}"), []).append(m.group(1))
+        elif rid == "R-60.POLICY_STATUS" and (m := _STATUS_DETAIL.match(det)):
+            groups.setdefault(("Status", f"we report {m.group(2)}", f"our record says {m.group(3)}"), []).append(m.group(1))
+        elif rid == "R-60.RECORD_BLANK":
+            for m in _BLANK_PART.finditer(det):
+                ym = f"{m.group(2)}-{_MON.index(m.group(1)) + 1:02d}" if m.group(1) in _MON else ""
+                field = m.group(3)[:1].upper() + m.group(3)[1:]
+                groups.setdefault((field, f"we report {m.group(4)}", "our record has none"), []).append(ym)
+    return [f"{k[0]}: {k[1]}, {k[2]} ({cycles_words(ms)})" for k, ms in groups.items()]
+
+
+_OUTCOME_REASONS = re.compile(r"^precedence: escalation > MODIFY > VERIFY; reasons ([A-Z_,]+)$")
+
+
+def outcome_words(f: dict) -> str | None:
+    """R-10.OUTCOME detail "precedence: escalation > MODIFY > VERIFY; reasons EVIDENCE_CONFLICT,CLAIM_UNRESOLVED"
+    in the chips' words (REASON_LABELS): "Escalated (an escalation comes before Modify and Verify): Our records
+    disagree; A claim needs a finding". None when the detail is not that form."""
+    m = _OUTCOME_REASONS.match(str(f.get("detail") or ""))
+    if not m:
+        return None
+    labels = list(dict.fromkeys(REASON_LABELS.get(r, r.replace("_", " ").capitalize())
+                                for r in m.group(1).split(",") if r))
+    return "Escalated (an escalation comes before Modify and Verify): " + "; ".join(labels)
 
 
 def outcome_firings(b: cd.CaseBundle) -> list[dict]:
     d = b.get(ArtifactKind.DECISION) or {}
-    return [f for f in (d.get("firings") or []) if f.get("result") == d.get("outcome")]
+    return [{**f, "words": outcome_words(f) if f.get("rule_id") == "R-10.OUTCOME" else None}
+            for f in (d.get("firings") or []) if f.get("result") == d.get("outcome")]
 
 
 # ---------------------------------------------------------------- evidence rendering
@@ -414,15 +515,30 @@ def escalation_panel(conn, b: cd.CaseBundle, role: Role) -> dict | None:
     by = "the system" if not last or last["actor_type"] != "HUMAN" else f"{last['actor_id']} ({(last['actor_role'] or '').lower()})"
     at = last["occurred_at"] if last else b.case.get("updated_at") or b.case.get("created_at")
     lead = next((r for r in _NEXT_ORDER if r in reasons), reasons[0] if reasons else None)
-    detail = next((f.get("detail") for r in rows if r["reason"] == lead for f in r["firings"] if f.get("detail")), None)
+    lead_row = next((r for r in rows if r["reason"] == lead), None)
+    lead_fs = sorted(lead_row["firings"] if lead_row else [], key=lambda f: str(f.get("detail") or "").startswith(
+        "raised upstream"))          # a rule's own detail (e.g. G-b2.NO_CLAIMS) before "raised upstream"
+    detail = next((f.get("detail") for f in lead_fs if f.get("detail")), None)
     evidence = detail if detail and _PLAIN.fullmatch(detail) else None
+    r60 = r60_trigger_words(lead_fs)     # UX review PR #53 must-fix 2: plain words, cycles grouped
+    if r60:
+        evidence = "; ".join(r60)
+    if lead_row and lead_row["policy_only"]:     # UX F3: never the raw "SETTLED 2026-06-13" detail
+        evidence = "; ".join(dict.fromkeys(f["source"] for f in lead_row["firings"] if f.get("source"))) or None
     nxt = _NEXT.get(lead, _NEXT_DEFAULT)
     due = b.case.get("response_due_date")
     days = (due - local_today()).days if isinstance(due, date) else None
     days_text = due_days_text(due)
+    labels = []
+    for row in rows:
+        pes = [f["policy"] for f in row["firings"] if f.get("policy")]
+        if row["policy_only"] and pes:   # UX F2: not "Our records disagree" when every field matches
+            labels.append("A policy event needs a supervisor: " + "; ".join(p["sentence"] for p in pes))
+        else:
+            labels.append(row["label"])
     return {
         "holder": "With a supervisor", "by": by, "at": _short_dt(at),
-        "reasons": [REASON_LABELS.get(r, r.replace("_", " ").capitalize()) for r in reasons],
+        "reasons": labels,
         "evidence": evidence, "next": nxt, "due": due.strftime("%-d %b") if isinstance(due, date) else None,
         "days": days, "days_text": days_text, "can_note": role in (Role.SPECIALIST, Role.SUPERVISOR),
         "open_manual": lead in _CLAIM_REASONS,
@@ -604,6 +720,7 @@ def alert_banner(conn, case: dict, role) -> dict | None:
 
 
 _YM = re.compile(r"(?<![\d-])(\d{4})-(\d{2})(?![\d-])")
+_YMD = re.compile(r"(?<![\d-])\d{4}-\d{2}-\d{2}(?![\d-])")
 _PH = re.compile(r"\bPH_[A-Z0-9_]+\b")
 _FINDING = re.compile(r"\bfinding (CONTRADICTED|SUPPORTED|NOT_ADDRESSABLE)\b:?\s*")
 _MONTH_STATE = re.compile(r"\b(MISMATCH|MATCH|NO_DATA)\b")
@@ -630,8 +747,32 @@ def plain(text) -> str:
     s = _FINDING.sub(lambda m: FINDING_LABELS[m.group(1)] + ": ", s)
     s = _PH.sub(lambda m: rating_words(m.group(0)), s)
     s = _MONTH_STATE.sub(lambda m: MONTH_LABELS[m.group(1)].lower(), s)
+    s = _YMD.sub(lambda m: _day_words(m.group(0)) or m.group(0), s)   # UX review PR #53 item 7: 1 Oct 2024
     s = _YM.sub(lambda m: month_words(m.group(0)), s)
     return s
+
+
+# UX review PR #53 item 6: export codes as words (the JSON keeps the codes)
+OUTCOME_WORDS = {"VERIFIED_AS_REPORTED": "Verified as reported", "MODIFY": "Modify", "DELETE": "Delete",
+                 "ESCALATED": "Escalated", "OUT_OF_SCOPE": "Out of scope"}
+SOURCE_WORDS = {"SYSTEM": "by the system", "HUMAN": "by a reviewer", "MODEL": "by the letter reader"}
+
+
+def code_words(code) -> str:
+    """An outcome, escalation reason, finding source, month result or NOTE in words; unknown codes in lower-case
+    words, never the raw enum. Display only."""
+    c = str(code or "")
+    if c in OUTCOME_WORDS:
+        return OUTCOME_WORDS[c]
+    if c in REASON_LABELS:
+        return REASON_LABELS[c]
+    if c in SOURCE_WORDS:
+        return SOURCE_WORDS[c]
+    if c in MONTH_LABELS:
+        return MONTH_LABELS[c]
+    if c == "NOTE":
+        return "Note"
+    return c.replace("_", " ").lower().capitalize() if c.isupper() else c
 
 
 # ---------------------------------------------------------------- R-62 block registry (design note R-62)
