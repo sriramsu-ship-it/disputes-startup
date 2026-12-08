@@ -46,6 +46,8 @@ class Config:
     # R-50 try your own letter (sandbox tenants only): per sandbox per UTC day, and at most this many in flight
     sandbox_letters_per_day: int = 20
     sandbox_letters_in_flight: int = 1
+    # R-62 client portal: the "Released" tab shows releases from this many days back (PM ruling 2026-12-06)
+    blocks_released_days: int = 90
     # R-30 pinned model (ADR-006 proposes Anthropic API with ZDR; Sriram to confirm)
     # Default backend is "offline" (no network). The anthropic backend stays off until ZDR is
     # confirmed in writing for the key-holding org (ADR-006 §Consequences, Sriram action).

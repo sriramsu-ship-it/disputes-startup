@@ -342,3 +342,15 @@ tr.alert-row td:first-child { box-shadow: inset 4px 0 0 var(--breached); }
 .radio-row, .check-row { display: flex; gap: .5rem; align-items: baseline; margin: .3rem 0; }
 .letter-text { width: 100%; font: inherit; padding: .5rem; border: 1px solid var(--rule); border-radius: var(--radius-s); margin: .3rem 0 .6rem; }
 .letter-scenarios label.radio-row { flex-direction: row; align-items: baseline; font-size: .95rem; }
+
+/* R-62 block registry (docs/ux/batch2-design-notes.md R-62) */
+.block-banner { border-left: 4px solid var(--fraud); background: var(--fraud-bg); color: var(--ink); padding: .6rem .8rem; border-radius: var(--radius-s); margin: 0 0 1rem; }
+.block-banner p { margin: 0; }
+.queue tbody tr.is-blocked, .queue tbody tr.alert-row.is-blocked-data { border-left-color: var(--fraud); background: #faf7fd; }
+.btn-danger-outline { border-color: var(--breached); color: var(--breached); }
+.block-form fieldset { border: 1px solid var(--rule); border-radius: var(--radius-s); padding: .4rem .7rem; }
+.block-form label.radio-row, .block-release label.radio-row { flex-direction: row; align-items: center; gap: .4rem; }
+.handoff-gate { border-left: 4px solid var(--fraud); padding: .4rem .7rem; background: var(--fraud-bg); margin: .5rem 0; }
+.tabs { display: flex; gap: 1rem; margin: 0 0 .8rem; }
+.tabs a[aria-current="page"] { font-weight: 700; text-decoration: none; border-bottom: 2px solid var(--teal); }
+tr.alert-row.is-blocked-data td:first-child { box-shadow: inset 4px 0 0 var(--fraud); }

@@ -27,10 +27,15 @@ def code_categories(codes) -> tuple[frozenset[Category], tuple[str, ...]]:
 
 def fraud_keyword_hits(texts) -> tuple[str, ...]:
     """Phrases from the `fraud_keywords` table found in any text (case-insensitive, normalised)."""
-    phrases = [e["phrase"].lower() for e in reference.load("fraud_keywords")["entries"]]
+    table = reference.load("fraud_keywords")
+    phrases = [e["phrase"].lower() for e in table["entries"]]
     hay = " \n ".join(normalise(t).lower() for t in texts if t)
     hay = re.sub(r"\s+", " ", hay)
-    return tuple(p for p in phrases if p in hay)
+    hay = re.sub(r"[\u2018\u2019]", "'", hay)
+    hits = [p for p in phrases if p in hay]
+    # G-a1 (v0.3.0): account-denial patterns, reported by ID so a firing is explainable (R-29).
+    hits += [f"pattern:{p['id']}" for p in table.get("patterns") or () if re.search(p["pattern"], hay)]
+    return tuple(hits)
 
 
 def classify_data(dispute: Dispute) -> dict:

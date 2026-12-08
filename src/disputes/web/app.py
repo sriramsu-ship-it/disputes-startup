@@ -29,7 +29,7 @@ import secrets
 import time
 import traceback
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -600,8 +600,12 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
             tname = conn.execute("SELECT display_name, is_sandbox FROM tenants WHERE tenant_id = %s",
                                  (tenant_id,)).fetchone()
             letter_link = tname["is_sandbox"] and ctx.principal.role.value in ("SPECIALIST", "SUPERVISOR", "ADMIN")
+            from disputes import blocks
+            blocked_accounts = blocks.active_accounts(conn, tenant_id=tenant_id)
             return Page("ops_queue.html", {"tenant_id": tenant_id, "tenant_name": tname["display_name"],
-                                           "letter_link": letter_link,
+                                           "letter_link": letter_link, "blocked_accounts": blocked_accounts,
+                                           "blocks_link": ctx.principal.role.value in ("SUPERVISOR", "ADMIN", "AUDITOR"),
+                                           "blocks_n": len(blocks.listing(conn, tenant_id=tenant_id)),
                                            "rows": rows, "state": state, "flag": flag, "view": view,
                                            "alerts": alerts, "alert_at": alert_at, "sees_alerts": sees_alerts,
                                            "alerts_n": len(views.alert_rows(conn, tenant_id=tenant_id)) if sees_alerts else 0,
@@ -722,6 +726,15 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
                         return case_page(conn, ctx, tenant_id, case_id, error_field=e.field or keys[1], status=400,
                                          mform={k: form.get(k) or "" for k in keys}, mform_error=str(e),
                                          mform_for=action)
+                elif action == "block_record":          # R-62 on an ID-fraud case (SUPERVISOR; audited 403)
+                    from disputes import blocks
+                    c = repo.get_case(conn, tenant_id=tenant_id, case_id=case_id)
+                    try:
+                        record_block(conn, ctx, request, tenant_id, form, case_id=case_id,
+                                     account=c["account_number"])
+                    except blocks.BlockError as e:
+                        return case_page(conn, ctx, tenant_id, case_id, error_field=e.field, status=400,
+                                         mform=block_form_values(form), mform_error=str(e), mform_for="block_record")
                 elif action == "note":                  # UXF-2
                     try:
                         act.add_note(conn, **common, text=form.get("note") or "")
@@ -755,6 +768,110 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
             except (act.StaleCase, IllegalTransition) as e:
                 return case_page(conn, ctx, tenant_id, case_id, error=str(e), status=409)
             return RedirectResponse(f"/ops/t/{tenant_id}/cases/{case_id}?notice={action}", 303)
+        return await handle(request, work, form=True)
+
+    # ---------------------------------------------------------------- R-62 block registry
+    def block_form_values(form) -> dict:
+        return {"account": form.get("account") or "", "cras": [c for c in form.getlist("cras") if c],
+                "scope": form.get("scope") or "TRADELINE", "fields": [f for f in form.getlist("fields") if f],
+                "ph_from": form.get("ph_from") or "", "source": form.get("source") or "",
+                "received": form.get("received") or "", "reference": form.get("reference") or "",
+                "note": form.get("note") or ""}
+
+    def blocks_denied(conn, ctx, request, tenant_id, case_id=None):
+        access_denied(conn, ctx, request, tenant_id=tenant_id, case_id=case_id)
+        raise HttpError(403, "Only a supervisor can record or release an identity-theft block.")
+
+    def record_block(conn, ctx, request, tenant_id, form, *, case_id=None, account=None):
+        from disputes import blocks
+        from disputes.web.views import local_today
+        v = block_form_values(form)
+        if ctx.principal.role != Role.SUPERVISOR:
+            blocks_denied(conn, ctx, request, tenant_id, case_id)
+        try:
+            received = date.fromisoformat(v["received"]) if v["received"] else None
+        except ValueError:
+            raise blocks.BlockError("Enter the received date as a date.", field="received")
+        try:
+            return blocks.record(conn, tenant_id=tenant_id, account_number=account or v["account"], cras=v["cras"],
+                                 scope=v["scope"], fields=v["fields"], ph_from=v["ph_from"], source=v["source"],
+                                 reference_text=v["reference"], received=received, note=v["note"], case_id=case_id,
+                                 actor_id=ctx.principal.user_id, actor_role=ctx.principal.role,
+                                 today=local_today())
+        except blocks.BlockForbidden:
+            blocks_denied(conn, ctx, request, tenant_id, case_id)
+
+    def blocks_page(conn, ctx, tenant_id, *, tab="active", error=None, mform=None, mform_for=None,
+                    error_field=None, status=200, notice=None, page: int = 1):
+        from disputes import blocks
+        from disputes.web.views import block_form_view, block_row, local_today
+        role = ctx.principal.role
+        active = [block_row(b) for b in blocks.listing(conn, tenant_id=tenant_id)]
+        # UX review of #45: the ops registry is an audit record, so it shows every release, 50 a page
+        released_all = blocks.listing(conn, tenant_id=tenant_id, status="RELEASED")
+        pages = max(1, -(-len(released_all) // 50))
+        page = min(max(page, 1), pages)
+        released = [block_row(b) for b in released_all[(page - 1) * 50:page * 50]]
+        bf = None
+        if role == Role.SUPERVISOR:
+            bf = {"cras": list(blocks.known_cras()), "default_cras": list(blocks.known_cras()),
+                  "sources": [(k, blocks.SOURCE_LABELS[k]) for k in blocks.NO_CASE_SOURCES],
+                  "fields": [(k, blocks.FIELD_LABELS[k]) for k in blocks.FIELDS], "counsel": blocks.COUNSEL_LINE}
+        tname = conn.execute("SELECT display_name FROM tenants WHERE tenant_id = %s", (tenant_id,)).fetchone()
+        return Page("ops_blocks.html", {"tenant_id": tenant_id, "tenant_name": tname["display_name"],
+                                        "tab": "released" if tab == "released" else "active",
+                                        "active": active, "released": released, "block_form": bf,
+                                        "released_n": len(released_all), "page": page, "pages": pages,
+                                        "can_act": role == Role.SUPERVISOR, "counsel": blocks.COUNSEL_LINE,
+                                        "error": error, "mform": mform or {}, "mform_for": mform_for,
+                                        "mform_error": error if mform_for else None, "error_field": error_field,
+                                        "notice": notice, "today": local_today()}, status)
+
+    def blocks_gate(conn, ctx, request, tenant_id):
+        staff(ctx)
+        require_tenant(conn, ctx, request, tenant_id)
+        if ctx.principal.role not in (Role.SUPERVISOR, Role.ADMIN, Role.AUDITOR):
+            access_denied(conn, ctx, request, tenant_id=tenant_id, case_id=None)
+            raise HttpError(403, "The block registry is for supervisors, admins and auditors.")
+
+    @app.get("/ops/t/{tenant_id}/blocks", response_class=HTMLResponse)
+    async def ops_blocks(request: Request, tenant_id: str, tab: str = "active", notice: str = "", page: int = 1):
+        def work(conn, ctx):
+            blocks_gate(conn, ctx, request, tenant_id)
+            return blocks_page(conn, ctx, tenant_id, tab=tab, page=page,
+                               notice={"recorded": "Block recorded.", "released": "Block released."}.get(notice))
+        return await handle(request, work)
+
+    @app.post("/ops/t/{tenant_id}/blocks")
+    async def ops_blocks_record(request: Request, tenant_id: str):
+        def work(conn, ctx, form):
+            from disputes import blocks
+            blocks_gate(conn, ctx, request, tenant_id)
+            try:
+                record_block(conn, ctx, request, tenant_id, form)
+            except blocks.BlockError as e:
+                return blocks_page(conn, ctx, tenant_id, error=str(e), mform=block_form_values(form),
+                                   mform_for="block_record", error_field=e.field, status=400)
+            return RedirectResponse(f"/ops/t/{tenant_id}/blocks?notice=recorded", 303)
+        return await handle(request, work, form=True)
+
+    @app.post("/ops/t/{tenant_id}/blocks/{block_id}/release")
+    async def ops_blocks_release(request: Request, tenant_id: str, block_id: int):
+        def work(conn, ctx, form):
+            from disputes import blocks
+            blocks_gate(conn, ctx, request, tenant_id)
+            if ctx.principal.role != Role.SUPERVISOR:
+                blocks_denied(conn, ctx, request, tenant_id)
+            vals = {"release_reason": form.get("release_reason") or "",
+                    "release_reference": form.get("release_reference") or ""}
+            try:
+                blocks.release(conn, tenant_id=tenant_id, block_id=block_id, reason=vals["release_reason"],
+                               reference_text=vals["release_reference"], actor_id=ctx.principal.user_id,
+                               actor_role=ctx.principal.role)
+            except blocks.BlockError as e:
+                return blocks_page(conn, ctx, tenant_id, error=str(e), mform=vals, mform_for=f"release_{block_id}",
+                                   error_field=e.field, status=400)
+            return RedirectResponse(f"/ops/t/{tenant_id}/blocks?notice=released", 303)
         return await handle(request, work, form=True)
 
     @app.post("/ops/t/{tenant_id}/cases/{case_id}/metrics")
@@ -1030,10 +1147,11 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
         return s
 
     @app.get("/client", response_class=HTMLResponse)
-    async def client_home(request: Request, period: str = "", corr: str = ""):
+    async def client_home(request: Request, period: str = "", corr: str = "", blocks: str = "active"):
         def work(conn, ctx):
-            from disputes import corrections as co, cycle
+            from disputes import blocks as bl, corrections as co, cycle
             t = client_only(ctx)
+            since = datetime.now(timezone.utc) - timedelta(days=ctx.cfg.blocks_released_days)
             tname = conn.execute("SELECT display_name FROM tenants WHERE tenant_id = %s", (t,)).fetchone()
             key = portal.parse_period(period or portal.current_period())[0]
             return Page("client_dashboard.html", {"tenant_name": tname["display_name"],
@@ -1044,6 +1162,15 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
                                                   "corr_filter": corr if corr in ("waiting", "older") else None,
                                                   "needs_action": portal.needs_action(conn, tenant_id=t),
                                                   "raised": portal.raised_alert_items(conn, tenant_id=t),
+                                                  # R-62 (UX-62.6): no staff names, no notes, masked accounts
+                                                  "blocks_tab": "released" if blocks == "released" else "active",
+                                                  "blocks_active": [views.block_row(b, client=True) for b in
+                                                                    bl.listing(conn, tenant_id=t)],
+                                                  "blocks_released": [views.block_row(b, client=True) for b in
+                                                                      bl.listing(conn, tenant_id=t, status="RELEASED",
+                                                                                 released_since=since)],
+                                                  "blocks_days": ctx.cfg.blocks_released_days,
+                                                  "blocks_counsel": bl.COUNSEL_LINE,
                                                   "mismatched_n": cycle.mismatched_cases(conn, tenant_id=t),
                                                   "periods": portal.period_options(), "period": key,
                                                   # R-40: computed live on each request, so never stale

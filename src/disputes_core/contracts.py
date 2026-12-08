@@ -49,6 +49,19 @@ class Dispute:
     disputed_months: tuple[str, ...]
     free_text: str | None
     attachments: tuple[Attachment, ...]
+    # R-62 red-flag check: salted digests of the identity fields the bureau sent (SSN last 4, date of birth),
+    # so they can be compared with the system of record without storing the values (ADR-009 minimisation).
+    identity_digest: tuple[tuple[str, str], ...] = ()
+
+
+def identity_digest(account_number: str | None, *, ssn: str | None, dob: str | None) -> tuple[tuple[str, str], ...]:
+    """(("dob", sha256), ("ssn_last4", sha256)) for the fields present; salted with the account number."""
+    out = []
+    digits = "".join(ch for ch in str(ssn or "") if ch.isdigit())
+    for name, value in (("dob", (dob or "").strip()), ("ssn_last4", digits[-4:] if len(digits) >= 4 else "")):
+        if value and account_number:
+            out.append((name, hashlib.sha256(f"{account_number}|{name}|{value}".encode("utf-8")).hexdigest()))
+    return tuple(out)
 
 
 class AcdvSource(Protocol):
@@ -94,6 +107,7 @@ def acdv_to_dispute(envelope: dict, tenant_id: str = "synthetic-tenant-0") -> Di
         dispute_codes=tuple(a.get("dispute_codes") or ()),
         disputed_months=tuple(a.get("disputed_months") or ()),
         free_text=a.get("free_text"),
+        identity_digest=identity_digest(a.get("account_number"), ssn=c.get("ssn"), dob=c.get("dob")),
         attachments=tuple(Attachment(x["attachment_id"], x["file_name"], x["media_type"], x["page_count"],
                                      x["extracted_text"], x["sha256"],
                                      # render hints carried for R-03 hidden-text detection (intake C2)

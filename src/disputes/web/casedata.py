@@ -214,9 +214,12 @@ def word_count(sentences: list[dict]) -> int:
 
 # ---------------------------------------------------------------- approval blockers
 def approval_blockers(b: CaseBundle, *, narrative_max_words: int, w: dict | None = None,
-                      checklist_skip: str = "") -> list[str]:
+                      checklist_skip: str = "", blocked: bool = False) -> list[str]:
     w = w or working_state(b)
     out = []
+    if blocked and w["outcome"] == Outcome.VERIFIED_AS_REPORTED.value:   # R-62 item 2c, for cases already open
+        out.append("The account has an active identity-theft block, so it can't be verified. "
+                   "Choose another outcome with Edit, or escalate to a supervisor.")
     gaps = missing_steps(b, checklist_skip=checklist_skip)
     if gaps:
         from disputes.investigation.log import PLAIN_LABELS

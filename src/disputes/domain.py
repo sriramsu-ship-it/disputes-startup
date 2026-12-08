@@ -45,6 +45,7 @@ class EscalationReason(StrEnum):
     DRAFT_INVALID = "DRAFT_INVALID"
     LLM_UNAVAILABLE = "LLM_UNAVAILABLE"
     SYSTEM_ERROR = "SYSTEM_ERROR"          # fail-safe: unexpected pipeline/job failure (platform-core; PM to add to PRD list)
+    BLOCKED_ACCOUNT = "BLOCKED_ACCOUNT"    # R-62: an active identity-theft block on the account; never VERIFY, no draft
 
 
 class Category(StrEnum):

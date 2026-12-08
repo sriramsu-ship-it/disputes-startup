@@ -222,6 +222,17 @@ def make_case(conn, *, tenant_id: str, case_id: str, scenario: str = "verify", r
             _demo_steps(conn, tenant_id, case_id, outcome, skip_steps)
     if scenario == "fraud":                     # R-42: routed ID_FRAUD_SUSPECTED -> handed to the client
         from disputes import handoff
+        from disputes.investigation import log as inv
+        for step_type, action, result, detail in (       # R-62 AC-62.5: the fraud checks come before the handoff
+                ("BLOCK_REGISTRY", "Look up identity-theft blocks on the account", "NOT_FOUND",
+                 "no active identity-theft block"),
+                ("RED_FLAGS", "Compare identity fields with the system of record", "MATCH",
+                 "name matches; SSN last 4 matches; date of birth matches; address not held in the system of record"),
+                ("ACCOUNT_OPENING", "Read how and when the account was opened", "FOUND",
+                 "opened 2024-10-01; application channel not held in the system of record")):
+            inv.record(conn, tenant_id=tenant_id, case_id=case_id, step_type=step_type,
+                       source="PLATFORM" if step_type == "BLOCK_REGISTRY" else "SYSTEM_OF_RECORD", action=action,
+                       result=result, detail=detail)
         handoff.open_handoff(conn, tenant_id=tenant_id, case_id=case_id, reason="ID_FRAUD_SUSPECTED")
     if scenario in ("submitted", "corrected"):   # corrected: MODIFY approved -> R-56 corrections for 3 bureaus
         from disputes.contracts_bridge import StubResponseSink

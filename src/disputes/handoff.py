@@ -12,6 +12,7 @@ from __future__ import annotations
 from disputes.audit.chain import append_event
 from disputes.db import repo
 from disputes.domain import ActorType, CaseState as S, Role
+from disputes.investigation import log as inv
 from disputes.workflow import state_machine
 
 REASONS = ("ID_FRAUD_SUSPECTED", "CLIENT_RECORDS_NEEDED", "DELETE_PREAPPROVAL", "POLICY_DECISION",
@@ -64,6 +65,11 @@ def open_handoff(conn, *, tenant_id: str, case_id: str, reason: str, reason_text
             raise HandoffError("A closed case can't be handed to the client.", field="reason")
         if open_for(conn, tenant_id=tenant_id, case_id=case_id):
             raise HandoffError("This case already has an open client handoff.", field="reason")
+        if inv.is_fraud_case(case):                        # R-62 AC-62.5: the fraud checks come first
+            missing = inv.identity_steps_missing(conn, tenant_id=tenant_id, case_id=case_id)
+            if missing:
+                raise HandoffError("Record these identity-fraud steps first: "
+                                   + "; ".join(m["label"] for m in missing) + ".", field="reason")
         row = dict(conn.execute(
             "INSERT INTO client_handoffs (tenant_id, case_id, reason, reason_text, cra_due_date, opened_by, opened_role) "
             "VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING *",

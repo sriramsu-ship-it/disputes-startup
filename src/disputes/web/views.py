@@ -195,7 +195,13 @@ def handoff_view(conn, case: dict, role: Role) -> dict:
     open_ = next((h for h in hist if h["closed_at"] is None), None)
     closed_state = case["state"] in handoff.CLOSED_STATES
     lab = lambda h: {**h, "reason_label": handoff.REASON_LABELS.get(h["reason"], h["reason"])}  # noqa: E731
+    from disputes.investigation import log as inv
+    missing = []
+    if role == Role.SUPERVISOR and not open_ and not closed_state and inv.is_fraud_case(case):   # AC-62.5, UX-62.4
+        missing = [{"label": m["label"], "anchor": f"missing-{m['step_type'].lower()}"}
+                   for m in inv.identity_steps_missing(conn, tenant_id=case["tenant_id"], case_id=case["case_id"])]
     return {"open": lab(open_) if open_ else None, "history": [lab(h) for h in hist if h["closed_at"] is not None],
+            "missing": missing,
             "can_open": role == Role.SUPERVISOR and not open_ and not closed_state,
             "can_close": role == Role.SUPERVISOR and bool(open_),
             "reasons": [(r, handoff.REASON_LABELS[r]) for r in handoff.REASONS]}
@@ -222,8 +228,11 @@ def case_view(conn, b: cd.CaseBundle, *, role: Role, cfg) -> dict:
         "escalations": escalation_rows(b), "outcome_firings": outcome_firings(b),
         "ruler": deadline_ruler(b.case), "prior": prior,
         "proposal": cd.proposal(b), "working": w, "departs": cd.departs_from_proposal(b, w),
-        "blockers": cd.approval_blockers(b, narrative_max_words=cfg.narrative_max_words, w=w,
-                                     checklist_skip=cfg.investigation_checklist_skip)
+        "blockers": (["Resolved by handing to the client and recording a block, not by approval."]
+                     if _is_fraud(b.case) else   # UX review of #45
+                     cd.approval_blockers(b, narrative_max_words=cfg.narrative_max_words, w=w,
+                                          checklist_skip=cfg.investigation_checklist_skip,
+                                          blocked=bool(block_banner(conn, b.case))))
         if b.case["state"] == S.IN_REVIEW.value else [],
         "missing_findings": cd.claims_needing_finding(b, w),
         "reviews": [r["data"] | {"at": r["created_at"], "version": r["version"]} for r in b.reviews],
@@ -238,7 +247,23 @@ def case_view(conn, b: cd.CaseBundle, *, role: Role, cfg) -> dict:
         "alert": alert_banner(conn, b.case, role),
         "esc": escalation_panel(conn, b, role),
         "handoff": handoff_view(conn, b.case, role),
+        "blocks": block_banner(conn, b.case),
+        "block_form": block_form_view(conn, b.case, role,
+                                      handoff_open=bool(cd_handoff_open(conn, b.case)),
+                                      furnished=_furnished_to(b)),
     }
+
+
+def cd_handoff_open(conn, case: dict):
+    from disputes import handoff
+    return handoff.open_for(conn, tenant_id=case["tenant_id"], case_id=case["case_id"])
+
+
+def _furnished_to(b) -> list[str] | None:
+    for e in b.get(ArtifactKind.EVIDENCE) or []:
+        if e.get("evidence_id") == "EV-FURNISHING":
+            return list((e.get("content") or {}).get("furnished_to") or []) or None
+    return None
 
 
 # ---------------------------------------------------------------- R-54 investigation panel (UX note §2-§4)
@@ -333,9 +358,11 @@ REASON_LABELS = {
     "QUOTE_UNLOCATED": "A quote can't be found in the letter", "UNADDRESSED_CLAIM": "A claim needs a finding",
     "DRAFT_INVALID": "The draft response failed its checks", "LLM_UNAVAILABLE": "The letter reader was unavailable",
     "SYSTEM_ERROR": "A system error stopped processing",
+    "BLOCKED_ACCOUNT": "Identity-theft block on the account",
 }
 _NEXT = {
     "ID_FRAUD_SUSPECTED": "identity theft cases go to the client's fraud team",
+    "BLOCKED_ACCOUNT": "a supervisor decides; a blocked account is never verified",
     "BREACHED": "a supervisor decides today",
     "CLAIM_UNRESOLVED": "add a finding or a manual step, and the supervisor approves",
     "UNADDRESSED_CLAIM": "add a finding or a manual step, and the supervisor approves",
@@ -498,6 +525,10 @@ def corrections_panel(conn, case: dict, *, client: bool = False) -> dict | None:
 # ---------------------------------------------------------------- R-57 re-reporting alerts (design note R-57)
 def alert_text(a: dict) -> dict:
     from disputes import corrections as co
+    if a["kind"] == "BLOCKED_DATA":        # R-62 (design note: blocked-data alert)
+        return {"head": f"Blocked data refurnished: {a['found']} to {co.cra_display(a['cra'])} in the "
+                        f"{_day(a['file_date'])} file",
+                "detail": "The account has an active identity-theft block for this bureau"}
     if a["kind"] == "REAPPEARED":
         head = "Re-reporting: account reappears after deletion"
         detail = f"Account reappears in the next-cycle file for {co.cra_display(a['cra'])}"
@@ -519,7 +550,9 @@ def alert_rows(conn, *, tenant_id: str) -> list[dict]:
                            "ORDER BY note_id DESC LIMIT 1", (a["alert_id"],)).fetchone()
         out.append({**a, **alert_text(a), "account": mask_account(a["account_number"]), "bureau": co.cra_display(a["cra"]),
                     "file_day": _day(a["file_date"]),
-                    "with": f"Acknowledged by {ack['by_user']}, {_day(ack['at'])}" if ack else "Supervisor queue"})
+                    "with": f"Acknowledged by {ack['by_user']}, {_day(ack['at'])}" if ack else "Supervisor queue",
+                    "blocked": a["kind"] == "BLOCKED_DATA"})
+    out.sort(key=lambda r: not r["blocked"])     # UX-62.2: blocked-data alerts sort first among alerts
     return out
 
 
@@ -534,6 +567,13 @@ def alert_banner(conn, case: dict, role) -> dict | None:
     items = []
     for a in open_:
         t = alert_text(a)
+        if a["kind"] == "BLOCKED_DATA":
+            items.append({**a, "text": f"{t['head']}. {t['detail']}; it should not be furnished.",
+                          "expected_words": "not furnished", "found_words": a["found"],
+                          "rechecked": _day(a["rechecked_at"]) if a["rechecked_at"] else None,
+                          "raised": _day(a["raised_at"]) if a["raised_at"] else None,
+                          "notes": [{**n, "day": _day(n["at"])} for n in a["notes"]]})
+            continue
         if a["kind"] == "REAPPEARED":
             text = f"{t['detail']}. Expected the account to stay deleted."
         else:
@@ -571,3 +611,49 @@ def plain(text) -> str:
     s = _MONTH_STATE.sub(lambda m: MONTH_LABELS[m.group(1)].lower(), s)
     s = _YM.sub(lambda m: month_words(m.group(0)), s)
     return s
+
+
+# ---------------------------------------------------------------- R-62 block registry (design note R-62)
+def block_row(b: dict, *, client: bool = False) -> dict:
+    from disputes import blocks
+    from disputes import corrections as co
+    from disputes.web.pii import mask_account
+    row = {"block_id": b["block_id"], "account": mask_account(b["account_number"]),
+           "bureaus": ", ".join(co.cra_display(c) for c in b["cras"]), "what": blocks.scope_words(b).capitalize(),
+           "since": _day(b["received_date"]) + f" {b['received_date'].year}", "status": b["status"],
+           "released": (_day(b["released_at"]) + f" {b['released_at'].year}") if b.get("released_at") else None}
+    if not client:
+        row.update({"source": blocks.SOURCE_LABELS[b["source"]], "reference": b["reference"],
+                    "by": b["recorded_by"], "case_id": b["case_id"], "related": b.get("related_cases", 0),
+                    "release_reason": b.get("release_reason"), "released_by": b.get("released_by")})
+    return row
+
+
+def block_banner(conn, case: dict) -> list[dict]:
+    """UX-62.1: one banner line per active block on the case's account."""
+    from disputes import blocks
+    return [{**block_row(b), "scope": b["scope"],
+             "source_words": blocks.SOURCE_LABELS[b["source"]][0].lower() + blocks.SOURCE_LABELS[b["source"]][1:]}
+            for b in blocks.active_for(conn, tenant_id=case["tenant_id"], account_number=case.get("account_number"))]
+
+
+def block_form_view(conn, case: dict, role, handoff_open: bool, furnished=None) -> dict | None:
+    """The 'Record an identity-theft block' form on an ID-fraud case (SUPERVISOR; after the handoff closes)."""
+    from disputes import blocks
+    from disputes.investigation import log as inv
+    if role != Role.SUPERVISOR or handoff_open or not inv.is_fraud_case(case):
+        return None
+    from disputes import handoff     # design note: offered once the R-42 handoff is closed with "Continue"
+    if not any(h["close_result"] == "CONTINUE" for h in handoff.history(conn, tenant_id=case["tenant_id"],
+                                                                          case_id=case["case_id"])):
+        return None
+    if case["state"] in ("SUBMITTED_STUB",):
+        return None
+    return {"cras": list(blocks.known_cras()), "default_cras": furnished or list(blocks.known_cras()),
+            "sources": [(k, blocks.SOURCE_LABELS[k]) for k in blocks.SOURCES],
+            "fields": [(k, blocks.FIELD_LABELS[k]) for k in blocks.FIELDS], "counsel": blocks.COUNSEL_LINE}
+
+
+def _is_fraud(case: dict) -> bool:
+    from disputes.investigation import log as inv
+    return inv.is_fraud_case(case)

@@ -39,6 +39,7 @@
 <div class="case-grid">
 <div class="case-body">
 
+  {% include "_block_banner.html" %}
   {% include "_alert_banner.html" %}
   {% include "_investigation.html" %}
 
@@ -351,7 +352,14 @@
   </form></details>
   {% endif %}
 
-  {% if handoff.can_open %}
+  {% if handoff.can_open and handoff.missing %}
+  <div class="handoff-gate" data-testid="handoff-gate">
+    <button class="btn" type="button" disabled aria-describedby="handoff-gate-note">Hand to the client</button>
+    <p class="hint" id="handoff-gate-note">Record the identity-fraud steps first:
+      {% for m in handoff.missing %}<a href="#{{ m.anchor }}">{{ m.label }}</a>{% if not loop.last %}; {% endif %}{% endfor %}.
+      <a href="#manual-step">Add a manual step</a>.</p>
+  </div>
+  {% elif handoff.can_open %}
   {% set ho = mform if mform_for == 'handoff_open' else {} %}{% set ho_err = mform_error if mform_for == 'handoff_open' else None %}
   <details {% if ho_err %}open{% endif %}><summary>Hand to the client</summary>
   <form method="post" action="/ops/t/{{ tenant_id }}/cases/{{ case.case_id }}/actions/handoff_open" class="stack" data-testid="handoff-open-form">
@@ -366,6 +374,7 @@
     <button class="btn" type="submit">Hand to the client</button>
   </form></details>
   {% endif %}
+  {% if block_form %}{% set bf = block_form %}{% set bf_case = case.case_id %}{% set bf_action = '/ops/t/' ~ tenant_id ~ '/cases/' ~ case.case_id ~ '/actions/block_record' %}{% include "_block_form.html" %}{% endif %}
   {% if handoff.history %}<p class="small muted" data-testid="handoff-history">Earlier client handoffs: {% for h in handoff.history %}{{ h.reason_label }}, closed {{ h.closed_at.strftime('%-d %b') }} ({{ 'continued' if h.close_result == 'CONTINUE' else 'out of scope' }}){% if not loop.last %}; {% endif %}{% endfor %}.</p>{% endif %}
 
   {% if reviews %}

@@ -1,0 +1,41 @@
+{# R-62 record form (UX-62.3). `bf` = form options; `bf_case` = case id or none; `bf_accounts` = options without a case. #}
+{% set f = mform if mform_for == 'block_record' else {} %}{% set e = mform_error if mform_for == 'block_record' else None %}{% set ef = error_field if mform_for == 'block_record' else None %}
+<details class="block-form" id="record-block" {% if e %}open{% endif %} data-testid="block-record">
+<summary>Record an identity-theft block</summary>
+<form method="post" action="{{ bf_action }}" class="stack" data-testid="block-record-form">
+  <input type="hidden" name="csrf" value="{{ csrf }}">{% if bf_case %}<input type="hidden" name="version" value="{{ case.version }}">{% endif %}
+  {% if not bf_case %}<p class="hint" data-testid="block-no-case">Recording without a case: a notice reference and received date are required.</p>{% endif %}
+  {% if e %}<p class="field-error" id="bf-err" role="alert" data-testid="block-record-error">{{ e }}</p>{% endif %}
+  {% if bf_case %}
+  <p><span class="label">Account</span> {{ account_masked }}</p>
+  {% else %}
+  <label for="bf-account">Account</label>
+  <input id="bf-account" name="account" value="{{ f.account or '' }}" autocomplete="off" aria-describedby="bf-account-hint{% if ef == 'account' %} bf-err{% endif %}">
+  <p class="hint" id="bf-account-hint">The full synthetic account number, as in the bureau notice.</p>
+  {% endif %}
+  <fieldset><legend>Which bureaus the block applies to</legend>
+    {% set chosen = f.cras if f.cras is defined and f.cras else bf.default_cras %}
+    {% for c in bf.cras %}<label class="radio-row"><input type="checkbox" name="cras" value="{{ c }}" {% if c in chosen %}checked{% endif %}> {{ c }}</label>{% endfor %}
+  </fieldset>
+  <fieldset><legend>What is blocked</legend>
+    {% set sc = f.scope or 'TRADELINE' %}
+    <label class="radio-row"><input type="radio" name="scope" value="TRADELINE" {% if sc == 'TRADELINE' %}checked{% endif %}> Whole tradeline</label>
+    <label class="radio-row"><input type="radio" name="scope" value="FIELDS" {% if sc == 'FIELDS' %}checked{% endif %}> Listed fields only</label>
+    <div class="block-fields" data-testid="block-fields">
+      <p class="hint">For Listed fields only: choose the fields.</p>
+      {% for v, l in bf.fields %}<label class="radio-row"><input type="checkbox" name="fields" value="{{ v }}" {% if v in (f.fields or []) %}checked{% endif %}> {{ l | capitalize }}</label>{% endfor %}
+      <label for="bf-ph_from">Payment history blocked from (YYYY-MM, optional)</label>
+      <input id="bf-ph_from" name="ph_from" value="{{ f.ph_from or '' }}" inputmode="numeric">
+    </div>
+  </fieldset>
+  <label for="bf-source">Source</label>
+  <select id="bf-source" name="source">{% for v, l in bf.sources %}{% if bf_case or v != 'CLIENT_DECISION' %}<option value="{{ v }}" {% if f.source == v %}selected{% endif %}>{{ l }}</option>{% endif %}{% endfor %}</select>
+  <label for="bf-received">Date the notice or report was received</label>
+  <input id="bf-received" name="received" type="date" value="{{ f.received or '' }}">
+  <label for="bf-reference">{{ "Reference for the client's confirmation (ticket or email ID)" if bf_case else "Notice reference" }}</label>
+  <input id="bf-reference" name="reference" value="{{ f.reference or '' }}">
+  <label for="bf-note">Note (optional)</label>
+  <textarea id="bf-note" name="note" rows="2">{{ f.note or '' }}</textarea>
+  <button class="btn" type="submit">Record block</button>
+  <p class="small muted" data-testid="counsel-line">{{ bf.counsel }}</p>
+</form></details>

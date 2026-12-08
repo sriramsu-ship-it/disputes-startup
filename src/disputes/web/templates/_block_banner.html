@@ -1,0 +1,6 @@
+{# R-62 block banner (UX-62.1): first element of the main column; purple, role=status, colour always with words. #}
+{% for b in blocks %}
+<div class="block-banner" role="status" data-testid="block-banner">
+  <p><strong>Blocked account.</strong> Identity-theft block active since {{ b.since }} for {{ b.bureaus }} · {% if b.scope == 'TRADELINE' %}whole tradeline{% else %}{{ b.what }}{% endif %} · source: {{ b.source_words }}. This case cannot be proposed as Verified. <a href="/ops/t/{{ tenant_id }}/blocks#block-{{ b.block_id }}">View block</a></p>
+</div>
+{% endfor %}

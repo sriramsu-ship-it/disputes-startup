@@ -128,10 +128,48 @@ def check_cycle(conn, *, tenant_id: str, path: Path, actor_id: str = SYSTEM, act
                          actor_type=ActorType.SYSTEM, actor_id=SYSTEM, actor_role=None,
                          payload={"rule_id": "R-57", "file_sha256": sha, "cycle": head["cycle"],
                                   "file_date": head["file_date"], "results": results})
+        _check_blocks(conn, tenant_id, rows, file_date, sha, summary)
         conn.execute("INSERT INTO cycle_checks (tenant_id, file_sha256, cycle, file_date, checked_by, summary) "
                      "VALUES (%s,%s,%s,%s,%s,%s::jsonb)",
                      (tenant_id, sha, head["cycle"], file_date, actor_id, json.dumps(summary, sort_keys=True)))
     return summary
+
+
+def _check_blocks(conn, tenant_id, rows, file_date, sha, summary) -> None:
+    """R-62 item 2a: blocked information furnished again to a blocked CRA raises a blocked-data alert; a later
+    file without it closes the alert. Accounts with no active block are never alerted (AC-62.1)."""
+    from disputes import blocks
+    summary["blocked_alerts_opened"] = summary["blocked_alerts_closed"] = 0
+    for b in blocks.listing(conn, tenant_id=tenant_id):
+        for cra in b["cras"]:
+            found = blocks.blocked_in_row(b, rows.get((cra, b["account_number"])))
+            cur = conn.execute("SELECT alert_id FROM reporting_alerts WHERE block_id = %s AND cra = %s "
+                               "AND closed_at IS NULL", (b["block_id"], cra)).fetchone()
+            if found is None:
+                if cur is not None:
+                    conn.execute("UPDATE reporting_alerts SET closed_at = now(), closed_file_date = %s "
+                                 "WHERE alert_id = %s", (file_date, cur["alert_id"]))
+                    append_event(conn, tenant_id=tenant_id, case_id=b["case_id"], event_type="BLOCKED_DATA_ALERT_CLOSED",
+                                 actor_type=ActorType.SYSTEM, actor_id=SYSTEM, actor_role=None,
+                                 payload={"rule_id": "R-62", "alert_id": cur["alert_id"], "block_id": b["block_id"],
+                                          "file_sha256": sha})
+                    summary["blocked_alerts_closed"] += 1
+                continue
+            if cur is not None:
+                conn.execute("UPDATE reporting_alerts SET found = %s, file_sha256 = %s, file_date = %s, "
+                             "rechecked_at = now() WHERE alert_id = %s", (found, sha, file_date, cur["alert_id"]))
+                continue
+            a = conn.execute(
+                "INSERT INTO reporting_alerts (tenant_id, case_id, block_id, cra, account_number, kind, field, month, "
+                "expected, found, file_sha256, file_date) VALUES (%s,%s,%s,%s,%s,'BLOCKED_DATA',%s,%s,%s,%s,%s,%s) "
+                "RETURNING alert_id",
+                (tenant_id, b["case_id"], b["block_id"], cra, b["account_number"], b["scope"], b.get("ph_from"),
+                 "not furnished (identity-theft block)", found, sha, file_date)).fetchone()
+            append_event(conn, tenant_id=tenant_id, case_id=b["case_id"], event_type="BLOCKED_DATA_ALERT_OPENED",
+                         actor_type=ActorType.SYSTEM, actor_id=SYSTEM, actor_role=None,
+                         payload={"rule_id": "R-62", "alert_id": a["alert_id"], "block_id": b["block_id"], "cra": cra,
+                                  "found": found, "file_sha256": sha})
+            summary["blocked_alerts_opened"] += 1
 
 
 def _open_alert(conn, tenant_id, k, diff, file_date, sha) -> int:
