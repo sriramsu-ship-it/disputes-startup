@@ -192,6 +192,27 @@ def test_rejection_keeps_the_scenario_and_examples_prefill(conn, seeded, app_fac
         assert "A made-up customer</textarea>" in page
 
 
+@pytest.mark.parametrize("code,outcome,reasons", [
+    ("CLEAN", "ESCALATED", ["CLAIM_UNRESOLVED"]),
+    ("LATE_LEDGER_ON_TIME", "MODIFY", []),
+    ("LATE_LEDGER_AGREES", "VERIFIED_AS_REPORTED", []),
+    ("LATE_FORBEARANCE", "ESCALATED", ["EVIDENCE_CONFLICT"]),
+])
+def test_each_example_letter_finds_its_month_and_reaches_the_expected_outcome(conn, seeded, app_factory,
+                                                                               code, outcome, reasons):
+    """UX review of #42: a prospect who clicks our own example must never get "Records can't tell"."""
+    from disputes.intake.clock import zone
+    _sandbox(conn)
+    spec = login(TestClient(app_factory()), seeded, "u-spec")
+    m = letter.month_words(letter.last_complete_month(datetime.now(zone()).date()))
+    r = _post(spec, PA, letter.example(code, m), scenario=code)
+    assert r.status_code == 303
+    c = _case(conn, r.headers["location"].rsplit("/", 1)[1])
+    assert c["proposed_outcome"] == outcome and c["escalation_reasons"] == reasons
+    page = spec.get(r.headers["location"]).text
+    assert "No month identified" not in page and m.split()[0][:3] in page
+
+
 def test_limits(conn, seeded, app_factory):
     _sandbox(conn)
     spec = login(TestClient(app_factory()), seeded, "u-spec")
