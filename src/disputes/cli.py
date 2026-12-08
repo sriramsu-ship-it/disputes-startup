@@ -443,7 +443,8 @@ def cmd_quality_run(url: str, args) -> int:
             print("ERROR: give --t1 FILE [--t2 FILE], --dir DIR or --started RUN_ID", file=sys.stderr)
             return 2
         try:
-            print(json.dumps(quality.import_run(c, t1_path=Path(args.t1), t2_path=Path(args.t2) if args.t2 else None)))
+            print(json.dumps(quality.import_run(c, t1_path=Path(args.t1), t2_path=Path(args.t2) if args.t2 else None,
+                                                holdout_path=Path(args.holdout) if args.holdout else None)))
         except quality.QualityImportError as e:
             print(f"ERROR: {e}", file=sys.stderr)
             return 1
@@ -513,6 +514,7 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("import-quality-run", help="R-59: store a Stage 4 eval run for /ops/quality")
     s.add_argument("--t1", default=None, help="T1 result file from `python -m evals run --tier t1 --save`")
     s.add_argument("--t2", default=None, help="T2 result file of the same code version (B5)")
+    s.add_argument("--holdout", default=None, help="external fraud holdout result of the same code version")
     s.add_argument("--dir", default=None, help="import every t1-*.json (with its t2 twin) in a directory")
     s.add_argument("--started", default=None, metavar="RUN_ID", help="only record that a run has started")
     s = sub.add_parser("letter-tool", help="R-50: switch try-your-own-letter on/off for a sandbox tenant")

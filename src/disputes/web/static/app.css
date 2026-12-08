@@ -354,3 +354,5 @@ tr.alert-row td:first-child { box-shadow: inset 4px 0 0 var(--breached); }
 .tabs { display: flex; gap: 1rem; margin: 0 0 .8rem; }
 .tabs a[aria-current="page"] { font-weight: 700; text-decoration: none; border-bottom: 2px solid var(--teal); }
 tr.alert-row.is-blocked-data td:first-child { box-shadow: inset 4px 0 0 var(--fraud); }
+.quality-holdout { margin: .6rem 0 1rem; } .quality-holdout h3 { font-size: 1rem; margin: 0 0 .3rem; } .print .quality-holdout table { font-size: 8.5pt; } .print .quality-holdout h3 { font-size: 9.5pt; }
+.print .quality-holdout { margin: .2rem 0 .3rem; } .print .quality-holdout p { margin: .1rem 0; }

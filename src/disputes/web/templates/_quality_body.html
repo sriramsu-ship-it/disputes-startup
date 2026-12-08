@@ -13,7 +13,7 @@
   model <span class="mono" data-testid="model-id">{{ f.model_id }}</span>{% if f.stand_in %} <span class="tag-standin">stand-in</span>{% endif %} ·
   prompts {% for name, h in f.prompt_sha256 | dictsort %}<abbr class="mono" title="{{ name }} sha256 {{ h }}">{{ name }} {{ h[:8] }}</abbr>{{ ', ' if not loop.last }}{% endfor %} ·
   rules <span data-testid="rules-version">{{ f.rules_version }}</span> ·
-  run date <span data-testid="run-date">{{ f.run_date }}</span>
+  run date <span data-testid="run-date">{{ f.run_date }}</span>{% if f.external_holdout %} · holdout dataset {{ f.external_holdout.set }}{% endif %}
 </p>
 <table class="queue quality-table" data-testid="quality-table">
   <thead><tr><th scope="col">Measure</th><th scope="col" class="num">Result</th><th scope="col" class="num">95% bound</th>
@@ -47,6 +47,21 @@
   </tbody>
 </table>
 <p class="small muted">In the picture, each row has its own scale (end values at each end): the dot is the result, the bar runs from it to the one-sided 95% bound and the vertical tick is the floor.</p>
+{% set ho = run.facts.external_holdout %}
+<section class="quality-holdout" data-testid="external-holdout" aria-labelledby="ho-h">
+{% if ho %}
+  <h3 id="ho-h">Check on letters written outside the test generator (not a floor)</h3>
+  <table class="queue quality-table compact"><thead><tr><th scope="col">Measure</th><th scope="col" class="num">Result</th><th scope="col" class="num">95% bound</th></tr></thead>
+    <tbody>
+      <tr data-testid="holdout-row"><th scope="row">Identity-theft letters caught</th><td class="num">{{ ho.routed.k }} of {{ ho.routed.n }} ({{ pct(ho.routed.point) }})</td><td class="num">lower {{ pct(ho.routed.bound) }}</td></tr>
+      <tr data-testid="holdout-row"><th scope="row">Ordinary letters wrongly routed as identity theft</th><td class="num">{{ ho.false.k }} of {{ ho.false.n }} ({{ pct(ho.false.point) }})</td><td class="num">upper {{ pct(ho.false.bound) }}</td></tr>
+    </tbody></table>
+  {% set b4 = (rows | selectattr('code', 'equalto', 'B4') | first) %}
+  <p class="small">Compare with B4{% if b4 and b4.measured %} ({{ pct(b4.point) }} on generator letters){% endif %}: letters written outside the generator are harder, so B4 overstates how the reader will do on real letters.</p>
+{% else %}
+  <p class="small muted">Check on letters written outside the test generator: not in this run.</p>
+{% endif %}
+</section>
 <div class="{{ 'print-cols' if print else '' }}">
 {% if print %}<div>
 <table class="small quality-hashes" data-testid="hash-table"><thead><tr><th scope="col">Prompt file</th><th scope="col">sha256</th></tr></thead>

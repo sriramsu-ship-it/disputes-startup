@@ -242,5 +242,26 @@ def test_cli_imports_the_committed_runs(db_url):
     assert cli.main(["--database-url", db_url, "import-quality-run", "--t1", str(T2)]) == 1
     import psycopg
     with psycopg.connect(db_url) as c:
-        assert c.execute("SELECT count(*) FROM quality_runs WHERE status = 'COMPLETE'").fetchone()[0] == 1
+        assert c.execute("SELECT count(*) FROM quality_runs WHERE status = 'COMPLETE'").fetchone()[0] == len(
+            list(QDIR.glob("t1-*.json")))
 
+
+
+def test_external_fraud_holdout_line_shows_next_to_b4_and_is_not_a_floor(conn, seeded, app_factory):
+    """PM 2026-12-08: the holdout (U35) is stored with the run so the gap to B4 stays visible."""
+    t1 = sorted(QDIR.glob("t1-*.json"))[-1]
+    ho = t1.with_name("holdout-" + t1.name[3:])
+    assert ho.exists()
+    quality.import_run(conn, t1_path=t1, t2_path=t1.with_name("t2-" + t1.name[3:]), holdout_path=ho)
+    conn.commit()
+    data = json.loads(ho.read_text())["metrics"]
+    h = login(TestClient(app_factory()), seeded, "u-sup1").get("/ops/quality").text
+    block = htmlmod.unescape(re.sub(r"<[^>]+>", " ", re.search(r'data-testid="external-holdout"[^>]*>(.*?)</section>', h, re.S).group(1)))
+    block = re.sub(r"\s+", " ", block)
+    r, f = data["HF_fraud_routed_out"], data["HF_false_fraud_route"]
+    assert "Check on letters written outside the test generator (not a floor)" in block
+    assert f"Identity-theft letters caught {r['k']} of {r['n']}" in block and f"{f['k']} of {f['n']}" in block
+    assert "B4 overstates" in block and "holdout dataset holdout_fraud_v1" in h
+    assert "HF" not in [m["code"] for m in quality.MEASURES]          # never counted against the floors
+    with pytest.raises(quality.QualityImportError):
+        quality.build_record(json.loads(T1.read_text()), None, json.loads(ho.read_text()))   # other code version
