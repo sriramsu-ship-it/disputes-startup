@@ -2,6 +2,8 @@
    (PDF and zip copies inline the stylesheet and drop the toolbar). Renders under the web app's Jinja
    environment as well as the package renderer, so it uses built-in features plus tojson_pretty only. #}
 {% from "_package_macros.html" import head_assets, demo_band, outcome_label, finding_label, dash, sentence_sources, month_table %}
+{% from "_status_export.html" import status_export %}
+{% from "_balance_export.html" import balance_export %}
 {% set s = ex.summary %}
 {% set c = ex.case %}
 {% set base = ('/client/cases/' ~ c.case_id) if ex.audience == 'client' else ('/ops/t/' ~ c.tenant_id ~ '/cases/' ~ c.case_id) %}
@@ -44,7 +46,8 @@
   <dt>What we decided</dt>
   <dd><p>Final outcome: <strong>{{ s.decided.final_label }}</strong> <span class="mono" id="g5-final-outcome">{{ s.decided.final_outcome or 'NONE' }}</span>.
       System proposal: {{ s.decided.proposed_label }} <span class="mono" id="g5-proposed-outcome">{{ s.decided.proposed_outcome or 'NONE' }}</span>{% if s.decided.departs_from_proposal %} <span class="pill human">reviewer departed from the proposal</span>{% endif %}.</p>
-      {% if s.decided.corrections %}<p>Corrections returned: {% for k in s.decided.corrections %}{{ k.month }} payment rating <span class="mono">{{ dash(k.reported) }}</span> &rarr; <span class="mono">{{ k.corrected }}</span>{% if not loop.last %}; {% endif %}{% endfor %} (placeholder values).</p>{% endif %}
+      {% if s.decided.corrections %}{% if ex.correction_groups %}<p data-testid="export-correction-groups">Corrections returned (placeholder values):</p><ul class="small">{% for g in ex.correction_groups %}<li><strong>{{ g.name }}:</strong> {{ g.lines | join('; ') }}</li>{% endfor %}</ul>{% else %}<p>Corrections returned: {% for k in s.decided.corrections %}{{ k.month }} {{ (k.field or 'payment_rating') | replace('_', ' ') }} <span class="mono">{{ dash(k.reported) }}</span> &rarr; <span class="mono">{{ k.corrected }}</span>{% if not loop.last %}; {% endif %}{% endfor %} (placeholder values).</p>{% endif %}{% endif %}
+      {% if ex.verdict %}<p data-testid="export-verdict">{{ ex.verdict.text }}{% if ex.verdict.rule_ids %} <span class="mono small">{{ ex.verdict.rule_ids | join(', ') }}</span>{% endif %}</p>{% endif %}
       {% if s.decided.escalation_reasons %}<p>Escalation reasons: <span class="mono">{{ s.decided.escalation_reasons | join(', ') }}</span></p>{% endif %}</dd>
 
   <dt>Why</dt>
@@ -115,10 +118,19 @@
 <p class="small muted">Original files are not stored by this demo. Each attachment's sha256 is the hash recorded at intake; the extracted text is reproduced below and in the zip bundle.</p>
 {% for a in ex.attachments %}<h3><span class="mono">{{ a.attachment_id }}</span>: {{ a.file_name }} <span class="muted small">{{ a.media_type }}, {{ a.page_count }} page(s)</span></h3><p class="hash">sha256 (as received) {{ a.sha256 }}<br>sha256 (extracted text) {{ a.extracted_text_sha256 }}</p><pre class="text">{{ a.extracted_text }}</pre>{% else %}<p class="muted">None.</p>{% endfor %}</section>
 
-<section><h2>Month by month</h2>
+{% if ex.categories_compared %}<section aria-labelledby="cmp-x-h" data-testid="export-compared">
+<h2 id="cmp-x-h">What was compared</h2>
+<table class="t compact"><thead><tr><th scope="col">Category</th><th scope="col">Summary</th><th scope="col">Result</th></tr></thead>
+<tbody>{% for r in ex.categories_compared %}<tr class="{{ 'changed' if r.result != 'MATCH' else '' }}"><td>{{ r.name }}</td><td>{{ r.summary }}</td><td>{{ r.words }}{% if r.escalated %} <span class="mono small">{{ r.escalated | join(', ') }}</span>{% endif %}</td></tr>{% endfor %}</tbody></table>
+</section>{% endif %}
+
+<section><h2>Month by month</h2>{% if ex.payment_history_investigated is sameas false %}
+<p class="small muted" data-testid="export-ph-not-investigated">Payment history was not an investigated category for this case. The month comparison below was computed and stored but did not decide the outcome.</p>{% endif %}
 <table class="t compact"><thead><tr><th scope="col">Month</th><th scope="col">Days past due (system of record)</th><th scope="col">Expected rating</th><th scope="col">Reported rating</th><th scope="col">Result</th><th scope="col">Evidence</th></tr></thead>
 <tbody>{% for m in ex.comparison %}<tr class="{{ 'changed' if m.result == 'MISMATCH' else '' }}"><td>{{ m.month }}</td><td class="num">{{ dash(m.dpd) }}</td><td class="mono">{{ dash(m.expected_rating) }}</td><td class="mono">{{ dash(m.reported_rating) }}</td><td>{{ m.result }}</td><td class="mono small">{{ m.evidence_ids | join(', ') }}</td></tr>{% else %}<tr><td colspan="6" class="muted">None.</td></tr>{% endfor %}</tbody></table>
 <p class="small muted">Ratings are invented placeholder codes (payment_rating_map, unverified), not Metro 2 values.</p></section>
+{% if ex.status %}{{ status_export(ex.status) }}{% endif %}
+{% if ex.balance %}{{ balance_export(ex.balance) }}{% endif %}
 
 <section><h2>Claims, quotes and findings</h2>
 <table class="t compact"><thead><tr><th scope="col">Claim</th><th scope="col">Quote and location</th><th scope="col">Finding</th><th scope="col">Evidence or reason</th></tr></thead>
@@ -148,7 +160,7 @@
 {% if p.change_reason %}<p class="small">Changed after submission: <span class="mono">{{ p.change_reason.reason_code }}</span>: {{ p.change_reason.reason_text }}</p>{% endif %}
 <p class="small">Authorized name (<span class="mono">dfAuthorizedName</span>): {{ p.dfAuthorizedName }} &middot; approvals: {% for a in p.approvals %}{{ a.display_name }} ({{ a.role }}, {{ a.stage }}){% if not loop.last %}; {% endif %}{% endfor %}</p>
 {% set prm = ex.reference_tables.payment_rating_map if ex.reference_tables else none %}
-{% if p.month_by_month %}{{ month_table(p.month_by_month, p.outcome, placeholder=not (prm is mapping and prm.verified)) }}{% endif %}
+{% if p.month_by_month %}{{ month_table(p.month_rows or p.month_by_month, p.outcome, placeholder=not (prm is mapping and prm.verified)) }}{% endif %}
 {% if ig %}<div class="small">{% for k in ig.checks %}<div class="{{ 'check-ok' if k.ok else 'check-bad' }}">{{ k.name }} <span class="muted">{{ k.detail }}</span></div>{% endfor %}</div>{% endif %}
 {% else %}<p class="muted">None.</p>{% endfor %}</section>
 

@@ -104,12 +104,25 @@ def package_document(row: dict, events: list[dict], *, case: dict | None = None,
                                                        "before the schema was versioned. Placeholder schema."},
         "outcome": data.get("outcome"), "outcome_label": outcome_label(data.get("outcome")),
         "account_masked": "••••" + (data.get("account_last4") or acct[-4:]),
-        "months": data.get("month_by_month") or [
+        "months": [_worded(m) for m in data.get("month_by_month") or [
             {"month": c.get("month"), "field": c.get("field"), "reported": c.get("reported"),
              "system_of_record_value": None, "days_past_due": None, "comparison_result": None, "evidence_ids": [],
-             "response_value": c.get("corrected"), "changed": True} for c in data.get("corrections") or []],
+             "response_value": c.get("corrected"), "changed": True} for c in data.get("corrections") or []]],
         "timing": timing, "integrity": integ, "basis": data.get("basis") or {},
     }
+
+
+def _worded(m: dict) -> dict:
+    """Batch 2: a non-rating row (status, date, balance) gets a field label and its values in words for display;
+    the stored package keeps the codes. Payment-rating rows are returned unchanged."""
+    f = m.get("field") or "payment_rating"
+    if f == "payment_rating":
+        return m
+    from disputes.corrections import FIELD_LABELS, value_words
+    return {**m, "field_label": FIELD_LABELS.get(f, f).capitalize(),
+            "reported_words": value_words(f, m.get("reported")),
+            "sor_words": value_words(f, m.get("system_of_record_value")) if m.get("system_of_record_value") is not None else None,
+            "response_words": value_words(f, m.get("response_value"))}
 
 
 # ---------------------------------------------------------------- export summary (page 1)

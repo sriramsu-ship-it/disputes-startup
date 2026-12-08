@@ -2,7 +2,10 @@
 
 Input: a synthetic next-cycle furnishing file (JSON lines; first line is the header
 {synthetic: true, schema_version: placeholder-cycle-0.1, tenant_id, cycle, file_date}; then one row per
-CRA and account: {cra, account_number, payment_history: {YYYY-MM: rating}}). The generator is
+CRA and account: {cra, account_number, payment_history: {YYYY-MM: rating}, fields: {field: {YYYY-MM: value}}}).
+A payment-rating change is looked up in `payment_history`; any other field (account status, dates, current
+balance, amount past due; batch 2, AC-60.4) in `fields[field]`. Blank is "" in the file; a null on either
+side is read as "" so a correction to a blank date compares equal to a blank in the file. The generator is
 `python -m synthgen.cli next-cycle` (synthgen/nextcycle.py).
 
 For each open CRA correction (GENERATED or MISMATCH_NEXT_CYCLE) whose effective cycle is on or before
@@ -64,13 +67,23 @@ def compare(corr: dict, rows: dict, *, case: dict) -> dict | None:
         c = (corr["changes"] or [{}])[0]
         return {"kind": "MISSING", "field": c.get("field") or "payment_rating", "month": c.get("month"),
                 "expected": str(c.get("to")), "found": "not in file"}
-    hist = row.get("payment_history") or {}
     for c in corr["changes"]:
-        got = hist.get(c.get("month"))
-        if got != c.get("to"):
-            return {"kind": "REVERTED" if got is not None else "MISSING", "field": c.get("field") or "payment_rating",
-                    "month": c.get("month"), "expected": str(c.get("to")),
-                    "found": str(got) if got is not None else "not in file"}
+        field = c.get("field") or "payment_rating"
+        if field == "payment_rating":
+            src = row.get("payment_history") or {}
+            want = c.get("to")
+        else:
+            src = (row.get("fields") or {}).get(field) or {}
+            want = "" if c.get("to") is None else c.get("to")
+        month = c.get("month")
+        present = isinstance(src, dict) and month in src
+        got = src.get(month) if present else None
+        if field != "payment_rating" and present and got is None:
+            got = ""
+        if not present or got != want:
+            return {"kind": "REVERTED" if present and got is not None else "MISSING", "field": field,
+                    "month": month, "expected": str(want),
+                    "found": str(got) if present and got is not None else "not in file"}
     return None
 
 

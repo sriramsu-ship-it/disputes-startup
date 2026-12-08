@@ -393,3 +393,19 @@ tr.alert-row.is-blocked-data td:first-child { box-shadow: inset 4px 0 0 var(--fr
 .st-tl .tl-tick { stroke: var(--ink); stroke-width: 1.5; }
 .st-tl .tl-tick-differs { stroke: var(--atrisk); stroke-width: 2.5; }
 .st-tl .tl-axis { stroke: var(--rule); }
+
+/* Batch 2 multi-category (docs/ux/batch2-design-notes.md §0, UX-MC.1-4) */
+.mc-strip .mc-table th[scope="row"] { font-weight: 600; white-space: nowrap; }
+.mc-strip .mc-table td { vertical-align: top; }
+.mc-strip { padding-bottom: .7rem; }
+.mc-verdict { font-weight: 600; margin: 0 0 .6rem; max-width: 60rem; }
+details.mc-cat { padding: .6rem 1.25rem; }
+details.mc-cat > summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .6rem; }
+details.mc-cat > summary .mc-cat-name { font-weight: 700; font-size: 1.05rem; }
+details.mc-cat > summary .mc-cat-sum { color: var(--ink-2); }
+details.mc-cat[open] > summary { margin-bottom: .6rem; border-bottom: 1px solid var(--rule); padding-bottom: .4rem; }
+details.mc-cat > .panel { border: 0; padding: 0; margin: 0; background: transparent; }
+details.mc-cat > .panel > h2 { display: none; }
+.mc-corr-cat { font-weight: 600; font-size: .85rem; color: var(--ink-2); }
+.mc-verdict code { white-space: nowrap; font-weight: 400; }
+details.mc-cat:not([open]) { margin-bottom: .6rem; padding-top: .45rem; padding-bottom: .45rem; }  /* UX-MC.3: closed sections stay small */

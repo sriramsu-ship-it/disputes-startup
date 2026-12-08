@@ -32,7 +32,7 @@ WINDOW_MONTHS = 2
 SOR_SOURCE = "mock_sor"
 ACDV_SOURCE = "acdv"
 _ACCOUNT_EXCLUDE = {"cycles", "notes", "free_text_notes", "transactions"}
-_CONSUMER_EXCLUDE = {"ssn", "dob"}
+_CONSUMER_EXCLUDE = {"ssn", "dob", "address"}   # address: R-62 compares it, never stores it as evidence
 
 __all__ = ["disputed_months", "gather_evidence", "window_months", "shift_month", "valid_month",
            "make_evidence", "SystemOfRecord"]

@@ -59,9 +59,19 @@ def build(accounts: list[dict], acdvs: list[dict], key: str, mix=DEFAULT_MIX) ->
                    "reported_rating": c["reported_rating"], "balance": c["balance"],
                    "account_status": STATUS_PLACEHOLDER, "compliance_condition_code": CCC_PLACEHOLDER}
                   for c in acct.get("cycles") or () if isinstance(c, dict)][-CYCLES_KEPT:]
-        out.append({"synthetic": True, "schema_version": SCHEMA_VERSION, "schema_status": "placeholder",
-                    "account_number": no, "furnished_to": furnished, "cycles": cycles})
+        rec = {"synthetic": True, "schema_version": SCHEMA_VERSION, "schema_status": "placeholder",
+               "account_number": no, "furnished_to": furnished, "cycles": cycles}
+        add_furnished_status(rec, acct)
+        out.append(rec)
     return out
+
+
+def add_furnished_status(rec: dict, acct: dict) -> dict:
+    """R-60 hook: the furnished status, dates and compliance-condition placeholder per cycle, from the
+    account's reported cycle values (synthgen.status). A no-op for accounts without status data, so
+    existing fixtures are unchanged."""
+    from .status import add_furnished_status as _add
+    return _add(rec, acct)
 
 
 def per_cra(rec: dict) -> dict:

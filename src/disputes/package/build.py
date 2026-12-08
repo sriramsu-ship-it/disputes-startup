@@ -81,6 +81,14 @@ def month_by_month(comparison: list[dict], corrections: list[dict], outcome: str
     return sorted(rows, key=lambda r: str(r["month"]))
 
 
+def _ph_investigated(case: dict) -> bool:
+    """True unless the case's categories are known, investigable, and exclude PAYMENT_HISTORY (R-07 v2)."""
+    cats = {str(c) for c in case.get("categories") or ()}
+    if not cats or not cats <= {"PAYMENT_HISTORY", "ACCOUNT_STATUS", "BALANCE"}:
+        return True
+    return "PAYMENT_HISTORY" in cats
+
+
 def _approvals_with_times(b: cd.CaseBundle, approvals: list[dict]) -> list[dict]:
     """Attach each approver's decision time from the review records (newest matching row)."""
     out = []
@@ -130,7 +138,10 @@ def build_package(b: cd.CaseBundle, w: dict, *, approvals: list[dict], authorise
         "dispute": {"dispute_codes": list(dispute.get("dispute_codes") or []),
                     "disputed_months": list(dispute.get("disputed_months") or []),
                     "categories": list(case.get("categories") or [])},
-        "month_by_month": month_by_month(b.get(ArtifactKind.COMPARISON) or [], w["corrections"], w["outcome"]),
+        # Batch 2: payment-rating rows only when payment history was investigated (decide() ignores the month
+        # comparison otherwise); corrections of any field still get a row each.
+        "month_by_month": month_by_month(
+            (b.get(ArtifactKind.COMPARISON) or []) if _ph_investigated(case) else [], w["corrections"], w["outcome"]),
         "basis": {
             "proposed_outcome": cd.proposal(b)["outcome"],
             "departs_from_proposal": cd.departs_from_proposal(b, w),

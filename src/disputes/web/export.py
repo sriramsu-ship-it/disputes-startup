@@ -130,6 +130,24 @@ def _corrections(conn, case: dict) -> list[dict]:
             for r in co.for_case(conn, tenant_id=case["tenant_id"], case_id=case["case_id"])]
 
 
+def _categories(b, w: dict) -> dict:
+    """Batch 2 (R-60 / R-61, UX-60.5 / UX-61.6): the stored category checks, the "What was compared" rows,
+    the "Status and dates" and "Balance" section views when those categories were investigated, the verdict
+    line and the corrected fields grouped by category in plain words (the JSON keeps the codes)."""
+    from disputes.web import categories_view as cv
+    st = cv.strip(b)
+    raw = b.get(ArtifactKind.CATEGORY_CHECKS)
+    return {
+        "category_checks": raw,
+        "categories_compared": [{k: r[k] for k in ("category", "name", "summary", "result", "words", "escalated")}
+                                for r in (st or {}).get("rows", [])],
+        "status": (st or {}).get("status"), "balance": (st or {}).get("balance"),
+        "payment_history_investigated": bool((st or {}).get("ph")) if st else None,
+        "verdict": cv.verdict(b, st),
+        "correction_groups": cv.correction_groups(w.get("corrections") or []),
+    }
+
+
 def _client_view(out: dict) -> dict:
     out["timeline"] = [{k: v for k, v in e.items() if k != "payload"} | {"payload": "omitted in client copy"}
                        for e in out["timeline"]]
@@ -217,7 +235,10 @@ def build_export(conn, *, tenant_id: str, case_id: str, masked: bool = False) ->
         "reviews": [{"version": r["version"], "created_at": r["created_at"], "sha256": r["data_sha256"], **r["data"]}
                     for r in b.reviews],
         "packages": [{"version": r["version"], "created_at": r["created_at"], "sha256": r["data_sha256"],
-                      **r["data"]} for r in b.packages],
+                      **r["data"],
+                      # display copy: status, date and balance rows in words (the stored rows keep the codes)
+                      "month_rows": [pm._worded(m) for m in r["data"].get("month_by_month") or []]}
+                     for r in b.packages],
         "package_integrity": [{"version": r["data"].get("package_version"), **pm.package_integrity(r, events)}
                               for r in b.packages],
         "versions": cd.versions_for_case(conn, b),
@@ -225,6 +246,7 @@ def build_export(conn, *, tenant_id: str, case_id: str, masked: bool = False) ->
         "hash_chain": chain_status(conn, tenant_id=tenant_id, case_id=case_id),
         "investigation": _investigation(conn, b),
         "corrections": _corrections(conn, case),
+        **_categories(b, w),
         "anchor": anchor_status(events),
     }
     out = to_jsonable(out)

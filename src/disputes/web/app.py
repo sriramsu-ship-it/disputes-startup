@@ -1240,15 +1240,17 @@ def _int(v) -> int | None:
 
 
 def _corrections(form) -> list[dict] | None:
-    """Fields corr_month_N / corr_reported_N / corr_corrected_N. None when the form has no correction rows."""
+    """Fields corr_month_N / corr_reported_N / corr_corrected_N (and corr_field_N for a non-rating field).
+    None when the form has no correction rows."""
     idx = sorted({k.rsplit("_", 1)[1] for k in form.keys() if k.startswith("corr_month_")})
     if not idx:
         return None
     out = []
     for i in idx:
         m, c = (form.get(f"corr_month_{i}") or "").strip(), (form.get(f"corr_corrected_{i}") or "").strip()
+        f = (form.get(f"corr_field_{i}") or "").strip() or "payment_rating"   # batch 2: hidden per-row field
         if m or c:
-            out.append({"month": m, "field": "payment_rating", "reported": form.get(f"corr_reported_{i}") or None,
+            out.append({"month": m, "field": f, "reported": form.get(f"corr_reported_{i}") or None,
                         "corrected": c})
     return out
 

@@ -226,9 +226,12 @@ def ingest(conn, *, tenant_id: str, fixtures_dir, fixture_dates: bool = False, r
 
 def cmd_seed_guided(url: str, args) -> int:
     from disputes.db.core import connect
+    from disputes.demo.batch2 import seed_batch2
     from disputes.demo.guided import seed_guided
     with connect(url) as c:
         out = seed_guided(c, tenant_id=args.tenant)
+    with connect(url) as c:     # batch 2 guided cases G9-G12 (idempotent on their own)
+        out.update(seed_batch2(c, tenant_id=args.tenant))
     print(json.dumps({"tenant_id": args.tenant, "guided": out,
                       "note": None if out else "guided pack already present; nothing done"}))
     return 0

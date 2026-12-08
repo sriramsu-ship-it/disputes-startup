@@ -7,6 +7,10 @@ reported one, or a DELETEd account reappears. Background rows for uncorrected ac
 not only corrections. The injected regressions are returned separately (never written into the file) so a
 test can check the alerts are exactly those (AC-57.1). Deterministic: random.Random keyed by seed and
 correction_id; rows are sorted.
+
+Row shape: {cra, account_number, payment_history: {YYYY-MM: rating}, fields: {field: {YYYY-MM: value}}}.
+`fields` (batch 2, AC-60.4) carries every corrected field other than the payment rating: account_status,
+date_opened, date_closed, date_paid, current_balance, amount_past_due. A blank value is "" (never null).
 """
 from __future__ import annotations
 
@@ -25,28 +29,41 @@ def build(corrections: list[dict], *, tenant_id: str, cycle: str, file_date: str
     rows: dict[tuple[str, str], dict] = {}
     injected: list[str] = []
     for b in background or ():
-        rows[(b["cra"], b["account_number"])] = {"cra": b["cra"], "account_number": b["account_number"],
-                                                 "payment_history": dict(b.get("payment_history") or {})}
+        rows[(b["cra"], b["account_number"])] = {
+            "cra": b["cra"], "account_number": b["account_number"],
+            "payment_history": dict(b.get("payment_history") or {}),
+            "fields": {f: {m: blank(v) for m, v in (ms or {}).items()} for f, ms in (b.get("fields") or {}).items()}}
     for k in sorted(corrections, key=lambda r: r["correction_id"]):
         rng = random.Random(f"{seed}:{k['correction_id']}")
         regress = rng.random() < rate
         key = (k["cra"], k["account_number"])
         if k["outcome"] == "DELETE":
             if regress:
-                rows[key] = {"cra": k["cra"], "account_number": k["account_number"], "payment_history": {}}
+                rows[key] = {"cra": k["cra"], "account_number": k["account_number"], "payment_history": {}, "fields": {}}
                 injected.append(k["correction_id"])
             else:
                 rows.pop(key, None)
             continue
-        row = rows.setdefault(key, {"cra": k["cra"], "account_number": k["account_number"], "payment_history": {}})
+        row = rows.setdefault(key, {"cra": k["cra"], "account_number": k["account_number"], "payment_history": {},
+                                    "fields": {}})
         for c in k["changes"]:
-            row["payment_history"][c["month"]] = c["from"] if regress else c["to"]
+            v = c["from"] if regress else c["to"]
+            f = c.get("field") or "payment_rating"
+            if f == "payment_rating":
+                row["payment_history"][c["month"]] = v
+            else:
+                row.setdefault("fields", {}).setdefault(f, {})[c["month"]] = blank(v)
         if regress:
             injected.append(k["correction_id"])
     head = {"synthetic": True, "banner": BANNER, "schema_version": SCHEMA, "schema_status": "placeholder",
             "tenant_id": tenant_id, "cycle": cycle, "file_date": file_date}
     body = [rows[k] for k in sorted(rows)]
     return [head, *body], sorted(injected)
+
+
+def blank(v):
+    """The file's blank: "" (a correction to a blank date has to == ""; null is never written)."""
+    return "" if v is None else v
 
 
 def write(path: Path, lines: list[dict]) -> None:

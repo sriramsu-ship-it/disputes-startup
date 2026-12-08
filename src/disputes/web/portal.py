@@ -234,7 +234,7 @@ def raised_alert_items(conn, *, tenant_id: str) -> list[dict]:
     """R-57: open re-reporting alerts a supervisor raised with the client (Needs your action items)."""
     from disputes import corrections as co
     from disputes.cycle import raised_for_client
-    from disputes.web.views import _day, month_words, rating_words
+    from disputes.web.views import _day, month_words
     out = []
     for a in raised_for_client(conn, tenant_id=tenant_id):
         cra = co.cra_display(a["cra"])
@@ -245,9 +245,11 @@ def raised_alert_items(conn, *, tenant_id: str) -> list[dict]:
         elif a["kind"] == "REAPPEARED":
             what = f"Re-reporting: account reappears for {cra} in the {_day(a['file_date'])} file after deletion."
         else:
-            found = rating_words(a["found"]) if a["found"] != "not in file" else "missing"
-            what = (f"Re-reporting: {month_words(a['month'])} still reported {found} to {cra} in the "
-                    f"{_day(a['file_date'])} file. Expected {rating_words(a['expected'])}.")
+            from disputes.web.views import _field_words, field_value_words
+            found = field_value_words(a.get("field"), a["found"]) if a["found"] != "not in file" else "missing"
+            what = (f"Re-reporting: {month_words(a['month'])}{_field_words(a.get('field'))} still reported {found} "
+                    f"to {cra} in the {_day(a['file_date'])} file. "
+                    f"Expected {field_value_words(a.get('field'), a['expected'])}.")
         out.append({"case_id": a["case_id"], "account": mask_account(a["account_number"]), "what": what,
                     "blocked": a["kind"] == "BLOCKED_DATA",
                     "text": a["raised_text"], "meta": f"Raised {_day(a['raised_at'])} · next check after the next cycle"})

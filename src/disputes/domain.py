@@ -153,6 +153,7 @@ class ArtifactKind(StrEnum):
     DRAFT = "draft"                     # Draft
     REVIEW = "review"                   # ReviewRecord
     PACKAGE = "package"                 # response package (R-20)
+    CATEGORY_CHECKS = "category_checks"  # list of R-60 / R-61 CategoryCheck (batch 2, R-07 v2)
 
 
 # --------------------------------------------------------------------------- records

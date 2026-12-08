@@ -216,7 +216,11 @@ def case_view(conn, b: cd.CaseBundle, *, role: Role, cfg) -> dict:
         except repo.NotFound:
             prior = None
     sd = cd.system_draft(b)
+    from disputes.web import categories_view as cv
+    mc = cv.strip(b)
     return {
+        "mc": mc, "verdict": cv.verdict(b, mc),
+        "working_groups": cv.correction_groups(w.get("corrections") or []),
         "case": b.case, "dispute": b.get(ArtifactKind.DISPUTE) or {},
         "intake": b.get(ArtifactKind.INTAKE) or {}, "suspicion": b.get(ArtifactKind.SUSPICION) or {},
         "classification": b.get(ArtifactKind.CLASSIFICATION) or {}, "decision": b.get(ArtifactKind.DECISION) or {},
@@ -458,7 +462,6 @@ def rating_words(code) -> str:
 
 
 def change_lines(changes: list[dict]) -> list[str]:
-    from disputes.corrections import FIELD_LABELS
     out = []
     for c in changes or []:
         if c.get("field") == "account":
@@ -466,9 +469,9 @@ def change_lines(changes: list[dict]) -> list[str]:
         else:
             if (c.get("field") or "payment_rating") == "payment_rating":
                 out.append(f"{month_words(c.get('month'))}: {rating_words(c.get('from'))} → {rating_words(c.get('to'))}")
-            else:
-                out.append(f"{month_words(c.get('month'))}: {FIELD_LABELS.get(c.get('field'), c.get('field'))} "
-                           f"{c.get('from') or '—'} → {c.get('to')}")
+            else:   # batch 2: status, dates and balances in plain words (corrections.value_words)
+                from disputes.web.categories_view import correction_line
+                out.append(correction_line(c))
     return out
 
 
@@ -523,6 +526,21 @@ def corrections_panel(conn, case: dict, *, client: bool = False) -> dict | None:
 
 
 # ---------------------------------------------------------------- R-57 re-reporting alerts (design note R-57)
+def field_value_words(field, v) -> str:
+    """A next-cycle value in words by field (payment rating, or a batch 2 status, date or balance field)."""
+    from disputes.corrections import value_words
+    if v == "not in file":
+        return "not in the file"
+    if (field or "payment_rating") == "payment_rating":
+        return rating_words(v)
+    return value_words(field, v)
+
+
+def _field_words(field) -> str:
+    from disputes.corrections import FIELD_LABELS
+    return "" if (field or "payment_rating") == "payment_rating" else f" {FIELD_LABELS.get(field, field)}"
+
+
 def alert_text(a: dict) -> dict:
     from disputes import corrections as co
     if a["kind"] == "BLOCKED_DATA":        # R-62 (design note: blocked-data alert)
@@ -533,10 +551,11 @@ def alert_text(a: dict) -> dict:
         head = "Re-reporting: account reappears after deletion"
         detail = f"Account reappears in the next-cycle file for {co.cra_display(a['cra'])}"
     else:
-        found = rating_words(a["found"]) if a["found"] != "not in file" else "not in the file"
-        head = f"Re-reporting: {month_words(a['month'])} back to {found}" if a["kind"] == "REVERTED" \
-            else f"Re-reporting: {month_words(a['month'])} missing from the file"
-        detail = f"Expected {rating_words(a['expected'])}, found {found}"
+        found = field_value_words(a.get("field"), a["found"])
+        what = f"{month_words(a['month'])}{_field_words(a.get('field'))}"
+        head = f"Re-reporting: {what} back to {found}" if a["kind"] == "REVERTED" \
+            else f"Re-reporting: {what} missing from the file"
+        detail = f"Expected {field_value_words(a.get('field'), a['expected'])}, found {found}"
     return {"head": head, "detail": detail}
 
 
@@ -577,12 +596,14 @@ def alert_banner(conn, case: dict, role) -> dict | None:
         if a["kind"] == "REAPPEARED":
             text = f"{t['detail']}. Expected the account to stay deleted."
         else:
-            found = rating_words(a["found"]) if a["found"] != "not in file" else "not in the file"
+            found = field_value_words(a.get("field"), a["found"])
             yr = f" {a['file_date'].year}" if a["file_date"].year != local_today().year else ""
             text = (f"Next-cycle file of {_day(a['file_date'])}{yr} (sha256 …{a['file_sha256'][-4:]}) "
-                    f"still reports {month_words(a['month'])} as {found} to {co.cra_display(a['cra'])}. "
-                    f"Expected {rating_words(a['expected'])} after this case's correction.")
-        items.append({**a, "text": text, "expected_words": "deleted" if a["kind"] == "REAPPEARED" else rating_words(a["expected"]),
+                    f"still reports {month_words(a['month'])}{_field_words(a.get('field'))} as {found} to "
+                    f"{co.cra_display(a['cra'])}. "
+                    f"Expected {field_value_words(a.get('field'), a['expected'])} after this case's correction.")
+        items.append({**a, "text": text, "expected_words": "deleted" if a["kind"] == "REAPPEARED"
+                      else field_value_words(a.get("field"), a["expected"]),
                       "found_words": t["detail"].split("found ")[-1] if a["kind"] != "REAPPEARED" else "reported",
                       "rechecked": _day(a["rechecked_at"]) if a["rechecked_at"] else None,
                       "raised": _day(a["raised_at"]) if a["raised_at"] else None,
@@ -600,12 +621,24 @@ _FINDING = re.compile(r"\bfinding (CONTRADICTED|SUPPORTED|NOT_ADDRESSABLE)\b:?\s
 _MONTH_STATE = re.compile(r"\b(MISMATCH|MATCH|NO_DATA)\b")
 
 
+_FIELD_CHANGE = re.compile(r"\b(account_status|date_opened|date_closed|date_paid|current_balance|amount_past_due): "
+                           r"(\S*) (?:->|→) (\S*?)(?=[;,]|\s|$)")
+
+
+def _field_change_words(m) -> str:
+    from disputes.corrections import FIELD_LABELS, value_words
+    f = m.group(1)
+    return f"{FIELD_LABELS[f]}: {value_words(f, m.group(2) if m.group(2) != 'None' else None)} → " \
+           f"{value_words(f, m.group(3))}"
+
+
 def plain(text) -> str:
     """Machine detail lines in plain words (UX review of #42): 2026-11 → Nov 2026, PH_R30 → 30 days late,
     MISMATCH → differs, 'finding NOT_ADDRESSABLE: …' → "Records can't tell: …". Display only."""
     if not text:
         return text or ""
     s = str(text)
+    s = _FIELD_CHANGE.sub(_field_change_words, s)     # batch 2: "current_balance: 265982 -> 259482" in words
     s = _FINDING.sub(lambda m: FINDING_LABELS[m.group(1)] + ": ", s)
     s = _PH.sub(lambda m: rating_words(m.group(0)), s)
     s = _MONTH_STATE.sub(lambda m: MONTH_LABELS[m.group(1)].lower(), s)

@@ -1,5 +1,10 @@
 # Engineering status
 
+## 2026-12-08 (developer): batch 2 R-60 / R-61 wired end to end (synthetic only)
+- **Built:** pipeline runs `check_status` / `check_balance` for investigated ACCOUNT_STATUS / BALANCE, stores them (artifact `category_checks`, insert-only), audits `CATEGORY_CHECKED`, logs STATUS_HISTORY, REPORTED_STATUS, DATES_CHECK, BALANCE_RECON (LEDGER_WINDOW as before; PAYMENT_PROFILE only when PH is a category) and passes `category_checks` to decide(). R-07 v2 routing applied in the pipeline (`ROUTE_V2_APPLIED`) because `agents.classify.route` is still v1. Config `balance_tolerance_cents` (0 allowed). Case view strip + per-category `<details>` + verdict + corrections grouped by category; export "What was compared", "Status and dates", "Balance"; corrections, alerts and package rows in words; next-cycle file `fields: {field: {month: value}}` (blank ""), and the R-57 check compares the corrected field. Guided cases G9-G12 (`cli seed-guided`, bootstrap). Tests: `src/tests/test_batch2_wiring.py` (20).
+- **Stubbed / not done:** no t1_frozen_v2 or eval numbers for status/balance (generator, oracle and evals not wired, other owner); classifier still v1 and reads most stratum letters as CLASS_CONFLICT; all status codes, dates conventions and tolerances are placeholders (U6, U20), not reviewed by counsel (U3, U10).
+- **Changed behaviour:** 20 of 200 v1 fixtures whose v1 gold is OUT_OF_SCOPE / MULTI_ISSUE are now investigated and escalated (none verified); see HANDOFFS 2026-12-08.
+
 ## 2026-11-07 (integrator): Stages 1-3 built and merged; platform runs end to end on synthetic data
 **Merged to main:** foundation #1, intake #2, PM PRD v1.2 #3, rules #4, platform-core #5, contract fixes #6/#7, generator v1 #8, agents #9, LLM-flag wiring #10, web #11, false-verify guards #12. Module notes: `docs/engineering/stage-notes/`.
 

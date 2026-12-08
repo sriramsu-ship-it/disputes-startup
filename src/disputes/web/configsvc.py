@@ -19,6 +19,8 @@ from disputes.workflow.effective_config import effective_config as _shared_effec
 
 PLATFORM_TENANT = "ops"
 LOCKED_KEYS = frozenset({"mode", "llm_model_id"})
+# Keys whose default is 0 and where 0 is a meaningful value (any other int/float key must be > 0).
+ZERO_ALLOWED_KEYS = frozenset({"balance_tolerance_cents"})
 MIN_REASON_CHARS = 10
 
 
@@ -67,7 +69,10 @@ def parse_value(key: str, raw: str):
         v = t(str(raw).strip())
     except ValueError as e:
         raise ConfigError(f"{key} must be a {t.__name__}") from e
-    if t in (int, float) and v <= 0:
+    if t in (int, float) and key in ZERO_ALLOWED_KEYS:
+        if v < 0:
+            raise ConfigError(f"{key} must be zero or more")
+    elif t in (int, float) and v <= 0:
         raise ConfigError(f"{key} must be greater than zero")
     return v
 
