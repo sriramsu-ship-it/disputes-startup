@@ -208,6 +208,37 @@ Stage 4 (PR #26) shows the offline stand-in failing B2 (7/690), B3, B4 (100/150)
 
 **Build order:** R-62 first (smallest, reuses R-42 and R-57), then R-60, then R-61; the shared routing and t1_frozen_v2 land with R-60.
 
+## 4c. Batch 3 specs: direct disputes (Reg V 1022.43)
+**Status:** written 2026-12-08, ready for UX and build after batch 2. Synthetic only. Duties come from 12 CFR 1022.43 and 15 USC 1681s-2(a)(3) (A-grade, primer log 2026-12-06); timing values are data in the deadline table with `source` and `verified=false` until counsel signs off (ADR-010: nothing computed from memory). No determination that a dispute is frivolous, irrelevant or excepted is ever made without a human. Not legal advice; every notice template is counsel-flagged.
+
+### R-63 Direct-dispute intake
+1. New channel `DIRECT` through the existing `AcdvSource`-style adapter (ADR-004): fixture letters arriving by mail scan, upload or email, mapped to the canonical `Dispute` with `channel=DIRECT`, received date, and the consumer's contact block. No ACDV fields are required.
+2. Clock: due date = received date + the 611(a)(1) period from the deadline table (placeholder 30 days, `verified=false`), plus the conditional extension only when a human records that the consumer supplied additional relevant information. Internal target and AT_RISK/BREACHED behave as R-05.
+3. Same pipeline after intake (classify, route, investigate per category, R-54 log, R-56 corrections), with category checklists unchanged.
+4. Generator: direct-dispute letters with labels, including insufficient, duplicate-of-ACDV, credit-repair-prepared and identity-theft variants.
+**AC-63.1** A DIRECT fixture creates a case with `channel=DIRECT`, the correct due date from the table, and the table version in the audit event. **AC-63.2** An ACDV and a DIRECT dispute on the same account and category within 90 days are linked as cross-channel repeats (R-66). **AC-63.3** Channel shown on queue, case view, portal and export.
+
+### R-64 Sufficiency check and frivolous/irrelevant determination
+1. Deterministic sufficiency check against 1022.43(d) only: account identifier; name and address or phone; the specific information disputed and the basis; supporting documents reasonably required. The system never asks for more than (d) (SH 32 found furnishers demanding more).
+2. Proposed determinations: SUFFICIENT → investigate; INSUFFICIENT (lists missing (d) elements); SUBSTANTIALLY_SAME (matches a prior direct or ACDV dispute with no new information, R-66); EXCEPTION (a 1022.43(b) exception, e.g. prepared by a credit repair organization, with the exception named). Every non-SUFFICIENT outcome is a **proposal**; only a SUPERVISOR confirms it, with a reason.
+3. On a confirmed INSUFFICIENT or SUBSTANTIALLY_SAME determination: generate a notice to the consumer (stub, NOT SENT) stating the reasons and the information needed to investigate, with a **5-business-day clock from the determination** (deadline table, `verified=false`). EXCEPTION outcomes record the exception; whether a notice is sent is a counsel item, so the default is a notice draft the supervisor may withdraw with a reason.
+4. Identity-theft signals route as R-07 (handoff, R-62), never frivolous.
+**AC-64.1** Property test: no case reaches a frivolous notice without a SUPERVISOR confirmation event. **AC-64.2** A letter missing the basis produces INSUFFICIENT naming exactly that element; the notice lists it. **AC-64.3** The notice clock starts at the confirmation time and breaches correctly across a weekend and a table holiday. **AC-64.4** The sufficiency check never lists an element outside (d) (test enumerates its outputs). **AC-64.5** A fraud-signal letter is never proposed frivolous.
+
+### R-65 Results letter and CRA notification
+1. After investigation, a **results letter** to the consumer (stub, NOT SENT) generated from templates plus the cited narrative (R-12 rules apply), before the due date, with outcome and any corrections.
+2. If the investigation finds the information inaccurate, R-56 corrections go to **every** CRA in the furnishing record (all as AUD_STUB, since there is no ACDV), plus the SoR instruction.
+3. Proof-of-sending field on the letter record is a placeholder (NOT SENT) so the export shows where real proof would sit.
+**AC-65.1** Every approved DIRECT case has exactly one results letter version per approval, dated before the due date or flagged BREACHED. **AC-65.2** A MODIFY on a DIRECT case yields AUD_STUB corrections for every furnished CRA and none of channel ACDV_RESPONSE. **AC-65.3** R-51 scan passes on both letter templates.
+
+### R-66 Dispute flag and cross-channel duplicates
+1. While a DIRECT dispute is open, the furnishing instruction for every furnished CRA must carry the dispute flag (compliance-condition code placeholder table, `verified=false`); at close the flag is removed or changed per the table (CFPB 2021: remove or change after investigation).
+2. R-57's next-cycle check gains two alerts: **flag missing** on an open DIRECT dispute, and **flag left on** after close.
+3. Cross-channel duplicate match: account + category within 90 days (config) across DIRECT and ACDV links the cases and feeds R-64's SUBSTANTIALLY_SAME proposal; the reviewer sees both cases side by side.
+**AC-66.1** A next-cycle file missing the flag for an open DIRECT dispute raises exactly one alert per CRA. **AC-66.2** A flag still present after close raises an alert; a removed flag raises none. **AC-66.3** Linked cross-channel cases show each other in the case view and export.
+
+**Build order:** R-63, then R-66's duplicate match (needed by R-64), then R-64, then R-65, then the R-66 flag alerts.
+
 ## 5. Founder track (Sriram; not code)
 1. **Batch order** (decision card 2026-12-06).
 2. **Vendor-risk pack** as a sales artifact: subprocessors (LLM provider and its retention terms), data-flow diagram, US data location, SOC 2 plan, AI governance summary from R-59, examiner access, BCP. PM can draft it once you say who it is for.
