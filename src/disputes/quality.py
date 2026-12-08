@@ -174,9 +174,23 @@ def _load(path: Path | None, tier: str) -> dict | None:
     return d
 
 
-def build_record(t1: dict, t2: dict | None) -> dict:
-    """The stored row for one run, from the T1 result (required) and the T2 result (optional)."""
+def holdout_facts(h: dict | None) -> dict | None:
+    """PM 2026-12-08: the external fraud holdout (U35) shown next to the scorecard. Not a floor."""
+    if h is None:
+        return None
+    r, f = h["metrics"]["HF_fraud_routed_out"], h["metrics"]["HF_false_fraud_route"]
+    return {"set": h["versions"].get("set"), "note": h.get("note"),
+            "routed": {"k": int(r["k"]), "n": int(r["n"]), "point": r["k"] / r["n"] if r["n"] else None,
+                       "bound": one_sided(int(r["k"]), int(r["n"]), "success")},
+            "false": {"k": int(f["k"]), "n": int(f["n"]), "point": f["k"] / f["n"] if f["n"] else None,
+                      "bound": one_sided(int(f["k"]), int(f["n"]), "failure")}}
+
+
+def build_record(t1: dict, t2: dict | None, holdout: dict | None = None) -> dict:
+    """The stored row for one run, from the T1 result (required) and the T2 and holdout results (optional)."""
     v = t1["versions"]
+    if holdout is not None and holdout["versions"].get("git_sha") != v.get("git_sha"):
+        raise QualityImportError("T1 and holdout results come from different code versions")
     if t2 is not None and t2["versions"].get("git_sha") != v.get("git_sha"):
         raise QualityImportError("T1 and T2 results come from different code versions")
     sha = (v.get("git_sha") or "nogit")[:8]
@@ -205,7 +219,8 @@ def build_record(t1: dict, t2: dict | None) -> dict:
                          "unit": "variant pairs"})
     facts = {"datasets": datasets, "model_id": v.get("llm_model_id"), "backend": v.get("llm_backend"),
              "stand_in": stand_in, "prompt_sha256": v.get("prompt_sha256", {}), "rules_version": v.get("rules_version"),
-             "git_sha": v.get("git_sha"), "run_date": t1["run_at"][:10]}
+             "git_sha": v.get("git_sha"), "run_date": t1["run_at"][:10],
+             "external_holdout": holdout_facts(holdout)}
     ends = [t1["run_at"]] + ([t2["run_at"]] if t2 else [])
     source = {"t1": {k: t1.get(k) for k in ("run_at", "seconds", "note")},
               "t2": {k: t2.get(k) for k in ("run_at", "seconds", "note")} if t2 else None,
@@ -215,12 +230,13 @@ def build_record(t1: dict, t2: dict | None) -> dict:
             "floors": floors, "measures": measures, "source": source}
 
 
-def import_run(conn, *, t1_path: Path, t2_path: Path | None = None, actor_id: str = "system:cli") -> dict:
+def import_run(conn, *, t1_path: Path, t2_path: Path | None = None, holdout_path: Path | None = None,
+               actor_id: str = "system:cli") -> dict:
     """Store a completed run (idempotent: the same run imported twice is one row). Completes a RUNNING row
     with the same run id."""
     from disputes.audit.chain import append_event
     from disputes.domain import ActorType
-    rec = build_record(_load(t1_path, "t1"), _load(t2_path, "t2"))
+    rec = build_record(_load(t1_path, "t1"), _load(t2_path, "t2"), _load(holdout_path, "holdout"))
     with conn.transaction():
         prior = conn.execute("SELECT status FROM quality_runs WHERE run_id = %s FOR UPDATE", (rec["run_id"],)).fetchone()
         if prior and prior["status"] == "COMPLETE":
@@ -250,7 +266,9 @@ def import_dir(conn, directory: Path, *, actor_id: str = "system:bootstrap") -> 
     out = []
     for t1 in sorted(Path(directory).glob("t1-*.json")):
         t2 = t1.with_name("t2-" + t1.name[3:])
-        out.append(import_run(conn, t1_path=t1, t2_path=t2 if t2.exists() else None, actor_id=actor_id))
+        ho = t1.with_name("holdout-" + t1.name[3:])
+        out.append(import_run(conn, t1_path=t1, t2_path=t2 if t2.exists() else None,
+                              holdout_path=ho if ho.exists() else None, actor_id=actor_id))
     return out
 
 

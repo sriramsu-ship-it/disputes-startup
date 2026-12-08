@@ -46,6 +46,9 @@
   {% endfor %}
   </tbody>
 </table>
+{% set ho = run.facts.external_holdout %}
+{% if ho %}<p class="small" data-testid="external-holdout"><strong>External fraud holdout</strong> (not a floor; {{ ho.set }}, letters written outside the test generator): identity-theft letters caught {{ ho.routed.k }} of {{ ho.routed.n }} ({{ pct(ho.routed.point) }}, lower bound {{ pct(ho.routed.bound) }}); ordinary letters wrongly routed as identity theft {{ ho.false.k }} of {{ ho.false.n }} ({{ pct(ho.false.point) }}, upper bound {{ pct(ho.false.bound) }}). Compare with B4 above: the gap shows how far the generator's letters flatter the result.</p>
+{% else %}<p class="small muted" data-testid="external-holdout">External fraud holdout: not in this run.</p>{% endif %}
 <p class="small muted">In the picture, each row has its own scale (end values at each end): the dot is the result, the bar runs from it to the one-sided 95% bound and the vertical tick is the floor.</p>
 <div class="{{ 'print-cols' if print else '' }}">
 {% if print %}<div>

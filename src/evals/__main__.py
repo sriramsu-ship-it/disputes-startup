@@ -128,6 +128,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--set-baseline", action="store_true", help="also make this run the tier's baseline")
     r.add_argument("--gate", choices=["floors", "regression"], default="floors",
                    help="what makes the exit code 1 (CI uses 'regression' until the real model is on)")
+    h = sub.add_parser("holdout", help="external fraud holdout (measure-only; U35)")
+    h.add_argument("--save", action="store_true", help="also write the result to data/quality/ for the scorecard")
     b = sub.add_parser("t3-build")
     b.add_argument("--seed", type=int, default=t3.T3_SEED)
     b.add_argument("--n", type=int, default=t3.T3_N)
@@ -161,6 +163,16 @@ def main(argv: list[str] | None = None) -> int:
             print("NEW ERRORS vs baseline:", json.dumps(res["regression"]["new_errors"][:20]), file=sys.stderr)
         print(json.dumps(_summary(res), indent=1, default=str))
         return _exit_code(res, a.gate)
+    if a.cmd == "holdout":
+        from evals import holdout
+        res = holdout.run()
+        if a.save:
+            QUALITY.mkdir(parents=True, exist_ok=True)
+            sha = (res["versions"]["git_sha"] or "nogit")[:8]
+            (QUALITY / f"holdout-{res['run_at'][:10]}-{sha}.json").write_text(
+                json.dumps(res, indent=1, sort_keys=True) + "\n")
+        print(json.dumps(res, indent=1))
+        return 0
     if a.cmd == "t3-build":
         print(json.dumps(t3.build(a.out, a.seed, a.n), indent=2))
         return 0
