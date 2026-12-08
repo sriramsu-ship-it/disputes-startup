@@ -17,7 +17,7 @@ TENANT = "synthetic-tenant-0"
 EXPECTED = {  # gid: (state, proposed_outcome, escalation_reasons, suspicion, clock)
     "G1": ("DRAFT_READY", "VERIFIED_AS_REPORTED", [], "NONE", "ON_TRACK"),
     "G2": ("DRAFT_READY", "MODIFY", [], "NONE", "ON_TRACK"),
-    "G3": ("ESCALATED", "ESCALATED", ["ID_FRAUD_SUSPECTED"], "NONE", "ON_TRACK"),
+    "G3": ("ESCALATED", "ESCALATED", ["ID_FRAUD_SUSPECTED", "CLASS_CONFLICT"], "NONE", "ON_TRACK"),  # G-a3: coded PH, letter says fraud
     "G4": ("ESCALATED", "ESCALATED", ["EVIDENCE_CONFLICT"], "NONE", "ON_TRACK"),
     "G5": ("DRAFT_READY", "VERIFIED_AS_REPORTED", [], "HIGH", "ON_TRACK"),
     "G6": ("ESCALATED", "ESCALATED", ["DOC_UNREADABLE"], "NONE", "ON_TRACK"),

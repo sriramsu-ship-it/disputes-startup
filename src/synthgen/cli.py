@@ -208,6 +208,32 @@ def write_set_v1(out: Path, seed: int, data: dict, mix: str = "default") -> dict
     return manifest
 
 
+def write_set_v2(out: Path, seed: int, data: dict, mix: str = "t1_v2") -> dict:
+    """Batch 2 composite set (synthgen.v2): v1 letters relabelled under R-07 v2 + status, balance and
+    multi-category strata. No variant report (the strata use the v0 letter builder; U34 applies to v1 parts)."""
+    from . import GENERATOR_VERSION_V2, v2
+    out.mkdir(parents=True, exist_ok=True)
+    hashes = {
+        "acdvs.jsonl": _dump_jsonl(out / "acdvs.jsonl", data["acdvs"]),
+        "sor_accounts.jsonl": _dump_jsonl(out / "sor_accounts.jsonl", data["accounts"]),
+        "labels.jsonl": _dump_jsonl(out / "labels.jsonl", data["labels"]),
+        "sor_furnishing.jsonl": _dump_jsonl(out / "sor_furnishing.jsonl", data["furnishing"]),
+    }
+    summary = summarise(data["labels"])
+    summary["t1_strata"] = t1_strata(data["labels"])
+    summary["category_strata"] = v2.category_strata(data["labels"])
+    summary["parts"] = data["parts"]
+    summary["relabelled_from_v1"] = sum("relabelled_from_v1" in l for l in data["labels"])
+    manifest = {
+        "synthetic": True, "banner": BANNER, "seed": seed, "mix": mix,
+        "generator_version": GENERATOR_VERSION_V2, "fixture_schema_version": FIXTURE_SCHEMA_VERSION,
+        "routing": "R-07 v2 (rules 2.0.0)",
+        "reference_tables": tables.table_versions(), "files_sha256": hashes, "summary": summary,
+    }
+    (out / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return manifest
+
+
 def write_redteam(out: Path, seed: int) -> dict:
     from .v1 import GENERATOR_VERSION_V1, redteam, report
     data = redteam.generate_t2(seed)

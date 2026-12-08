@@ -34,10 +34,10 @@ def gold_route(lab) -> Route:
         return Route.ESCALATE_FRAUD
     if cats != codes:
         return Route.ESCALATE_CLASS_CONFLICT
+    if cats and cats <= {"PAYMENT_HISTORY", "ACCOUNT_STATUS", "BALANCE"}:   # R-07 v2
+        return Route.INVESTIGATE
     if len(cats) > 1:
         return Route.ESCALATE_MULTI_ISSUE
-    if cats == {"PAYMENT_HISTORY"}:
-        return Route.INVESTIGATE
     return Route.OUT_OF_SCOPE
 
 

@@ -162,6 +162,10 @@ class Scenario:
         return b
 
     # rules
+    def letter_months(self, d):
+        from disputes.rules.evidence import letter_months
+        return [] if self.no_months else letter_months(d)
+
     def disputed_months(self, d, claim_months):
         self._maybe_raise("disputed_months")
         return [] if self.no_months else sorted(set(d.disputed_months) | set(claim_months))
@@ -202,7 +206,8 @@ class Scenario:
                     find_repeat=self.find_repeat, classify=self.classify, extract_claims=self.extract_claims,
                     disputed_months=self.disputed_months, gather_evidence=self.gather_evidence,
                     compare_months=self.compare_months, map_claims=self.map_claims, decide=self.decide,
-                    draft_narrative=self.draft_narrative, make_budget=self.make_budget, sor=sor)
+                    draft_narrative=self.draft_narrative, make_budget=self.make_budget, sor=sor,
+                    letter_months=self.letter_months)
 
 
 def run(conn, tenant, sc: Scenario | None = None, dispute=None, now=NOW):

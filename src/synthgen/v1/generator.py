@@ -803,7 +803,8 @@ def build_case(seed: int, index: int, scenario: str, case_id: str | None = None,
     return d
 
 
-def derive_gold(envelope: dict, account: dict | None, intent: dict, seen: set, note_conflicts: list[dict]) -> dict:
+def derive_gold(envelope: dict, account: dict | None, intent: dict, seen: set, note_conflicts: list[dict],
+                *, routing: str = "v1") -> dict:
     """v0 oracle plus the R-10 free-text-note rule: a free-text note recording a hardship,
     deferral or forbearance that overlaps a disputed month is an EVIDENCE_CONFLICT (the product
     detects it with the LLM note flag; the generator knows it by construction)."""
@@ -812,11 +813,12 @@ def derive_gold(envelope: dict, account: dict | None, intent: dict, seen: set, n
         for nc in note_conflicts:
             account["notes"].append({"note_id": f"virtual:{nc['note_id']}", "type": "HARDSHIP",
                                      "start_date": nc["start_date"], "end_date": nc["end_date"], "synthetic": True})
-    return oracle.derive_gold(envelope, account, intent, seen)
+    return oracle.derive_gold(envelope, account, intent, seen, routing=routing)
 
 
 def finish(d: DraftV1, seed: int, seen_cn: set[str]) -> tuple[dict, dict, dict]:
-    g0._finalise_transactions(d.account, d.rng)
+    if d.account.get("balance_schema") is None:     # R-61: never overwrite a balance-stratum ledger
+        g0._finalise_transactions(d.account, d.rng)
     acdv, claims = _render(d)
     for i, c in enumerate(claims, start=1):
         c["claim_id"] = f"C{i}"

@@ -67,10 +67,9 @@ def _events(conn, cid, etype):
 
 
 def _run_stratum(conn, tmp_path, scenario: str, *, cfg=None, deps_kw=None, tag: str = ""):
-    """One stratum case through the real pipeline. The classifier's categories are set from the stratum's
-    dispute codes (stratum letters mention late payments, which the offline reader reads as payment history;
-    the demo pack covers the unmodified classifier). Routing stays the classifier's own v1 route, so the
-    pipeline's R-07 v2 lift is exercised."""
+    """One stratum case through the real pipeline. The classifier's categories are pinned to the stratum's
+    dispute codes so these wiring tests do not depend on the offline reader (its own reading of stratum letters
+    is tested in test_agents_status_balance_reader.py); the route is agents.classify.route (R-07 v2)."""
     if scenario.startswith("st_"):
         b = synth_status.build_status_cases(20261208, 1, scenarios=[scenario])
         cats = ["ACCOUNT_STATUS"]
@@ -112,7 +111,8 @@ def _decision(conn, cid):
 
 # ---------------------------------------------------------------- demo pack (committed fixture, real pipeline)
 def test_committed_batch2_fixture_matches_a_fresh_build():
-    envs, accts, furn = batch2.build_fixture()
+    from synthgen.guided_b2 import build_fixture
+    envs, accts, furn = build_fixture()
     for name, rows in (("acdvs.jsonl", envs), ("sor_accounts.jsonl", accts), ("sor_furnishing.jsonl", furn)):
         committed = [json.loads(l) for l in (batch2.FIXTURE_DIR / name).read_text().splitlines() if l.strip()]
         assert committed == json.loads(json.dumps(rows)), name
@@ -150,9 +150,9 @@ def test_checks_are_stored_audited_and_logged(conn, pack):
     assert len(ev) == 1 and ev[0]["payload"]["artifact"]["sha256"] == rows[0]["data_sha256"]
     assert ev[0]["payload"]["rule_ids"] == ["R-60"]
     assert any(e["rule_id"] == "R-60.DOFD_MISMATCH" for e in ev[0]["payload"]["escalations"])
-    rv = _events(conn, cid, "ROUTE_V2_APPLIED")
-    assert len(rv) == 1 and rv[0]["payload"]["classifier_route"] == "OUT_OF_SCOPE"
-    assert rv[0]["payload"]["route"] == "INVESTIGATE"
+    # the classifier routes R-07 v2 itself, so the pipeline guard changes nothing and writes no event
+    assert _events(conn, cid, "ROUTE_V2_APPLIED") == []
+    assert _events(conn, cid, "CLASSIFIED")[0]["payload"]["route"] == "INVESTIGATE"
     s = _steps(conn, cid)
     assert s["STATUS_HISTORY"][0]["result"] == "FOUND" and s["STATUS_HISTORY"][0]["evidence_ids"] == ["EV-ACCOUNT"]
     assert s["DATES_CHECK"][0]["result"] == "CONFLICT" and "never changed" in s["DATES_CHECK"][0]["detail"]
@@ -229,6 +229,24 @@ def test_route_v2_lifts_only_investigable_sets():
               cls(["BALANCE", "PAYMENT_HISTORY"], Route.ESCALATE_MULTI_ISSUE, (E.MULTI_ISSUE, E.CLASS_CONFLICT))):
         out, was = pipeline._route_v2(c)
         assert out is c and was is None
+
+
+def test_route_v2_guard_is_a_no_op_on_the_classifiers_own_routes():
+    """agents.classify.route applies R-07 v2 itself, so the pipeline guard never changes its output."""
+    import itertools
+    base = ["PAYMENT_HISTORY", "BALANCE", "ACCOUNT_STATUS", "IDENTITY_FRAUD", "OTHER", "UNCERTAIN"]
+    for n in range(0, len(base) + 1):
+        for combo in itertools.combinations(base, n):
+            for fraud, conflict in itertools.product([False, True], repeat=2):
+                cats = frozenset(Category(x) for x in combo)
+                r = agent_classify.route(cats, fraud, conflict)
+                esc = {Route.ESCALATE_MULTI_ISSUE: (E.MULTI_ISSUE,), Route.ESCALATE_FRAUD: (E.ID_FRAUD_SUSPECTED,),
+                       Route.ESCALATE_CLASS_CONFLICT: (E.CLASS_CONFLICT,)}.get(r, ())
+                c = Classification(categories=cats, code_categories=cats, llm_categories=cats,
+                                   fraud_signal_sources=("keyword",) if fraud else (), llm_confidence=0.9,
+                                   route=r, escalations=esc)
+                out, was = pipeline._route_v2(c)
+                assert out is c and was is None, (combo, fraud, conflict, r)
 
 
 # ---------------------------------------------------------------- case view (UX-MC.1-4), export, portal

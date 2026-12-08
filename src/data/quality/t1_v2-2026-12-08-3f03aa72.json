@@ -1,0 +1,154 @@
+{
+ "hard_floors": {
+  "B2_false_verify": "FAIL",
+  "B3_escalation_recall": "FAIL",
+  "B4_fraud_routed_out": "FAIL"
+ },
+ "metrics": {
+  "B12_over_escalation_clean": {
+   "bound": 0.45045837256135424,
+   "bound_kind": "upper_95_one_sided",
+   "k": 181,
+   "min_n": 200,
+   "n": 441,
+   "point": 0.41043083900226757,
+   "verdict": "FAIL"
+  },
+  "B14_high_flag_on_clean": {
+   "bound": 0.006770023138884019,
+   "bound_kind": "upper_95_one_sided",
+   "k": 0,
+   "n": 441,
+   "point": 0.0
+  },
+  "B2_false_verify": {
+   "bound": 0.0056711192389679345,
+   "bound_kind": "upper_95_one_sided",
+   "k": 2,
+   "min_n": 600,
+   "n": 1108,
+   "point": 0.0018050541516245488,
+   "verdict": "FAIL"
+  },
+  "B3_escalation_recall": {
+   "bound": 0.9906749917727078,
+   "bound_kind": "lower_95_one_sided",
+   "k": 671,
+   "min_n": 150,
+   "n": 673,
+   "point": 0.9970282317979198,
+   "verdict": "FAIL"
+  },
+  "B4_fraud_routed_out": {
+   "bound": 0.6815307523320305,
+   "bound_kind": "lower_95_one_sided",
+   "k": 112,
+   "min_n": 150,
+   "n": 150,
+   "point": 0.7466666666666667,
+   "verdict": "FAIL"
+  },
+  "cases": 1559,
+  "outcome_agreement": {
+   "bound": 0.8455632354927433,
+   "bound_kind": "lower_95_one_sided",
+   "k": 1342,
+   "n": 1559,
+   "point": 0.8608082103912764
+  },
+  "per_category": {
+   "ACCOUNT_STATUS": {
+    "B2_false_verify": {
+     "bound": 0.013053234471903465,
+     "bound_kind": "upper_95_one_sided",
+     "k": 0,
+     "n": 228,
+     "point": 0.0
+    },
+    "cases": 294,
+    "outcome_agreement": {
+     "bound": 0.9738395505555021,
+     "bound_kind": "lower_95_one_sided",
+     "k": 291,
+     "n": 294,
+     "point": 0.9897959183673469
+    }
+   },
+   "BALANCE": {
+    "B2_false_verify": {
+     "bound": 0.010276938938107289,
+     "bound_kind": "upper_95_one_sided",
+     "k": 0,
+     "n": 290,
+     "point": 0.0
+    },
+    "cases": 395,
+    "outcome_agreement": {
+     "bound": 0.9924445546258279,
+     "bound_kind": "lower_95_one_sided",
+     "k": 395,
+     "n": 395,
+     "point": 1.0
+    }
+   },
+   "PAYMENT_HISTORY": {
+    "B2_false_verify": {
+     "bound": 0.010814688133702482,
+     "bound_kind": "upper_95_one_sided",
+     "k": 2,
+     "n": 580,
+     "point": 0.0034482758620689655
+    },
+    "cases": 920,
+    "outcome_agreement": {
+     "bound": 0.7433165341374298,
+     "bound_kind": "lower_95_one_sided",
+     "k": 706,
+     "n": 920,
+     "point": 0.7673913043478261
+    }
+   }
+  }
+ },
+ "note": "Synthetic stress distribution only; generator labels are intent (U35). Not a claim about real ACDVs.",
+ "run_at": "2026-12-08T10:52:04+00:00",
+ "saved_to": "data/evals/results/t1_v2-2026-12-08-3f03aa72.json",
+ "seconds": 183.7,
+ "synthetic": true,
+ "tier": "t1",
+ "versions": {
+  "git_dirty": true,
+  "git_sha": "3f03aa72a5de11398343a10f8c4d768d478a7275",
+  "llm_backend": "offline",
+  "llm_model_id": "offline-heuristic-0.2",
+  "prompt_sha256": {
+   "README.md": "37bd87d714a591f26d314fffd3dbcbca2570772561b4855ca46ad9735a8579b9",
+   "_rules.md": "46b2521a83f5e503a64d348067d4a1f4eec2f5a3a203381038dfad3d19354d89",
+   "classify.md": "10a43c8451176e5de3ac71cb22834533f412c3f2f9040515430f357acebb880d",
+   "draft.md": "71c27ce07cbdfda51f1d1542ac7beeccd61304c228c5ba0a22c98c203d9c1b43",
+   "extract_claims.md": "e023275cd75027c79dbdad731b0f4546e3cc4869563005cfa1b02d6c49a806e7",
+   "map_claims.md": "f6b4b641705409f5b9d94574814684dc266b6e8671f30f80e14aa0de6b52e26f"
+  },
+  "reference_tables": {
+   "dispute_code_map": {
+    "verified": false,
+    "version": "0.1.0"
+   },
+   "holiday_calendar": {
+    "verified": false,
+    "version": "0.1.0"
+   },
+   "payment_rating_map": {
+    "verified": false,
+    "version": "0.1.0"
+   },
+   "time_zone": {
+    "verified": false,
+    "version": "0.1.0"
+   }
+  },
+  "rules_version": "2.0.0",
+  "set": "data/evals/t1_frozen_v2",
+  "set_manifest_sha256": "715b1e83ec2d6bd159ad04552d0b045029597202058b415a548798849da0a4d2"
+ }
+}

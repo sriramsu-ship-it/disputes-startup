@@ -35,6 +35,16 @@ def git_sha() -> str | None:
         return None
 
 
+def git_dirty() -> bool | None:
+    """True when the working tree has uncommitted changes: the run then describes the tree on top of git_sha."""
+    try:
+        out = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], capture_output=True, text=True,
+                             check=True, cwd=Path(__file__).resolve().parent).stdout
+        return bool(out.strip())
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
 @contextmanager
 def scratch_db(base_url: str):
     """A fresh migrated database for one eval run; dropped afterwards."""

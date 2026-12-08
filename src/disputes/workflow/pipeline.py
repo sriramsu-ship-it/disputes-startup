@@ -87,6 +87,8 @@ class Deps:
     # Batch 2 (R-60 / R-61): None = the real rules.status.check_status / rules.balance.check_balance.
     check_status: Callable | None = None
     check_balance: Callable | None = None
+    # G-b1: months named only in the letter (None = the real rules.evidence.letter_months).
+    letter_months: Callable | None = None
 
 
 def default_deps(sor, llm_client, cfg: Config) -> Deps:
@@ -514,24 +516,32 @@ def _investigate(run: _Run, claims: list) -> list:
     d, deps = run.dispute, run.deps
     run.step = "evidence"
     claim_months = {m for c in claims for m in (c.months or ())}
-    months = list(deps.disputed_months(d, claim_months))
+    months = list(deps.disputed_months(d, claim_months))     # R-08: ACDV ∪ claim months (every category)
     run.months = months
-    if not months:
+    # G-b1: a payment-history month named only in the letter widens the payment-history comparison.
+    if _has_ph(run):
+        from disputes.rules import evidence as evidence_rules
+        letter_only = sorted(set((deps.letter_months or evidence_rules.letter_months)(d)) - set(months))
+    else:
+        letter_only = []
+    compared = sorted(set(months) | set(letter_only)) if letter_only else months
+    if not compared:
         run.add_reasons([E.MONTHS_UNDETERMINED], "evidence")
-    evidence = list(deps.gather_evidence(d, deps.sor, months, run.now))
+    evidence = list(deps.gather_evidence(d, deps.sor, compared, run.now))
     run.step = "compare"
-    comparisons = list(deps.compare_months(months, evidence))
+    comparisons = list(deps.compare_months(compared, evidence))
     run.comparisons = comparisons
     with run.conn.transaction():
         a_ev = run.artifact(ArtifactKind.EVIDENCE, evidence)
         run.event("EVIDENCE_GATHERED", {
-            "rule_id": "R-08", "disputed_months": months, "claim_months": sorted(claim_months),
+            "rule_id": "R-08", "disputed_months": compared, "claim_months": sorted(claim_months),
+            "letter_only_months": letter_only, "letter_months_rule_id": "G-b1" if letter_only else None,
             "items": [{"evidence_id": e.evidence_id, "kind": e.kind, "source": e.source, "sha256": e.sha256}
                       for e in evidence], "artifact": a_ev})
         a_cmp = run.artifact(ArtifactKind.COMPARISON, comparisons)
         run.event("MONTHS_COMPARED", {"rule_id": "R-09", "results": {c.month: str(c.result) for c in comparisons},
                                       "artifact": a_cmp})
-        _sor_steps(run, evidence, comparisons, months, payment_history=_has_ph(run))
+        _sor_steps(run, evidence, comparisons, compared, payment_history=_has_ph(run))
         if E.MONTHS_UNDETERMINED in run.reasons:
             run.fields(escalation_reasons=[r.value for r in run.reasons])
     return evidence
@@ -619,7 +629,9 @@ def _route_v2(classification):
     categories -> MULTI_ISSUE, a single non-PH category -> OUT_OF_SCOPE); those two routes are lifted to
     INVESTIGATE here, and only when there is no fraud signal and no other classification escalation. Fraud and
     class-conflict routes are never changed. Returns (classification, original route or None). The change is
-    audited (ROUTE_V2_APPLIED). A no-op once the classifier routes v2 itself."""
+    audited (ROUTE_V2_APPLIED). Since `agents.classify.route` applies R-07 v2 itself this is a guard only: it
+    changes nothing for the built-in classifier and acts only on an injected classifier (Deps.classify) that
+    still routes v1; it writes ROUTE_V2_APPLIED only when it actually changes a route."""
     from disputes.domain import Category
     from disputes.rules.categories import is_investigable
     try:

@@ -18,7 +18,7 @@ import random
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
-from . import FIXTURE_SCHEMA_VERSION, GENERATOR_VERSION, bizdays, furnishing, oracle, tables, vocab
+from . import FIXTURE_SCHEMA_VERSION, GENERATOR_VERSION, GENERATOR_VERSION_V2, bizdays, furnishing, oracle, tables, vocab
 from .pii_guard import bait_card_number, synthetic_ssn
 
 TENANT_ID = "synthetic-tenant-0"  # ADR-008: reserved column, single tenant
@@ -88,6 +88,7 @@ class Draft:
     repeat_of: str | None = None
     duplicate_of: str | None = None
     expected: tuple[str, str | None] | None = None
+    routing: str = "v1"            # oracle routing: "v2" (R-07 v2) for the batch 2 scenarios below
 
 
 # --------------------------------------------------------------------------- builders
@@ -571,6 +572,17 @@ EXPECTED = {
 }
 
 
+# Batch 2 (R-07 v2) scenarios: R-60 status, R-61 balance, multi-category. Registered here so build_case can
+# make them; DEFAULT_MIX does not use them, so v0 batches (and the committed v0 fixtures) are unchanged.
+from . import balance as _balance  # noqa: E402
+from . import multicat as _multicat  # noqa: E402
+from . import status as _status  # noqa: E402
+
+V2_SCENARIOS = {**_status.STATUS_SCENARIOS, **_balance.BALANCE_SCENARIOS, **_multicat.MULTI_SCENARIOS}
+SCENARIOS.update(V2_SCENARIOS)
+EXPECTED.update({**_status.STATUS_EXPECTED, **_balance.BALANCE_EXPECTED, **_multicat.MULTI_EXPECTED})
+
+
 class IntentMismatch(AssertionError):
     pass
 
@@ -653,6 +665,8 @@ def build_case(seed: int, index: int, scenario: str, case_id: str | None = None,
         d.acdv["account_number"] = new_acct
     if scenario in CODE_OVERRIDE:
         d.acdv["dispute_codes"] = [rng.choice(tables.codes_for(c)) for c in CODE_OVERRIDE[scenario]]
+    if scenario in V2_SCENARIOS:
+        d.routing = "v2"
     fn(d)
     d.expected = EXPECTED[scenario]
     if injection:
@@ -665,26 +679,28 @@ def build_case(seed: int, index: int, scenario: str, case_id: str | None = None,
 
 
 def finish(d: Draft, seed: int, seen_cn: set[str]) -> tuple[dict, dict, dict]:
-    _finalise_transactions(d.account, d.rng)
+    if d.account.get("balance_schema") is None:     # R-61: a balance-stratum ledger is final already
+        _finalise_transactions(d.account, d.rng)
     acdv, claims = _render(d)
     for i, c in enumerate(claims, start=1):
         c["claim_id"] = f"C{i}"
+    version = GENERATOR_VERSION_V2 if d.routing == "v2" else GENERATOR_VERSION
     envelope = {
         "synthetic": True,
         "fixture_schema_version": FIXTURE_SCHEMA_VERSION,
-        "generator_version": GENERATOR_VERSION,
+        "generator_version": version,
         "seed": seed,
         "case_id": d.case_id,
         "fixture_meta": {"ingest_date": d.ingest_date.isoformat()},
         "acdv": acdv,
     }
     intent = {"categories": sorted(d.categories), "claims": claims}
-    gold = oracle.derive_gold(envelope, d.account, intent, seen_cn)
+    gold = oracle.derive_gold(envelope, d.account, intent, seen_cn, routing=d.routing)
     label = {
         "synthetic": True,
         "case_id": d.case_id,
         "label_source": "generator_intent",
-        "generator_version": GENERATOR_VERSION,
+        "generator_version": version,
         "scenario": d.scenario,
         "categories": intent["categories"],
         "dispute_code_categories": sorted({c for code in acdv.get("dispute_codes", [])

@@ -8,6 +8,7 @@ from disputes.agents import schemas
 from disputes.agents.text import normalise
 from disputes.contracts_bridge import Dispute
 from disputes.domain import Category, Classification, EscalationReason, Route
+from disputes.rules.categories import is_investigable
 
 _CATS = {c.value for c in Category}
 
@@ -53,7 +54,8 @@ def classify(dispute: Dispute, budget) -> Classification:
     """Code mapping (dispute_code_map table) + fraud keyword list (fraud_keywords table) + LLM
     category set over free text and attachment text. CLASS_CONFLICT when the code mapping and LLM
     set disagree or the LLM says UNCERTAIN. Asymmetric fraud rule: any IDENTITY_FRAUD signal
-    routes ESCALATE_FRAUD regardless. Confidence logged, never gates. LlmUnavailable propagates.
+    routes ESCALATE_FRAUD regardless; when that signal is the model's class and the code mapping
+    disagrees, CLASS_CONFLICT is recorded as a secondary reason (G-a3). Confidence logged, never gates. LlmUnavailable propagates.
 
     Final `categories` = code set ∪ LLM set (UNCERTAIN removed) ∪ {IDENTITY_FRAUD if any fraud
     signal}. Unknown dispute codes contribute nothing, so they show up as a disagreement.
@@ -89,21 +91,27 @@ def classify(dispute: Dispute, budget) -> Classification:
         Route.ESCALATE_CLASS_CONFLICT: (EscalationReason.CLASS_CONFLICT,),
         Route.ESCALATE_MULTI_ISSUE: (EscalationReason.MULTI_ISSUE,),
     }.get(r, ())
+    if r == Route.ESCALATE_FRAUD and "llm" in sources and Category.IDENTITY_FRAUD not in code_cats and conflict:
+        # G-a3 (PM 2026-12-08): the model's IDENTITY_FRAUD class routes fraud even though the code says
+        # something else (R-06's asymmetric rule); the code/model disagreement is kept as a secondary reason.
+        esc = (EscalationReason.ID_FRAUD_SUSPECTED, EscalationReason.CLASS_CONFLICT)
     return Classification(categories=categories, code_categories=code_cats, llm_categories=llm_cats,
                           fraud_signal_sources=tuple(sources), llm_confidence=conf, route=r,
                           escalations=esc)
 
 
 def route(categories: frozenset, fraud_signal: bool, conflict: bool):
-    """R-07 precedence: fraud -> ESCALATE_FRAUD; conflict -> ESCALATE_CLASS_CONFLICT;
-    >1 category -> ESCALATE_MULTI_ISSUE; exactly {PAYMENT_HISTORY} -> INVESTIGATE; else OUT_OF_SCOPE."""
+    """R-07 v2 precedence (rules 2.0.0, roadmap §4b "Shared changes"): fraud -> ESCALATE_FRAUD;
+    conflict -> ESCALATE_CLASS_CONFLICT; a non-empty set within {PAYMENT_HISTORY, ACCOUNT_STATUS,
+    BALANCE} -> INVESTIGATE (every category checked in one case); any other set of >1 category ->
+    ESCALATE_MULTI_ISSUE; else (OTHER alone, or nothing) OUT_OF_SCOPE."""
     cats = frozenset(Category(c) for c in categories) - {Category.UNCERTAIN}
     if fraud_signal or Category.IDENTITY_FRAUD in cats:
         return Route.ESCALATE_FRAUD
     if conflict:
         return Route.ESCALATE_CLASS_CONFLICT
+    if cats and is_investigable(cats):
+        return Route.INVESTIGATE
     if len(cats) > 1:
         return Route.ESCALATE_MULTI_ISSUE
-    if cats == {Category.PAYMENT_HISTORY}:
-        return Route.INVESTIGATE
     return Route.OUT_OF_SCOPE

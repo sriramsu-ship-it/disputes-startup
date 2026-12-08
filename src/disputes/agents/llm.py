@@ -31,7 +31,7 @@ from disputes.domain import LlmCallRecord
 log = logging.getLogger("disputes.agents.llm")
 
 PROMPT_DIR = Path(__file__).resolve().parents[2] / "prompts"
-OFFLINE_MODEL_ID = "offline-heuristic-0.1"
+OFFLINE_MODEL_ID = "offline-heuristic-0.2"   # 0.2: batch 2 status and balance reading
 
 # R-36 price table (USD per million tokens). Config, not code paths: pass `prices=` to override.
 # The Anthropic figures are PLACEHOLDERS (verified=False): confirm on the provider's pricing page
@@ -138,7 +138,7 @@ def validate_output(output, schema: dict) -> None:
 
 # ----------------------------------------------------------------------------- offline
 class OfflineLlmClient:
-    """Deterministic heuristic backend. No network. Model ID 'offline-heuristic-0.1', cost 0.
+    """Deterministic heuristic backend. No network. Model ID 'offline-heuristic-0.2', cost 0.
 
     Implements each template with transparent rules over the same data the real model would
     receive (see disputes.agents.offline). It exists so the pipeline runs end to end in CI and

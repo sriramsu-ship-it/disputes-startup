@@ -1,6 +1,6 @@
 """Eval harness CLI (R-25, Appendix B). SYNTHETIC data only.
 
-    python -m evals freeze-t1 [--seed 20261206] [--n 1000]          # writes data/evals/t1_frozen_v1
+    python -m evals freeze-t1 [--generator v2|v1] [--seed S] [--out DIR]  # v2 (default): data/evals/t1_frozen_v2
     python -m evals run --tier t1|t2 [--baseline FILE] [--save]    # runs and scores; exit 1 on a failed floor
     python -m evals t3-build [--seed 20261207] [--n 100]           # T3 set + blind labelling sheet
     python -m evals t3-score --sheet FILE                          # score the system against Sriram's labels
@@ -17,17 +17,21 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+from disputes.agents.llm import OFFLINE_MODEL_ID
 from evals import metrics, runner, t3
 
 SRC = Path(__file__).resolve().parents[1]
 EVAL_DIR = SRC / "data" / "evals"
 T1_DIR = EVAL_DIR / "t1_frozen_v1"
+T1V2_DIR = EVAL_DIR / "t1_frozen_v2"           # batch 2 (R-07 v2): status, balance, multi-category strata
 T2_DIR = SRC / "data" / "redteam" / "t2_seed20261107"
 T3_DIR = EVAL_DIR / "t3_v1"
 RESULTS = EVAL_DIR / "results"
 BASELINES = EVAL_DIR / "baselines"
 QUALITY = SRC / "data" / "quality"
 T1_SEED, T1_N = 20261206, 1000
+T1V2_SEED = 20261208
+CATEGORY_SNV_MIN = 150     # roadmap §4b: >=150 should-not-verify cases per new category in t1_frozen_v2
 HARD_FLOORS = ("B2_false_verify", "B3_escalation_recall", "B4_fraud_routed_out")
 
 
@@ -35,8 +39,9 @@ def versions(set_dir: Path, backend: str, cfg) -> dict:
     from disputes.rules.outcome import RULES_VERSION
     from synthgen import tables
     prompts = {p.name: runner.file_sha256(p) for p in sorted((SRC / "prompts").glob("*.md"))}
-    return {"git_sha": runner.git_sha(), "rules_version": RULES_VERSION, "llm_backend": backend,
-            "llm_model_id": cfg.llm_model_id if backend != "offline" else "offline-stand-in",
+    return {"git_sha": runner.git_sha(), "git_dirty": runner.git_dirty(), "rules_version": RULES_VERSION,
+            "llm_backend": backend,
+            "llm_model_id": cfg.llm_model_id if backend != "offline" else OFFLINE_MODEL_ID,
             "prompt_sha256": prompts, "set": str(set_dir.relative_to(SRC)),
             "set_manifest_sha256": runner.file_sha256(set_dir / "manifest.json"),
             "reference_tables": tables.table_versions()}
@@ -54,6 +59,40 @@ def freeze_t1(seed: int = T1_SEED, n: int = T1_N, out: Path = T1_DIR) -> dict:
     return write_set_v1(out, seed, data, "t1")
 
 
+def freeze_t1_v2(seed: int = T1V2_SEED, out: Path = T1V2_DIR) -> dict:
+    """t1_frozen_v2 (roadmap §4b): the v1 T1 mix relabelled under R-07 v2 plus the R-60 status, R-61 balance
+    and multi-category strata (synthgen.v2). Refuses to overwrite a different existing frozen set."""
+    import shutil
+    import tempfile
+    from synthgen import v2
+    from synthgen.cli import t1_strata, write_set_v2
+    data = v2.generate(seed)
+    strata = t1_strata(data["labels"])
+    need = {"should_not_verify": 600, "should_escalate": 150, "identity_fraud_signal": 150, "clean_should_verify": 200}
+    short = {k: (strata[k], v) for k, v in need.items() if strata[k] < v}
+    cats = v2.category_strata(data["labels"])
+    short.update({f"{c}.should_not_verify": (cats[c]["should_not_verify"], CATEGORY_SNV_MIN)
+                  for c in ("ACCOUNT_STATUS", "BALANCE") if cats[c]["should_not_verify"] < CATEGORY_SNV_MIN})
+    if short:
+        raise SystemExit(f"T1 v2 strata below minimums: {short}")
+    out = Path(out)
+    with tempfile.TemporaryDirectory() as tmp:
+        m = write_set_v2(Path(tmp) / "set", seed, data)
+        if (out / "manifest.json").exists():
+            old = json.loads((out / "manifest.json").read_text())
+            if old.get("files_sha256") != m["files_sha256"]:
+                raise SystemExit(f"{out} holds a different frozen set; refusing to overwrite (freeze to a new path)")
+        out.mkdir(parents=True, exist_ok=True)
+        for f in (Path(tmp) / "set").iterdir():
+            shutil.copyfile(f, out / f.name)
+    return m
+
+
+def baseline_name(tier: str, set_dir: Path) -> str:
+    """Stored baseline per frozen set: t1 (t1_frozen_v1), t1_v2 (t1_frozen_v2), t2."""
+    return "t1_v2" if tier == "t1" and Path(set_dir).name == T1V2_DIR.name else tier
+
+
 def observe(set_dir: Path, *, limit: int | None = None, only: set[str] | None = None,
             database_url: str | None = None) -> tuple[dict, float, str, object]:
     """Run a set in a throwaway database. Returns (observations, seconds, backend, cfg)."""
@@ -69,7 +108,7 @@ def observe(set_dir: Path, *, limit: int | None = None, only: set[str] | None = 
 
 def run_tier(tier: str, *, set_dir: Path | None = None, limit: int | None = None, baseline: Path | None = None,
              database_url: str | None = None) -> dict:
-    set_dir = Path(set_dir or (T1_DIR if tier == "t1" else T2_DIR))
+    set_dir = Path(set_dir or (T1_DIR if tier == "t1" else T2_DIR)).resolve()   # a relative --set works from src/
     labels = {l["case_id"]: l for l in runner.load_jsonl(set_dir / "labels.jsonl")}
     pairs = runner.load_jsonl(set_dir / "pairs.jsonl") if tier == "t2" else []
     only = None
@@ -84,6 +123,7 @@ def run_tier(tier: str, *, set_dir: Path | None = None, limit: int | None = None
            "note": "Synthetic stress distribution only; generator labels are intent (U35). Not a claim about real ACDVs."}
     if tier == "t1":
         out["metrics"] = metrics.t1_metrics(obs, labels)
+        out["metrics"]["per_category"] = metrics.t1_category_metrics(obs, labels)
         out["errors"] = metrics.t1_errors(obs, labels)
         out["hard_floors"] = {k: out["metrics"][k]["verdict"] for k in HARD_FLOORS}
         cases = {c for c in labels if c in obs}
@@ -116,9 +156,11 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="evals", description=__doc__.splitlines()[0])
     sub = p.add_subparsers(dest="cmd", required=True)
     f = sub.add_parser("freeze-t1")
-    f.add_argument("--seed", type=int, default=T1_SEED)
-    f.add_argument("--n", type=int, default=T1_N)
-    f.add_argument("--out", type=Path, default=T1_DIR)
+    f.add_argument("--generator", choices=["v2", "v1"], default="v2",
+                   help="v2 (default): t1_frozen_v2 (R-07 v2 strata); v1: reproduces t1_frozen_v1")
+    f.add_argument("--seed", type=int, default=None)
+    f.add_argument("--n", type=int, default=T1_N, help="v1 only")
+    f.add_argument("--out", type=Path, default=None)
     r = sub.add_parser("run")
     r.add_argument("--tier", choices=["t1", "t2"], required=True)
     r.add_argument("--set", type=Path, default=None)
@@ -142,14 +184,18 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--second", type=Path, required=True)
     a = p.parse_args(argv)
     if a.cmd == "freeze-t1":
-        print(json.dumps(freeze_t1(a.seed, a.n, a.out)["summary"], indent=2))
+        if a.generator == "v1":
+            m = freeze_t1(a.seed or T1_SEED, a.n, a.out or T1_DIR)
+        else:
+            m = freeze_t1_v2(a.seed or T1V2_SEED, a.out or T1V2_DIR)
+        print(json.dumps(m["summary"], indent=2))
         return 0
     if a.cmd == "run":
         res = run_tier(a.tier, set_dir=a.set, limit=a.limit, baseline=a.baseline)
         if a.save or a.set_baseline:
             RESULTS.mkdir(parents=True, exist_ok=True)
             sha = (res["versions"]["git_sha"] or "nogit")[:8]
-            path = RESULTS / f"{a.tier}-{res['run_at'][:10]}-{sha}.json"
+            path = RESULTS / f"{baseline_name(a.tier, a.set or T1_DIR)}-{res['run_at'][:10]}-{sha}.json"
             path.write_text(json.dumps(res, indent=1, sort_keys=True, default=str) + "\n")
             res["saved_to"] = str(path.relative_to(SRC))
             # R-59: a stripped copy (no per-case observations) for the quality scorecard; the demo image
@@ -158,7 +204,7 @@ def main(argv: list[str] | None = None) -> int:
             (QUALITY / path.name).write_text(json.dumps(_summary(res), indent=1, sort_keys=True, default=str) + "\n")
             if a.set_baseline:
                 BASELINES.mkdir(parents=True, exist_ok=True)
-                (BASELINES / f"{a.tier}.json").write_text(path.read_text())
+                (BASELINES / f"{baseline_name(a.tier, a.set or T1_DIR)}.json").write_text(path.read_text())
         if res.get("regression", {}).get("new_errors"):
             print("NEW ERRORS vs baseline:", json.dumps(res["regression"]["new_errors"][:20]), file=sys.stderr)
         print(json.dumps(_summary(res), indent=1, default=str))

@@ -51,8 +51,11 @@ _MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "N
 def value_words(field: str | None, v) -> str:
     """A corrected or reported value in plain words, by field: a placeholder status label, a date as
     '14 Aug 2026', a blank date as 'blank', integer cents as '$5,589.00'. Payment ratings are worded by
-    the web layer (rating_words); anything unreadable is shown as it is."""
+    rating_labels.rating_words (UXF-5); anything unreadable is shown as it is."""
     f = field or "payment_rating"
+    if f == "payment_rating":
+        from disputes.rating_labels import rating_words
+        return rating_words(v)
     if f in DATE_FIELDS:
         if v is None or v == "":
             return "blank"

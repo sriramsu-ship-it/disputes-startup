@@ -20,7 +20,7 @@ from pathlib import Path
 from psycopg.types.json import Jsonb
 
 CAVEAT = "Synthetic data. Offline stand-in model, not the production model. No claim about real disputes."
-STAND_IN_MODEL = "offline-stand-in"
+STAND_IN_MODEL = "offline-stand-in"   # runs stored before 2026-12-08 record this; newer runs record the versioned id
 TREND_RUNS = 5
 
 # Order is the page order. `key` is the metric name in the evals result file; B7 is a human check
@@ -186,6 +186,28 @@ def holdout_facts(h: dict | None) -> dict | None:
                       "bound": one_sided(int(f["k"]), int(f["n"]), "failure")}}
 
 
+CATEGORY_WORDS = {"PAYMENT_HISTORY": "Payment history", "ACCOUNT_STATUS": "Account status", "BALANCE": "Balance"}
+
+
+def category_facts(pc: dict | None) -> list[dict] | None:
+    """Batch 2: B2 and outcome agreement per dispute category (a case counts in each category it carries).
+    Shown under the floors table; not floors themselves. None for runs stored before batch 2."""
+    if not pc:
+        return None
+    out = []
+    for cat, words in CATEGORY_WORDS.items():
+        c = pc.get(cat) or {}
+        b2, ag = c.get("B2_false_verify") or {}, c.get("outcome_agreement") or {}
+        if not int(c.get("cases") or 0):
+            continue
+        k2, n2, ka, na = int(b2.get("k", 0)), int(b2.get("n", 0)), int(ag.get("k", 0)), int(ag.get("n", 0))
+        out.append({"category": cat, "name": words, "cases": int(c["cases"]),
+                    "b2": {"k": k2, "n": n2, "point": k2 / n2 if n2 else None,
+                           "bound": one_sided(k2, n2, "failure") if n2 else None},
+                    "agree": {"k": ka, "n": na, "point": ka / na if na else None}})
+    return out
+
+
 def build_record(t1: dict, t2: dict | None, holdout: dict | None = None) -> dict:
     """The stored row for one run, from the T1 result (required) and the T2 and holdout results (optional)."""
     v = t1["versions"]
@@ -195,7 +217,7 @@ def build_record(t1: dict, t2: dict | None, holdout: dict | None = None) -> dict
         raise QualityImportError("T1 and T2 results come from different code versions")
     sha = (v.get("git_sha") or "nogit")[:8]
     run_id = f"{t1['run_at'][:10]}-{sha}"
-    stand_in = v.get("llm_model_id") == STAND_IN_MODEL
+    stand_in = v.get("llm_backend") == "offline" or v.get("llm_model_id") == STAND_IN_MODEL
     floors = {c: dict(f) for c, f in FLOORS.items()}
     measures = {}
     for m in MEASURES:
@@ -220,7 +242,8 @@ def build_record(t1: dict, t2: dict | None, holdout: dict | None = None) -> dict
     facts = {"datasets": datasets, "model_id": v.get("llm_model_id"), "backend": v.get("llm_backend"),
              "stand_in": stand_in, "prompt_sha256": v.get("prompt_sha256", {}), "rules_version": v.get("rules_version"),
              "git_sha": v.get("git_sha"), "run_date": t1["run_at"][:10],
-             "external_holdout": holdout_facts(holdout)}
+             "external_holdout": holdout_facts(holdout),
+             "per_category": category_facts(t1["metrics"].get("per_category"))}
     ends = [t1["run_at"]] + ([t2["run_at"]] if t2 else [])
     source = {"t1": {k: t1.get(k) for k in ("run_at", "seconds", "note")},
               "t2": {k: t2.get(k) for k in ("run_at", "seconds", "note")} if t2 else None,
@@ -261,12 +284,24 @@ def mark_started(conn, *, run_id: str, actor_id: str = "system:cli", at: datetim
                  "ON CONFLICT (run_id) DO NOTHING", (run_id, at or datetime.now(timezone.utc), actor_id))
 
 
+def t1_files(directory: Path) -> list[Path]:
+    """One T1 file per run (date and code version): the t1_frozen_v2 result (t1_v2-*) when there is one, else
+    the t1_frozen_v1 result (t1-*). Both carry the same run id, so only one can be the stored run."""
+    by_suffix: dict[str, Path] = {}
+    for prefix in ("t1-", "t1_v2-"):          # v2 second, so it replaces v1 for the same suffix
+        for f in Path(directory).glob(f"{prefix}*.json"):
+            by_suffix[f.name[len(prefix):]] = f
+    return [by_suffix[k] for k in sorted(by_suffix)]
+
+
 def import_dir(conn, directory: Path, *, actor_id: str = "system:bootstrap") -> list[dict]:
-    """Import every t1-*.json in a directory, with the t2 file of the same date and code version if present."""
+    """Import one T1 file per run (`t1_files`), with the t2 and holdout files of the same date and code
+    version if present."""
     out = []
-    for t1 in sorted(Path(directory).glob("t1-*.json")):
-        t2 = t1.with_name("t2-" + t1.name[3:])
-        ho = t1.with_name("holdout-" + t1.name[3:])
+    for t1 in t1_files(directory):
+        suffix = t1.name.split("-", 1)[1]
+        t2 = t1.with_name("t2-" + suffix)
+        ho = t1.with_name("holdout-" + suffix)
         out.append(import_run(conn, t1_path=t1, t2_path=t2 if t2.exists() else None,
                               holdout_path=ho if ho.exists() else None, actor_id=actor_id))
     return out

@@ -444,21 +444,7 @@ def _day(d) -> str:
     return f"{d.day} {_MON[d.month - 1]}" if isinstance(d, (date, datetime)) else ""
 
 
-_PH_WORDS = {"PH_R0_CURRENT": "Current", "PH_R30": "30 days late", "PH_R60": "60 days late", "PH_R90": "90 days late",
-             "PH_R120": "120 days late", "PH_R150": "150 days late", "PH_R180P": "180+ days late"}
-RATING_NOTE = "Rating labels are placeholders until the Metro 2 mapping is verified."
-
-
-def rating_words(code) -> str:
-    """Plain words for a placeholder payment rating (payment_rating_map, verified=false). Single-digit
-    demo codes read as 30-day buckets. Unknown codes are shown as they are."""
-    if code is None or code == "":
-        return "—"
-    if code in _PH_WORDS:
-        return _PH_WORDS[code]
-    if isinstance(code, str) and code.isdigit() and len(code) == 1:
-        return "Current" if code == "0" else f"{int(code) * 30} days late"
-    return str(code)
+from disputes.rating_labels import RATING_NOTE, RATING_WORDS as _PH_WORDS, rating_words  # noqa: E402,F401  (UXF-5: one table)
 
 
 def change_lines(changes: list[dict]) -> list[str]:

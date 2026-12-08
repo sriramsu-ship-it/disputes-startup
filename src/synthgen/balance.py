@@ -357,8 +357,10 @@ def balance_findings(sor_account: dict | None, months: list[str], claims: list[d
             out["field_results"][f] = "MATCH" if rep[rk] == rep[sk] else "MISMATCH"
     if "NO_DATA" in out["field_results"].values() or agreed_m is None:
         out["reasons"].append("EVIDENCE_MISSING")
-    txns = (sor_account or {}).get("transactions", [])
-    if agreed_m is not None and rep is not None:
+    txns = [t for t in (sor_account or {}).get("transactions", []) if isinstance(t.get("amount_cents"), int)]
+    if agreed_m is not None and not isinstance(cycles[agreed_m].get("balance_cents"), int):
+        out["reasons"].append("EVIDENCE_MISSING")     # no usable agreed balance (e.g. a pre-batch-2 account)
+    elif agreed_m is not None and rep is not None and isinstance(rep.get("balance_cents"), int):
         a_date = date.fromisoformat(cycles[agreed_m]["cycle_date"])
         r_date = date.fromisoformat(rep["cycle_date"])
         total = cycles[agreed_m]["balance_cents"] + sum(

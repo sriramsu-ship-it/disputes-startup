@@ -243,7 +243,7 @@ def test_cli_imports_the_committed_runs(db_url):
     import psycopg
     with psycopg.connect(db_url) as c:
         assert c.execute("SELECT count(*) FROM quality_runs WHERE status = 'COMPLETE'").fetchone()[0] == len(
-            list(QDIR.glob("t1-*.json")))
+            quality.t1_files(QDIR))
 
 
 
@@ -265,3 +265,41 @@ def test_external_fraud_holdout_line_shows_next_to_b4_and_is_not_a_floor(conn, s
     assert "HF" not in [m["code"] for m in quality.MEASURES]          # never counted against the floors
     with pytest.raises(quality.QualityImportError):
         quality.build_record(json.loads(T1.read_text()), None, json.loads(ho.read_text()))   # other code version
+
+
+# ---------------------------------------------------------------- batch 2: per-category B2 and agreement
+def test_t1_v2_result_is_preferred_for_its_run_and_v1_runs_still_import(tmp_path):
+    for n in ("t1-2026-12-06-aaaa.json", "t1-2026-12-08-bbbb.json", "t1_v2-2026-12-08-bbbb.json"):
+        (tmp_path / n).write_text("{}")
+    assert [f.name for f in quality.t1_files(tmp_path)] == ["t1-2026-12-06-aaaa.json", "t1_v2-2026-12-08-bbbb.json"]
+
+
+def test_per_category_block_shows_the_stored_numbers_and_the_pdf_stays_one_page(conn, seeded, app_factory):
+    v2 = sorted(QDIR.glob("t1_v2-*.json"))[-1]
+    suffix = v2.name.split("-", 1)[1]
+    t2, ho = QDIR / f"t2-{suffix}", QDIR / f"holdout-{suffix}"
+    quality.import_run(conn, t1_path=v2, t2_path=t2 if t2.exists() else None, holdout_path=ho if ho.exists() else None)
+    conn.commit()
+    pc = json.loads(v2.read_text())["metrics"]["per_category"]
+    app = app_factory()
+    sup = login(TestClient(app), seeded, "u-sup1")
+    h = sup.get("/ops/quality").text
+    rows = dict(re.findall(r'data-testid="category-row" data-category="(\w+)">(.*?)</tr>', h, re.S))
+    assert set(rows) == {c for c, v in pc.items() if v["cases"]} == {"PAYMENT_HISTORY", "ACCOUNT_STATUS", "BALANCE"}
+    for cat, row in rows.items():
+        b2, ag = pc[cat]["B2_false_verify"], pc[cat]["outcome_agreement"]
+        assert _cell(row, "cat-b2").startswith(f"{b2['k']} of {b2['n']} (")
+        assert _cell(row, "cat-agree").startswith(f"{ag['k']} of {ag['n']} (")
+    assert "not floors" in h and 'data-testid="stand-in"' in h          # offline run is still marked stand-in
+    from disputes.package import pdf as pdfmod
+    r = sup.get("/ops/quality.pdf")
+    if pdfmod.available():
+        assert re.findall(rb"/Count (\d+)", r.content) == [b"1"]
+    else:
+        assert r.status_code == 503
+
+
+def test_runs_stored_before_batch_2_have_no_category_block(conn, seeded, app_factory):
+    _import(conn)
+    h = login(TestClient(app_factory()), seeded, "u-sup1").get("/ops/quality").text
+    assert 'data-testid="per-category"' not in h
