@@ -2,10 +2,14 @@
 
 Precedence: any escalation condition > MODIFY > VERIFY. All triggered reasons are recorded
 as RuleFirings (rule ID + version + evidence IDs). The system never proposes DELETE.
-INVARIANT (B1, ≥10,000 property tests): VERIFIED_AS_REPORTED ⇒ every month MATCH ∧ no
-escalation ∧ every claim CONTRADICTED ∧ categories == {PAYMENT_HISTORY}.
+INVARIANT (B1, ≥10,000 property tests): VERIFIED_AS_REPORTED ⇒ every month MATCH ∧ every
+category field MATCH ∧ no escalation ∧ every claim CONTRADICTED ∧ categories a non-empty subset
+of {PAYMENT_HISTORY, ACCOUNT_STATUS, BALANCE}.
 
-Rules v1.0.0, in evaluation order (all are evaluated; nothing short-circuits the record):
+Rules 2.0.0 (batch 2, R-07 v2): a category set ⊆ {PAYMENT_HISTORY, ACCOUNT_STATUS, BALANCE} is
+investigated in one case; MULTI_ISSUE only for other combinations. Month rules M1, M2, C1 apply
+when PAYMENT_HISTORY is a category; C2, C3 and K1 apply to every investigated case; X records
+each R-60/R-61 CategoryCheck (see _apply_category_checks). The rest of v1.0.0, in evaluation order, in evaluation order (all are evaluated; nothing short-circuits the record):
   U   upstream_escalations ∪ classification.escalations -> recorded as-is (force ESCALATED).
   S   scope guard (R-06/R-07): route ESCALATE_* -> its reason; categories with IDENTITY_FRAUD
       -> ID_FRAUD_SUSPECTED; >1 real category -> MULTI_ISSUE; UNCERTAIN or empty -> CLASS_CONFLICT;
@@ -37,10 +41,11 @@ from disputes import reference
 from disputes.domain import (Category, Claim, ClaimFinding, Classification, Correction, Decision,
                              EscalationReason, Evidence, MonthComparison, MonthResult, NoteType,
                              Outcome, Route, RuleFiring)
+from disputes.rules.categories import INVESTIGABLE, CategoryCheck, is_investigable
 from disputes.rules.compare import RATING_TABLE
 from disputes.rules.evidence import valid_month
 
-RULES_VERSION = "1.0.0"
+RULES_VERSION = "2.0.0"
 
 CONFLICT_NOTE_TYPES = frozenset({NoteType.HARDSHIP, NoteType.DEFERRAL, NoteType.FORBEARANCE})
 PH_ONLY = frozenset({Category.PAYMENT_HISTORY})
@@ -126,7 +131,7 @@ def claim_is_valid_contradiction(c: Claim, known_ids: set[str]) -> bool:
 
 def decide(*, classification: Classification, comparisons: list[MonthComparison], evidence: list[Evidence],
            claims: list[Claim], upstream_escalations: tuple[EscalationReason, ...] = (),
-           llm_note_flag: bool = False) -> Decision:
+           llm_note_flag: bool = False, category_checks: tuple[CategoryCheck, ...] = ()) -> Decision:
     """Inputs are everything known about the case so far; `upstream_escalations` carries
     reasons raised by intake / classification / claims / drafting (they force ESCALATED).
     - any NO_DATA -> EVIDENCE_MISSING
@@ -158,32 +163,35 @@ def decide(*, classification: Classification, comparisons: list[MonthComparison]
     real = cats - {Category.UNCERTAIN}
     if Category.IDENTITY_FRAUD in cats:
         acc.escalate(EscalationReason.ID_FRAUD_SUSPECTED, "R-10.SCOPE.ID_FRAUD", acdv, "IDENTITY_FRAUD in categories")
-    if len(real) > 1:
+    investigable = is_investigable(cats)   # R-07 v2: non-empty ⊆ {PAYMENT_HISTORY, ACCOUNT_STATUS, BALANCE}
+    if len(real) > 1 and not investigable:
         acc.escalate(EscalationReason.MULTI_ISSUE, "R-10.SCOPE.MULTI_ISSUE", acdv,
                      "categories " + ",".join(sorted(real)))
     if not real or Category.UNCERTAIN in cats:
         acc.escalate(EscalationReason.CLASS_CONFLICT, "R-10.SCOPE.UNCERTAIN", acdv, "category undetermined")
-    if (route == Route.INVESTIGATE) != (cats == PH_ONLY):
+    if (route == Route.INVESTIGATE) != investigable:
         acc.escalate(EscalationReason.CLASS_CONFLICT, "R-10.SCOPE.ROUTE_INCONSISTENT", acdv,
                      f"route {route.value} inconsistent with categories {sorted(cats)}")
 
-    in_scope = cats == PH_ONLY
-    mismatches = [c for c in comparisons if c.result == MonthResult.MISMATCH]
+    in_scope = investigable
+    ph = in_scope and Category.PAYMENT_HISTORY in cats
+    mismatches = [c for c in comparisons if c.result == MonthResult.MISMATCH] if ph else []
+    cat_corrections: list[Correction] = []
 
     if in_scope:
         months = sorted({c.month for c in comparisons})
-        # M1
-        if not comparisons:
+        # M1 (payment history only; other categories report missing months as NO_DATA rows)
+        if ph and not comparisons:
             acc.escalate(EscalationReason.MONTHS_UNDETERMINED, "R-08.MONTHS_UNDETERMINED", acdv,
                          "no disputed month in the ACDV or the claims")
         # M2
-        nodata = [c for c in comparisons if c.result == MonthResult.NO_DATA]
+        nodata = [c for c in comparisons if c.result == MonthResult.NO_DATA] if ph else []
         if nodata:
             acc.escalate(EscalationReason.EVIDENCE_MISSING, "R-10.EVIDENCE_MISSING",
                          [i for c in nodata for i in c.evidence_ids] or acdv,
                          "NO_DATA for " + ",".join(c.month for c in nodata))
         # C1
-        for m in months:
+        for m in (months if ph else []):
             ev = by_id.get(f"EV-CYCLE-{m}")
             if ev is not None and "conflicting_rows" in ev.content:
                 acc.escalate(EscalationReason.EVIDENCE_CONFLICT, "R-10.EVIDENCE_CONFLICT.CYCLE_ROWS",
@@ -205,9 +213,11 @@ def decide(*, classification: Classification, comparisons: list[MonthComparison]
             acc.escalate(EscalationReason.EVIDENCE_CONFLICT, "R-10.EVIDENCE_CONFLICT.LLM_NOTE_FLAG",
                          [e.evidence_id for e in evidence if e.kind == "free_text_note"] or acdv,
                          "LLM flagged a free-text note as conflicting")
+        # X: R-60 / R-61 category checks (contract: rules.categories). Fail safe on a malformed check.
+        cat_corrections = _apply_category_checks(acc, cats, category_checks, acdv)
         # K1
         unresolved = [c for c in claims if not claim_is_valid_contradiction(c, known)]
-        if unresolved and not acc.reasons and not mismatches:
+        if unresolved and not acc.reasons and not mismatches and not cat_corrections:
             acc.escalate(EscalationReason.CLAIM_UNRESOLVED, "R-10.CLAIM_UNRESOLVED",
                          [i for c in unresolved for i in c.evidence_ids if i in known] or acdv,
                          "; ".join(f"{c.claim_id}={c.finding.value if c.finding else 'NONE'}" for c in unresolved))
@@ -216,15 +226,15 @@ def decide(*, classification: Classification, comparisons: list[MonthComparison]
                      [i for c in unresolved for i in c.evidence_ids if i in known],
                      "not escalated as CLAIM_UNRESOLVED because the case is already escalated or MODIFY: "
                      + "; ".join(f"{c.claim_id}={c.finding.value if c.finding else 'NONE'}" for c in unresolved))
-    elif comparisons:
+    if comparisons and not ph:
         acc.fire("R-10.SCOPE.NOT_INVESTIGATED", "NOTE", [i for c in comparisons for i in c.evidence_ids],
-                 "month comparisons present but categories are not exactly {PAYMENT_HISTORY}; not evaluated")
+                 "month comparisons present but PAYMENT_HISTORY is not an investigated category; not evaluated")
 
     reasons = tuple(sorted(acc.reasons, key=_REASON_ORDER.__getitem__))
     corrections: tuple[Correction, ...] = ()
     if reasons:
         outcome = Outcome.ESCALATED
-        if in_scope:
+        if ph:
             for c in mismatches:   # "mismatch shown, no outcome proposed" (PRD §6 acceptance)
                 acc.fire("R-09.MISMATCH", "NOTE", c.evidence_ids,
                          f"{c.month}: reported {c.reported_rating}, expected {c.expected_rating} (not proposed: escalated)")
@@ -233,20 +243,69 @@ def decide(*, classification: Classification, comparisons: list[MonthComparison]
     elif not in_scope:
         outcome = Outcome.OUT_OF_SCOPE
         acc.fire("R-10.OUTCOME", outcome.value, acdv, f"categories {sorted(cats)} routed OUT_OF_SCOPE")
-    elif mismatches:
-        outcome = Outcome.MODIFY
+    elif mismatches or cat_corrections:
+        outcome = Outcome.MODIFY   # one MODIFY carries every corrected field, all categories
         corrections = tuple(Correction(c.month, "payment_rating", c.reported_rating, c.expected_rating)
-                            for c in sorted(mismatches, key=lambda c: c.month))
-        acc.fire("R-10.OUTCOME", outcome.value, [i for c in mismatches for i in c.evidence_ids],
-                 "; ".join(f"{x.month}: {x.reported} -> {x.corrected}" for x in corrections))
+                            for c in sorted(mismatches, key=lambda c: c.month)) + tuple(cat_corrections)
+        acc.fire("R-10.OUTCOME", outcome.value,
+                 [i for c in mismatches for i in c.evidence_ids]
+                 + [i for k in category_checks if k.category in cats for r in k.rows for i in r.evidence_ids],
+                 "; ".join(f"{x.month} {x.field}: {x.reported} -> {x.corrected}" for x in corrections))
     else:
         outcome = Outcome.VERIFIED_AS_REPORTED
         acc.fire("R-10.OUTCOME", outcome.value,
                  [i for c in comparisons for i in c.evidence_ids] + [i for c in claims for i in c.evidence_ids],
-                 f"all {len(comparisons)} month(s) MATCH, {len(claims)} claim(s) CONTRADICTED, no escalation")
+                 f"all {len(comparisons)} month(s) and {sum(len(k.rows) for k in category_checks)} field(s) "
+                 f"MATCH, {len(claims)} claim(s) CONTRADICTED, no escalation")
 
     if outcome == Outcome.DELETE:  # R-10: never proposed by the system (unreachable; kept under -O)
         raise RuntimeError("R-10 violation: system proposed DELETE")
     return Decision(outcome=outcome, escalation_reasons=reasons, corrections=corrections,
                     firings=tuple(acc.firings), rules_version=RULES_VERSION,
-                    table_versions=reference.versions(RATING_TABLE))
+                    table_versions=reference.versions(*_tables(cats)))
+
+
+def _tables(cats) -> tuple[str, ...]:
+    return (RATING_TABLE,) + (("account_status_map",) if Category.ACCOUNT_STATUS in cats else ())
+
+
+def _apply_category_checks(acc: "_Acc", cats, checks, acdv) -> list[Correction]:
+    """Record each investigated category's findings; return its corrections. Fail safe:
+    a category with no check -> EVIDENCE_MISSING; a NO_DATA row without EVIDENCE_MISSING, or a
+    MISMATCH row with neither a correction nor an escalation -> escalated here; a correction of
+    DOFD is never proposed (R-60 rule 3)."""
+    out: list[Correction] = []
+    by_cat = {}
+    for k in checks:
+        by_cat.setdefault(Category(k.category), []).append(k)
+    for cat in sorted(c for c in cats if c in INVESTIGABLE and c != Category.PAYMENT_HISTORY):
+        ks = by_cat.get(cat, [])
+        if len(ks) != 1:
+            acc.escalate(EscalationReason.EVIDENCE_MISSING if not ks else EscalationReason.EVIDENCE_CONFLICT,
+                         "R-10.CATEGORY_NOT_CHECKED", acdv, f"{cat}: {len(ks)} checks (expected 1)")
+            continue
+        k = ks[0]
+        for f in k.escalations:
+            acc.escalate(EscalationReason(f.reason), f.rule_id, f.evidence_ids, f.detail)
+        reasons = {EscalationReason(f.reason) for f in k.escalations}
+        nodata = [r for r in k.rows if r.result == MonthResult.NO_DATA]
+        if nodata and EscalationReason.EVIDENCE_MISSING not in reasons:
+            acc.escalate(EscalationReason.EVIDENCE_MISSING, f"R-10.{cat}.NO_DATA",
+                         [i for r in nodata for i in r.evidence_ids] or acdv,
+                         ", ".join(f"{r.field}@{r.cycle_month}" for r in nodata))
+        fixed = {(c.month, c.field) for c in k.corrections}
+        bad = [c for c in k.corrections if c.field == "dofd"]
+        if bad:
+            acc.escalate(EscalationReason.EVIDENCE_CONFLICT, "R-10.DOFD_NEVER_MODIFIED", acdv,
+                         "a DOFD correction was proposed and refused")
+        loose = [r for r in k.rows if r.result == MonthResult.MISMATCH and (r.cycle_month, r.field) not in fixed]
+        if loose and not k.escalations:
+            acc.escalate(EscalationReason.EVIDENCE_CONFLICT, f"R-10.{cat}.UNCORRECTED",
+                         [i for r in loose for i in r.evidence_ids] or acdv,
+                         ", ".join(f"{r.field}@{r.cycle_month}" for r in loose))
+        out.extend(c for c in k.corrections if c.field != "dofd")
+    for cat, ks in by_cat.items():
+        if cat not in cats:
+            acc.fire("R-10.SCOPE.NOT_INVESTIGATED", "NOTE", [i for k in ks for r in k.rows for i in r.evidence_ids],
+                     f"{cat} check present but {cat} is not an investigated category; not evaluated")
+    return out

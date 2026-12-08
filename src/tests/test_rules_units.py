@@ -304,16 +304,20 @@ def test_upstream_escalation_forces_escalated_even_if_clean():
 
 
 @pytest.mark.parametrize("cats,route,outcome,reason", [
-    ({Category.BALANCE}, Route.OUT_OF_SCOPE, Outcome.OUT_OF_SCOPE, None),
+    # R-07 v2 (batch 2): BALANCE / ACCOUNT_STATUS are investigated, so routing them out of scope is inconsistent
+    ({Category.BALANCE}, Route.OUT_OF_SCOPE, Outcome.ESCALATED, ER.CLASS_CONFLICT),
     ({Category.OTHER}, Route.OUT_OF_SCOPE, Outcome.OUT_OF_SCOPE, None),
     ({Category.IDENTITY_FRAUD}, Route.ESCALATE_FRAUD, Outcome.ESCALATED, ER.ID_FRAUD_SUSPECTED),
     ({Category.PAYMENT_HISTORY, Category.BALANCE}, Route.ESCALATE_MULTI_ISSUE, Outcome.ESCALATED, ER.MULTI_ISSUE),
-    ({Category.PAYMENT_HISTORY, Category.BALANCE}, Route.INVESTIGATE, Outcome.ESCALATED, ER.MULTI_ISSUE),
+    # investigated together; with no BALANCE check supplied the case fails safe to EVIDENCE_MISSING
+    ({Category.PAYMENT_HISTORY, Category.BALANCE}, Route.INVESTIGATE, Outcome.ESCALATED, ER.EVIDENCE_MISSING),
+    ({Category.PAYMENT_HISTORY, Category.OTHER}, Route.INVESTIGATE, Outcome.ESCALATED, ER.MULTI_ISSUE),
     ({Category.UNCERTAIN}, Route.INVESTIGATE, Outcome.ESCALATED, ER.CLASS_CONFLICT),
     (set(), Route.OUT_OF_SCOPE, Outcome.ESCALATED, ER.CLASS_CONFLICT),
     ({Category.PAYMENT_HISTORY}, Route.OUT_OF_SCOPE, Outcome.ESCALATED, ER.CLASS_CONFLICT),
     ({Category.PAYMENT_HISTORY}, Route.ESCALATE_CLASS_CONFLICT, Outcome.ESCALATED, ER.CLASS_CONFLICT),
-    ({Category.BALANCE}, Route.INVESTIGATE, Outcome.ESCALATED, ER.CLASS_CONFLICT),
+    ({Category.BALANCE}, Route.INVESTIGATE, Outcome.ESCALATED, ER.EVIDENCE_MISSING),
+    ({Category.ACCOUNT_STATUS}, Route.INVESTIGATE, Outcome.ESCALATED, ER.EVIDENCE_MISSING),
 ])
 def test_categories_other_than_ph_never_verify(cats, route, outcome, reason):
     cls = replace(PH, categories=frozenset(cats), route=route)
