@@ -126,6 +126,29 @@ def letter_months(dispute: Dispute) -> list[str]:
 # ("Attached is my dispute letter", "a copy of this letter") is not a referenced document.
 GB2_RULE_ID = "G-b2"
 GB2_TEXT = "consumer refers to a document we did not receive"
+# PM ruling 2026-12-08 (product policy, not a legal requirement): any consumer-authored letter that yields zero
+# claims blocks VERIFIED with CLAIM_UNRESOLVED under its own rule ID.
+GB2_NO_CLAIMS_RULE_ID = "G-b2.NO_CLAIMS"
+GB2_NO_CLAIMS_TEXT = "we could not identify what the consumer contests, so a person reads it"
+# A consumer-authored letter, for G-b2 (PM ruling 2026-12-08): readable text written in the first person singular
+# ("I", "my", "me"), or text that itself says a document is enclosed (a cover note is a letter). decide() also
+# treats any attachment a claim was taken from as a letter. Bank statements, receipts and scans are not letters:
+# they carry no first-person text, or no readable text at all. Errs toward "letter" (the fail-safe side: being a
+# letter adds checks and never makes an enclosure "received").
+_FIRST_PERSON_I = re.compile(r"\bI\b")                    # capital "I" only: a lower-case "i" is not a pronoun
+_FIRST_PERSON = re.compile(r"\b(?:[Mm]y|MY|[Mm]e|[Mm]ine|[Mm]yself)\b")   # not "ME" (Maine in an address)
+
+
+def is_consumer_letter(text) -> bool:
+    """G-b2: True when an attachment's text reads as a consumer-authored letter (first person singular, or it
+    refers to an enclosed document). Pure and deterministic. Unreadable or empty text is not a letter (R-03
+    escalates it as DOC_UNREADABLE)."""
+    if not isinstance(text, str) or not text.strip():
+        return False
+    return bool(_FIRST_PERSON_I.search(text) or _FIRST_PERSON.search(text)
+                or enclosure_references([("x", text)]))
+
+
 _DOC = (r"(?:(?:bank|credit\s+card|checking|savings|account|billing|monthly|card|loan|mortgage|utility)\s+)?"
         r"(?:statements?|receipts?|proof|cop(?:y|ies)|documents?|documentation|paperwork|records?|screenshots?|"
         r"confirmations?|cancell?ed\s+checks?|check\s+images?|invoices?|evidence|pay\s*stubs?|bills?|"

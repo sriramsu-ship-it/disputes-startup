@@ -55,7 +55,8 @@
     <td class="num" data-testid="cat-agree">{{ c.agree.k }} of {{ c.agree.n }} ({{ pct(c.agree.point) }})</td></tr>{% endfor %}</tbody></table>
 {% endif %}
 {% set dr = run.facts.label_drift %}
-{% if dr %}<p class="small" data-testid="label-drift"><strong>Label drift (not errors):</strong> {{ dr.count }} case{{ '' if dr.count == 1 else 's' }} in {{ dr.set }} where the current label rules ({{ dr.rules_current }}) disagree with the frozen labels ({{ dr.rules_frozen }}){% if dr.count %}; {{ dr.outcome_changed }} with a different outcome, {{ dr.errors_on_drift }} counted as errors in this run{% endif %}. Frozen labels are not edited; case IDs are in the stored run.</p>{% endif %}
+{% macro drift_line(dr) %}{% if dr %}<p class="small drift-line" data-testid="label-drift" title="current label rules {{ dr.rules_current }} vs frozen labels {{ dr.rules_frozen }}; case IDs are in the stored run"><strong>Label drift (not errors, never gates):</strong> {{ dr.count }} case{{ '' if dr.count == 1 else 's' }}{% if dr.pct %} of {{ dr.n }} ({{ dr.pct }}){% endif %} in {{ dr.set }}{% if dr.count %}, {{ dr.outcome_changed }} with a different outcome, {{ dr.errors_on_drift }} counted as errors{% endif %}.{% if dr.pct %} <span data-testid="label-drift-trigger">{% if dr.exceeds %}<strong>Above 5%: this is the trigger to cut the next frozen version.</strong>{% else %}Below the 5% trigger to cut the next frozen version.{% endif %}</span>{% endif %}</p>{% endif %}{% endmacro %}
+{% if not print %}{{ drift_line(dr) }}{% endif %}
 {% set ho = run.facts.external_holdout %}
 <section class="quality-holdout" data-testid="external-holdout" aria-labelledby="ho-h">
 {% if ho %}
@@ -87,6 +88,7 @@
   {% if not print %}<table class="small quality-twosided" data-testid="two-sided"><thead><tr><th scope="col">Measure</th><th scope="col" class="num">Two-sided 95% interval</th></tr></thead>
     <tbody>{% for r in rows if r.measured %}<tr data-testid="two-sided-row" data-code="{{ r.code }}"><td>{{ r.code }}</td><td class="num" data-testid="interval">{{ pct(r.lo) }} to {{ pct(r.hi) }}</td></tr>{% endfor %}</tbody></table>{% endif %}
 {% if print %}</div>{% else %}</details>{% endif %}
+{% if print and dr %}<p class="small drift-line" data-testid="label-drift-print">Label drift (never gates): {{ dr.count }}{% if dr.pct %} of {{ dr.n }} ({{ dr.pct }}){% endif %} in {{ dr.set }}. <span data-testid="label-drift-trigger">{% if dr.exceeds %}<strong>Above 5%: the trigger to cut the next version.</strong>{% else %}Below the 5% trigger to cut the next version.{% endif %}</span></p>{% endif %}{# print: short form at the foot of the right column so the PDF stays one page #}
 {% if print %}</div>{% endif %}
 </div>
 {% endif %}

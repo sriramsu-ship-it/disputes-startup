@@ -130,7 +130,11 @@ def test_furnished_date_with_blank_record_is_no_record_and_escalates(field, kw):
     assert "R-60.EVIDENCE_MISSING" not in rule_ids(chk)       # PM ruling 2026-12-08: its own rule ID
     f = next(e for e in chk.escalations if e.rule_id == "R-60.RECORD_BLANK")
     assert f.detail.startswith("we furnish a date but our record is blank") and "our record has none" in f.detail
-    assert "escalated, never changed to blank" in chk.view["headline"]
+    # UX review PR #53 item 4: the headline says each thing once
+    lab = {"date_paid": "Date paid", "date_closed": "Date closed"}[field]
+    day = {"date_paid": "2 Jan 2026", "date_closed": "3 Feb 2026"}[field]
+    assert chk.view["headline"] == (f"Sep 2026 cycle: status Current matches. {lab}: we report {day}; our record has "
+                                    "none. A supervisor decides; the system never changes it to blank.")
     assert row(chk, field).result == MonthResult.NO_DATA and row(chk, field).record is None
     r = next(x for x in chk.view["rows"] if x["field"] == field)
     assert r["result_words"] == "No record" and r["record_blank"]
@@ -160,12 +164,14 @@ def test_dofd_mismatch_escalates_conflict_and_is_never_corrected(reported, recor
     if record is None:      # UX item 3: our record has no DOFD -> "No record", still escalated (with counsel)
         assert r["result"] == "NO_DATA" and r["result_words"] == "No record"
         assert (MISSING, "R-60.RECORD_BLANK") in reasons(chk)
-        assert "Date of first delinquency has no record to compare." in chk.view["headline"]
+        # UX review PR #53 item 4: one sentence for the blank record, "never blank" once at the end
+        assert "Date of first delinquency: we report 11 May 2025; our record has none." in chk.view["headline"]
+        assert chk.view["headline"].endswith("A supervisor decides, with counsel; the system never changes it to blank.")
     else:
         assert r["result"] == "MISMATCH" and r["result_words"] == DOFD_DIFFERS
         assert "Date of first delinquency differs." in chk.view["headline"]
+        assert chk.view["headline"].endswith("A supervisor decides, with counsel.")
     assert chk.view["dofd_differs"] and chk.view["dofd_note"] == DOFD_NOTE
-    assert chk.view["headline"].endswith("A supervisor decides, with counsel.")
     assert "R-60" not in chk.view["headline"] and "dofd" not in chk.view["headline"]
     assert "correct" not in chk.view["headline"].lower().replace("never changes", "")
 

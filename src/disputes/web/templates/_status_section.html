@@ -5,6 +5,9 @@
    UX review PR #51 follow-ups: "Differs" chip red like the strip (F1); earlier cycles grouped under their cycle,
    never in the field name (item 4); the DOFD counsel note once under the table (item 5); no timeline at 3 cycles
    or fewer, full width otherwise (item 6); evidence as words with the ID in the title (item 14).
+   UX review PR #53: timeline drawn at its rendered size with body-size labels and one mark per shared date
+   (must-fix 1); DOFD values in ink (item 3); "Add a manual step" for a record-blank row sits in the No record
+   note, not the Result cell (item 5).
    Usage: {% from "_status_section.html" import status_section %}{{ status_section(s) }} #}
 {% from "_evidence_words.html" import ev_links %}
 {% macro evlinks(ids) %}{{ ev_links(ids) }}{% endmacro %}
@@ -12,6 +15,7 @@
 {% macro result_chip(r, manual_href) %}
 {% if r.result == 'MATCH' %}<span class="chip res-chip-neutral">{{ r.result_words }}</span>
 {% elif r.result == 'MISMATCH' %}<span class="chip res-chip-red" data-testid="status-differs">{{ r.result_words }}</span>
+{% elif r.record_blank %}<span class="chip res-chip-missing">{{ r.result_words }}</span>{# UX review PR #53 item 5: the link is in the No record note #}
 {% else %}<span class="chip res-chip-missing">{{ r.result_words }}</span> <a href="{{ manual_href }}">Add a manual step</a>{% endif %}
 {% endmacro %}
 
@@ -57,7 +61,7 @@
   </table>
   {% if s.matched_cycles_line %}<p class="small muted" data-testid="status-matched-cycles">{{ s.matched_cycles_line }}</p>{% endif %}
   {% if s.dofd_note %}<p class="st-note-dofd" data-testid="status-dofd-note"><span class="chip res-chip-amber">Supervisor and counsel</span> {{ s.dofd_note }}</p>{% endif %}
-  {% if s.record_blank_note %}<p class="st-note-blank" data-testid="status-record-blank"><span class="chip res-chip-amber">No record</span> {{ s.record_blank_note }}</p>{% endif %}
+  {% if s.record_blank_note %}<p class="st-note-blank" data-testid="status-record-blank"><span class="chip res-chip-amber">No record</span> {{ s.record_blank_note }} <a href="{{ manual_href }}" data-testid="status-record-blank-manual">Add a manual step if you find it.</a></p>{% endif %}
 
   {% if s.timeline.months %}
   {% set t = s.timeline %}

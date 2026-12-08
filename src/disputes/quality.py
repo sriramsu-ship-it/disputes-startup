@@ -226,7 +226,10 @@ def drift_facts(d: dict | None) -> dict | None:
     return {"set": d.get("set"), "count": int(d.get("count") or 0), "case_ids": list(d.get("case_ids") or []),
             "outcome_changed": len(d.get("outcome_changed") or []),
             "errors_on_drift": len(d.get("errors_on_drift_cases") or []),
-            "rules_frozen": d.get("label_rules_frozen"), "rules_current": d.get("label_rules_current")}
+            "rules_frozen": d.get("label_rules_frozen"), "rules_current": d.get("label_rules_current"),
+            # PM ruling 2026-12-08: above 5% of the frozen set is the trigger to cut the next version; never gates
+            "n": f"{d['n']:,}" if isinstance(d.get("n"), int) else d.get("n"), "share": d.get("share"), "exceeds": bool(d.get("exceeds")),
+            "pct": f"{d['share'] * 100:.1f}%" if isinstance(d.get("share"), (int, float)) else None}
 
 
 def build_record(t1: dict, t2: dict | None, holdout: dict | None = None) -> dict:

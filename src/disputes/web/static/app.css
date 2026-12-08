@@ -328,6 +328,7 @@ tr.alert-row td:first-child { box-shadow: inset 4px 0 0 var(--breached); }
 .print .meets-cell .small { max-width: 22rem; }
 .print .quality-table th[scope="row"] { white-space: normal; min-width: 13rem; }
 .print .quality-defs > summary::marker { content: ""; }
+.print .drift-line { font-size: 8pt; margin: .15rem 0; line-height: 1.25; }   /* PM 2026-12-08: drift line stays on the one-page PDF */
 .print .quality-table th, .print .quality-table td { padding: .12rem .35rem; line-height: 1.25; }
 .print .quality-twosided, .print .quality-hashes { margin: .2rem 0; }
 .print .quality-hashes td, .print .quality-hashes th, .print .quality-twosided td, .print .quality-twosided th { padding: 0 .5rem 0 0; }
@@ -377,10 +378,11 @@ tr.alert-row.is-blocked-data td:first-child { box-shadow: inset 4px 0 0 var(--fr
 .st-quote { font-family: var(--serif); font-style: italic; margin: .3rem 0 .2rem; padding-left: .8rem; border-left: 3px solid var(--rule); }
 .st-table tbody th[scope="row"] { font-weight: 400; text-align: left; }
 .st-table tr.st-mismatch th, .st-table tr.st-mismatch td { color: var(--atrisk); }
+.st-table tr.st-mismatch.st-dofd th, .st-table tr.st-mismatch.st-dofd td { color: var(--ink); }   /* UX review PR #53 item 3: the red chip and the counsel band carry the meaning */
 .st-table tr.st-note td { background: var(--atrisk-bg); color: var(--atrisk); font-size: .9rem; }
 .st-table tr.st-sub th { font-weight: 600; background: var(--wash); text-align: left; }
 .st-tl-fig { margin: .8rem 0 0; overflow-x: auto; }
-.st-tl { display: block; font-family: var(--sans); font-size: 11px; }
+.st-tl { display: block; font-family: var(--sans); font-size: 14px; }   /* drawn at its rendered size: body text, never scaled */
 .st-tl .tl-shade { fill: var(--wash); }
 .st-tl .tl-lane, .st-tl .tl-month, .st-tl .tl-letter { fill: var(--ink-2); }
 .st-tl .tl-label { fill: var(--ink); }
@@ -413,6 +415,6 @@ details.mc-cat:not([open]) { margin-bottom: .6rem; padding-top: .45rem; padding-
 .st-table tr.st-sub-cycle th { font-weight: 600; font-size: .85rem; color: var(--ink-2); text-align: left; padding-top: .5rem; }
 .st-table tr.st-earlier th[scope="row"] { padding-left: 1.2rem; }
 .st-note-dofd, .st-note-blank { background: var(--atrisk-bg); color: var(--atrisk); padding: .45rem .6rem; border-radius: 4px; font-size: .9rem; margin: .5rem 0 0; }
-.st-tl-full { width: 100%; height: auto; }
+.st-tl-full { max-width: none; }   /* UX review PR #53 must-fix 1: width/height attributes = rendered px; no CSS scaling */
 .st-ev { min-width: 9rem; }
 .evword { color: var(--teal); text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 2px; white-space: nowrap; }
