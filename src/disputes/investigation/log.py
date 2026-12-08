@@ -24,6 +24,13 @@ PLAIN_LABELS = {
     "BLOCK_REGISTRY": "Block registry", "RED_FLAGS": "Identity match (red flags)",
     "ACCOUNT_OPENING": "Account opening",
 }  # UX note §2: plain words, one table
+# R-61 balance (AC-61.5): LEDGER_WINDOW is shared with PAYMENT_HISTORY; BALANCE_RECON is new.
+SYSTEM_STEP_TYPES += ("BALANCE_RECON",)
+PLAIN_LABELS["BALANCE_RECON"] = "Balance reconciliation"
+# R-60 account status (AC-60.5): three new step types; the shared steps are as for BALANCE.
+SYSTEM_STEP_TYPES += ("STATUS_HISTORY", "REPORTED_STATUS", "DATES_CHECK")
+PLAIN_LABELS.update({"STATUS_HISTORY": "Status history", "REPORTED_STATUS": "Status as furnished",
+                     "DATES_CHECK": "Account dates (opened, closed, first delinquency, paid)"})
 MANUAL = "MANUAL_CHECK"
 MANUAL_SOURCES = ("CLIENT_SERVICING", "CLIENT_COLLECTIONS", "DOCUMENT_REQUEST", "OTHER")
 MANUAL_MIN_CHARS = 10

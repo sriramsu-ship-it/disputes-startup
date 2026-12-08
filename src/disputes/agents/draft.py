@@ -31,10 +31,19 @@ def template_sentences(decision: Decision, known_ids: set[str]) -> tuple[list[Dr
     else:
         after.append(_tpl(f"TPL-OUTCOME-{o.value}", fired))
     if o == Outcome.MODIFY:
+        from disputes.corrections import FIELD_LABELS, value_words
         for c in decision.corrections:
             ids = tuple(i for i in (f"EV-CYCLE-{c.month}",) if i in known_ids)
-            after.append(_tpl("TPL-CORRECTION", ids, month=month_label(c.month),
-                              reported=c.reported or "none", corrected=c.corrected))
+            f = c.field or "payment_rating"
+            # UXF-5: values in plain words from the label table, never a raw placeholder code
+            rep = value_words(f, c.reported) if c.reported not in (None, "") or f != "payment_rating" else "none"
+            if f == "payment_rating":
+                after.append(_tpl("TPL-CORRECTION", ids, month=month_label(c.month), reported=rep,
+                                  corrected=value_words(f, c.corrected)))
+            else:
+                after.append(_tpl("TPL-CORRECTION-FIELD", ids, month=month_label(c.month),
+                                  field=FIELD_LABELS.get(f, f.replace("_", " ")), reported=rep,
+                                  corrected=value_words(f, c.corrected)))
     after.append(_tpl("TPL-REVIEW"))
     return before, after
 

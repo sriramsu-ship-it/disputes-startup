@@ -29,6 +29,16 @@ def _final(conn, tenant, res):
     return str(case.get("proposed_outcome") or res.state), reasons
 
 
+_V2_INVESTIGABLE = {"PAYMENT_HISTORY", "ACCOUNT_STATUS", "BALANCE"}
+
+
+def _v1_gold_superseded(lab) -> bool:
+    cats = set(lab.get("categories") or ())
+    g = lab["gold"]
+    return (bool(cats) and cats <= _V2_INVESTIGABLE and cats != {"PAYMENT_HISTORY"}
+            and (g["outcome"] == "OUT_OF_SCOPE" or "MULTI_ISSUE" in (g.get("escalation_reasons") or ())))
+
+
 def test_pipeline_with_offline_agents_on_200_fixtures(conn, tenant):
     cfg = defaults()
     sor = MockSystemOfRecord(FIXTURES / "sor_accounts.jsonl")
@@ -46,6 +56,14 @@ def test_pipeline_with_offline_agents_on_200_fixtures(conn, tenant):
         got, reasons = _final(conn, tenant, res)
         gold = lab["gold"]["outcome"]
         c["cases"] += 1
+        if _v1_gold_superseded(lab):
+            # R-07 v2 (batch 2): a category set within {PAYMENT_HISTORY, ACCOUNT_STATUS, BALANCE} is now
+            # investigated, so the v1 gold (OUT_OF_SCOPE / MULTI_ISSUE) no longer applies. These cases are
+            # counted apart until the fixture is relabelled (t1_frozen_v2); they must never be verified.
+            c["v2_rerouted"] += 1
+            c["false_verify"] += got == "VERIFIED_AS_REPORTED"
+            c["v2_rerouted_" + got] += 1
+            continue
         c["outcome_agree"] += got == gold
         c["llm_unavailable"] += "LLM_UNAVAILABLE" in reasons
         c["draft_invalid"] += "DRAFT_INVALID" in reasons
@@ -63,4 +81,4 @@ def test_pipeline_with_offline_agents_on_200_fixtures(conn, tenant):
     assert c["cases"] == 200
     assert c["llm_unavailable"] == 0 and c["system_error"] == 0
     assert c["false_verify"] == 0                   # B2 direction on fixtures (not a T1 claim)
-    assert c["outcome_agree"] / c["cases"] >= 0.95  # floor set below the measured value (see notes)
+    assert c["outcome_agree"] / (c["cases"] - c["v2_rerouted"]) >= 0.95  # floor set below the measured value

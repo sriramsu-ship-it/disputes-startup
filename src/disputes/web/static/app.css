@@ -356,3 +356,56 @@ tr.alert-row td:first-child { box-shadow: inset 4px 0 0 var(--breached); }
 tr.alert-row.is-blocked-data td:first-child { box-shadow: inset 4px 0 0 var(--fraud); }
 .quality-holdout { margin: .6rem 0 1rem; } .quality-holdout h3 { font-size: 1rem; margin: 0 0 .3rem; } .print .quality-holdout table { font-size: 8.5pt; } .print .quality-holdout h3 { font-size: 9.5pt; }
 .print .quality-holdout { margin: .2rem 0 .3rem; } .print .quality-holdout p { margin: .1rem 0; }
+
+/* R-61 balance (docs/ux/batch2-design-notes.md UX-61.1-61.7) */
+.bal-headline { font-weight: 600; margin: 0 0 .6rem; }
+.bal-quote { font-family: var(--serif); font-style: italic; margin: .3rem 0 .6rem; padding-left: .8rem; border-left: 3px solid var(--rule); }
+.bal-table { font-variant-numeric: tabular-nums; }
+.bal-table td.num, .bal-table th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.bal-table tbody th[scope="row"] { font-weight: 400; text-align: left; }
+.bal-table tr.bal-sum th, .bal-table tr.bal-sum td, .bal-table tr.bal-recon th, .bal-table tr.bal-recon td, .bal-table tr.bal-diff th, .bal-table tr.bal-diff td { font-weight: 700; }
+.bal-table tr.bal-claimed td, .bal-table tr.bal-claimed th { background: var(--teal-2); }
+.bal-match-note { color: var(--teal); font-size: .85rem; font-weight: 600; }
+.bal-table tr.bal-nopost td, .bal-table tr.bal-nopost th { background: var(--atrisk-bg); color: var(--atrisk); }
+.bal-table tr.bal-bad td, .bal-table tr.bal-bad th { background: var(--breached-bg); color: var(--breached); }
+.bal-table tr.bal-differs td, .bal-table tr.bal-differs th { color: var(--breached); }
+.bal-fold details summary { cursor: pointer; color: var(--teal); }
+.bal-pastdue { margin-top: .8rem; max-width: 36rem; }
+
+/* R-60 account status (docs/ux/batch2-design-notes.md UX-60.1-60.6) */
+.st-headline { font-weight: 600; margin: 0 0 .6rem; }
+.st-quote { font-family: var(--serif); font-style: italic; margin: .3rem 0 .2rem; padding-left: .8rem; border-left: 3px solid var(--rule); }
+.st-table tbody th[scope="row"] { font-weight: 400; text-align: left; }
+.st-table tr.st-mismatch th, .st-table tr.st-mismatch td { color: var(--atrisk); }
+.st-table tr.st-note td { background: var(--atrisk-bg); color: var(--atrisk); font-size: .9rem; }
+.st-table tr.st-sub th { font-weight: 600; background: var(--wash); text-align: left; }
+.st-tl-fig { margin: .8rem 0 0; overflow-x: auto; }
+.st-tl { display: block; font-family: var(--sans); font-size: 11px; }
+.st-tl .tl-shade { fill: var(--wash); }
+.st-tl .tl-lane, .st-tl .tl-month, .st-tl .tl-letter { fill: var(--ink-2); }
+.st-tl .tl-label { fill: var(--ink); }
+.st-tl .tl-band { stroke: var(--ink-2); stroke-width: 1; }
+.st-tl .tl-neutral { fill: var(--teal-2); }
+.st-tl .tl-amber { fill: var(--atrisk-bg); stroke: var(--atrisk); }
+.st-tl .tl-outline { fill: var(--paper); }
+.st-tl .tl-red { fill: var(--breached-bg); stroke: var(--breached); }
+.st-tl .tl-none { fill: transparent; stroke-dasharray: 3 2; }
+.st-tl .tl-tick { stroke: var(--ink); stroke-width: 1.5; }
+.st-tl .tl-tick-differs { stroke: var(--atrisk); stroke-width: 2.5; }
+.st-tl .tl-axis { stroke: var(--rule); }
+
+/* Batch 2 multi-category (docs/ux/batch2-design-notes.md §0, UX-MC.1-4) */
+.mc-strip .mc-table th[scope="row"] { font-weight: 600; white-space: nowrap; }
+.mc-strip .mc-table td { vertical-align: top; }
+.mc-strip { padding-bottom: .7rem; }
+.mc-verdict { font-weight: 600; margin: 0 0 .6rem; max-width: 60rem; }
+details.mc-cat { padding: .6rem 1.25rem; }
+details.mc-cat > summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .6rem; }
+details.mc-cat > summary .mc-cat-name { font-weight: 700; font-size: 1.05rem; }
+details.mc-cat > summary .mc-cat-sum { color: var(--ink-2); }
+details.mc-cat[open] > summary { margin-bottom: .6rem; border-bottom: 1px solid var(--rule); padding-bottom: .4rem; }
+details.mc-cat > .panel { border: 0; padding: 0; margin: 0; background: transparent; }
+details.mc-cat > .panel > h2 { display: none; }
+.mc-corr-cat { font-weight: 600; font-size: .85rem; color: var(--ink-2); }
+.mc-verdict code { white-space: nowrap; font-weight: 400; }
+details.mc-cat:not([open]) { margin-bottom: .6rem; padding-top: .45rem; padding-bottom: .45rem; }  /* UX-MC.3: closed sections stay small */

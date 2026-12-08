@@ -5,6 +5,8 @@ so the same code serves the HTTP routes, the zip bundle and the G5 test.
 """
 from __future__ import annotations
 
+import re
+
 from datetime import date, datetime
 
 from disputes.audit.chain import canonical, sha256_hex
@@ -104,12 +106,46 @@ def package_document(row: dict, events: list[dict], *, case: dict | None = None,
                                                        "before the schema was versioned. Placeholder schema."},
         "outcome": data.get("outcome"), "outcome_label": outcome_label(data.get("outcome")),
         "account_masked": "••••" + (data.get("account_last4") or acct[-4:]),
-        "months": data.get("month_by_month") or [
+        "months": [_worded(m) for m in data.get("month_by_month") or [
             {"month": c.get("month"), "field": c.get("field"), "reported": c.get("reported"),
              "system_of_record_value": None, "days_past_due": None, "comparison_result": None, "evidence_ids": [],
-             "response_value": c.get("corrected"), "changed": True} for c in data.get("corrections") or []],
-        "timing": timing, "integrity": integ, "basis": data.get("basis") or {},
+             "response_value": c.get("corrected"), "changed": True} for c in data.get("corrections") or []]],
+        "timing": timing, "integrity": integ, "basis": _worded_basis(data.get("basis") or {}),
     }
+
+
+_RATING_CODE = re.compile(r"\bPH_[A-Z0-9_]+\b")
+
+
+def words_for_codes(text):
+    """UXF-5: placeholder rating codes inside machine detail lines shown as plain words (display only)."""
+    from disputes.rating_labels import rating_words
+    return _RATING_CODE.sub(lambda m: rating_words(m.group(0)), text) if isinstance(text, str) else text
+
+
+def _worded_basis(basis: dict) -> dict:
+    """Rule-firing details and claim reasons with rating codes in words; the stored package is unchanged."""
+    if not basis:
+        return basis
+    return {**basis,
+            "rule_firings": [{**f, "detail": words_for_codes(f.get("detail"))} for f in basis.get("rule_firings") or []],
+            "claims": [{**c, "reason": words_for_codes(c.get("reason"))} for c in basis.get("claims") or []]}
+
+
+def _worded(m: dict) -> dict:
+    """Display words for a month-table row: a status, date or balance row gets a field label and its values in
+    words (batch 2); a payment-rating row gets the rating in plain words (UXF-5). The stored package keeps the
+    codes."""
+    f = m.get("field") or "payment_rating"
+    from disputes.corrections import FIELD_LABELS, value_words
+    if f == "payment_rating":   # UXF-5: the rating in plain words; the stored package keeps the placeholder code
+        return {**m, "reported_words": value_words(f, m.get("reported")) if m.get("reported") else "—",
+                "sor_words": value_words(f, m.get("system_of_record_value")) if m.get("system_of_record_value") else None,
+                "response_words": value_words(f, m.get("response_value")) if m.get("response_value") else "—"}
+    return {**m, "field_label": FIELD_LABELS.get(f, f).capitalize(),
+            "reported_words": value_words(f, m.get("reported")),
+            "sor_words": value_words(f, m.get("system_of_record_value")) if m.get("system_of_record_value") is not None else None,
+            "response_words": value_words(f, m.get("response_value"))}
 
 
 # ---------------------------------------------------------------- export summary (page 1)

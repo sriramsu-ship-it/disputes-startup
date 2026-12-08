@@ -33,9 +33,13 @@ def run(dispute, out):
     ({IDF}, False, False, Route.ESCALATE_FRAUD),
     ({PH, BAL}, False, True, Route.ESCALATE_CLASS_CONFLICT),
     ({PH}, False, True, Route.ESCALATE_CLASS_CONFLICT),
-    ({PH, BAL}, False, False, Route.ESCALATE_MULTI_ISSUE),
+    ({PH, BAL}, False, False, Route.INVESTIGATE),           # R-07 v2
+    ({PH, ST, BAL}, False, False, Route.INVESTIGATE),
+    ({PH, OT}, False, False, Route.ESCALATE_MULTI_ISSUE),
     ({PH}, False, False, Route.INVESTIGATE),
-    ({BAL}, False, False, Route.OUT_OF_SCOPE),
+    ({BAL}, False, False, Route.INVESTIGATE),
+    ({ST}, False, False, Route.INVESTIGATE),
+    ({UNC}, False, False, Route.OUT_OF_SCOPE),
     ({OT}, False, False, Route.OUT_OF_SCOPE),
     (set(), False, False, Route.OUT_OF_SCOPE),
 ])
@@ -54,10 +58,10 @@ def test_route_exhaustive_against_spec():
                     assert got == Route.ESCALATE_FRAUD
                 elif conflict:
                     assert got == Route.ESCALATE_CLASS_CONFLICT
+                elif cats and cats <= {PH, ST, BAL}:          # R-07 v2
+                    assert got == Route.INVESTIGATE
                 elif len(cats) > 1:
                     assert got == Route.ESCALATE_MULTI_ISSUE
-                elif cats == {PH}:
-                    assert got == Route.INVESTIGATE
                 else:
                     assert got == Route.OUT_OF_SCOPE
 
@@ -77,7 +81,8 @@ def test_payment_history_consistent_goes_to_investigate():
 def test_ph_code_with_identity_theft_text_is_fraud_regardless():
     c, _ = run(make_dispute("Somebody else took this loan out using my information."), llm({IDF}))
     assert c.route == Route.ESCALATE_FRAUD
-    assert c.escalations == (EscalationReason.ID_FRAUD_SUSPECTED,)
+    # G-a3: fraud routes first; the PH code vs IDENTITY_FRAUD class disagreement is a secondary reason
+    assert c.escalations == (EscalationReason.ID_FRAUD_SUSPECTED, EscalationReason.CLASS_CONFLICT)
     assert "llm" in c.fraud_signal_sources and IDF in c.categories
 
 
@@ -93,8 +98,33 @@ def test_code_table_alone_routes_fraud():
 
 
 def test_multi_issue():
-    c, _ = run(make_dispute("x", codes=("PLH-PH-01", "PLH-BAL-01")), llm({PH, BAL}))
+    c, _ = run(make_dispute("x", codes=("PLH-PH-01", "PLH-OT-01")), llm({PH, OT}))
     assert c.route == Route.ESCALATE_MULTI_ISSUE and c.escalations == (EscalationReason.MULTI_ISSUE,)
+
+
+@pytest.mark.parametrize("codes,cats", [
+    (("PLH-PH-01", "PLH-BAL-01"), {PH, BAL}),
+    (("PLH-BAL-01",), {BAL}),
+    (("PLH-ST-01",), {ST}),
+    (("PLH-PH-01", "PLH-ST-01", "PLH-BAL-01"), {PH, ST, BAL}),
+])
+def test_route_v2_investigates_ph_status_balance_sets(codes, cats):
+    c, _ = run(make_dispute("x", codes=codes), llm(cats))
+    assert c.route == Route.INVESTIGATE and c.escalations == () and c.categories == cats
+
+
+def test_g_a3_model_fraud_class_overrides_payment_history_code_with_class_conflict_secondary():
+    """G-a3 (PM 2026-12-08): model says IDENTITY_FRAUD, code says payment history, no keyword fires."""
+    c, _ = run(make_dispute("The loan on this report belongs to a different household.", codes=("PLH-PH-01",)),
+               llm({IDF}))
+    assert c.fraud_signal_sources == ("llm",)
+    assert c.route == Route.ESCALATE_FRAUD
+    assert c.escalations == (EscalationReason.ID_FRAUD_SUSPECTED, EscalationReason.CLASS_CONFLICT)
+
+
+def test_g_a3_no_secondary_when_code_also_says_fraud():
+    c, _ = run(make_dispute("x", codes=("PLH-ID-01",)), llm({IDF}))
+    assert c.route == Route.ESCALATE_FRAUD and c.escalations == (EscalationReason.ID_FRAUD_SUSPECTED,)
 
 
 @pytest.mark.parametrize("conf", [0.0, 0.5, 0.99, 1.0])

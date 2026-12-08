@@ -1,0 +1,78 @@
+{# R-61 balance reconciliation (docs/ux/batch2-design-notes.md UX-61.1-61.7). Renders the `view` dict of
+   disputes.rules.balance.check_balance. Strict CSP: no style attributes, no inline script; colour always
+   paired with text. Usage: {% from "_balance_section.html" import balance_section %}{{ balance_section(b) }} #}
+{% macro posting_row(p) %}
+<tr class="bal-posting{{ ' bal-claimed' if p.claimed }}{{ ' bal-cited' if p.cited }}" data-testid="balance-posting" data-txn="{{ p.txn_id }}">
+  <th scope="row">{{ p.label }}{% if p.claimed %} <span class="bal-match-note" data-testid="balance-claim-match">Matches the consumer's claim{% if p.claim_lag_words %}, {{ p.claim_lag_words }}{% endif %}</span>{% endif %}</th>
+  <td class="num">{{ p.amount }}</td>
+  <td>{{ p.source }} <span class="mono small">{{ p.evidence_ids | join(', ') }}</span></td>
+</tr>
+{% endmacro %}
+
+{% macro balance_section(b, manual_href="#manual-step") %}
+<section class="panel bal" id="balance" data-testid="balance-section" aria-labelledby="bal-h">
+  <h2 id="bal-h">Balance</h2>
+  <p class="bal-headline" data-testid="balance-headline">{{ b.headline }}</p>
+  {% for c in b.claims %}
+  <blockquote class="bal-quote" data-testid="balance-claim-quote">&ldquo;{{ c.quote }}&rdquo; <span class="small muted">{{ c.claim_id }}, {{ c.source_id }}</span></blockquote>
+  {% endfor %}
+
+  {% if b.no_agreed_balance %}
+  <div class="alert alert-warn" role="status" data-testid="balance-no-agreed">
+    <p>No cycle before the disputed period, so there is no agreed starting balance. Escalated: a record we need is missing.</p>
+    <dl class="kv tight">
+      <dt>Reported on {{ b.reported_day }} (for reference)</dt><dd class="num">{{ b.reported }}</dd>
+      <dt>Our cycle record, {{ b.reported_day }} (for reference)</dt><dd class="num">{{ b.record }} <span class="mono small">{{ b.record_evidence_ids | join(', ') }}</span></dd>
+    </dl>
+    {% for c in b.unmatched_claims %}<p class="bal-nopost-line" data-testid="balance-no-posting">No posting found for the claimed {{ c.label }}{% if c.lag_words %}, {{ c.lag_words }}{% endif %} ({{ c.claim_id }}).</p>{% endfor %}
+    <p><a href="{{ manual_href }}">Add a manual step</a> that records what you checked.</p>
+  </div>
+  {% else %}
+  <table class="grid bal-table" data-testid="balance-recon">
+    <thead><tr><th scope="col">Reconciliation</th><th scope="col" class="num">Amount</th><th scope="col">Source</th></tr></thead>
+    <tbody>
+    {% for r in b.table_head %}
+    <tr class="bal-start" data-testid="balance-start"><th scope="row">{{ r.label }}</th><td class="num">{{ r.amount }}</td><td>{{ r.source }} <span class="mono small">{{ r.evidence_ids | join(', ') }}</span></td></tr>
+    {% endfor %}
+    {% for p in b.postings_shown %}{{ posting_row(p) }}{% endfor %}
+    {% if b.fold %}
+    <tr class="bal-fold"><td colspan="3"><details data-testid="balance-fold"><summary>{{ b.folded_count }} more postings</summary>
+      <table class="grid compact bal-table"><tbody>{% for p in b.postings_folded %}{{ posting_row(p) }}{% endfor %}</tbody></table>
+    </details></td></tr>
+    {% endif %}
+    {% for c in b.unmatched_claims %}
+    <tr class="bal-nopost" data-testid="balance-no-posting"><th scope="row">No posting found for the claimed {{ c.label }}{% if c.lag_words %}, {{ c.lag_words }}{% endif %}</th><td class="num">—</td>
+      <td><span class="chip chip-warn">Claim unresolved</span> <a href="{{ manual_href }}">Add a manual step</a></td></tr>
+    {% endfor %}
+    <tr class="bal-sum"><th scope="row">Ledger sum at {{ b.reported_day }}</th><td class="num">{{ b.ledger_sum }}</td><td></td></tr>
+    <tr class="bal-record"><th scope="row">Our cycle record, {{ b.reported_day }}</th><td class="num">{{ b.record }}</td><td>{{ b.reported_month_label }} cycle <span class="mono small">{{ b.record_evidence_ids | join(', ') }}</span></td></tr>
+    <tr class="bal-recon{{ ' bal-bad' if b.reconciled is sameas false }}{{ ' bal-ok' if b.reconciled }}" data-testid="balance-ledger-row">
+      <th scope="row">Ledger vs our record</th>
+      <td class="num">{{ b.ledger_diff }}</td>
+      <td>{{ b.ledger_status }}</td></tr>
+    {% for u in b.unreconciled_cycles if u.cycle_month != b.reported_month %}
+    <tr class="bal-recon bal-bad" data-testid="balance-ledger-row-cycle" data-cycle="{{ u.cycle_month }}">
+      <th scope="row">Ledger vs our record, {{ u.label }} cycle</th>
+      <td class="num">{{ u.diff }}</td>
+      <td>our records disagree: ledger {{ u.ledger_sum }}, our record {{ u.record }} <span class="mono small">{{ u.evidence_id }}</span></td></tr>
+    {% endfor %}
+    <tr class="bal-reported"><th scope="row">Reported</th><td class="num">{{ b.reported }}</td><td>as furnished for the {{ b.reported_month_label }} cycle <span class="mono small">{{ b.record_evidence_ids | join(', ') }}</span></td></tr>
+    <tr class="bal-diff{{ ' bal-differs' if b.balance_result == 'MISMATCH' }}" data-testid="balance-diff-row"><th scope="row">Reported vs our record</th><td class="num">{{ b.diff }}</td><td>{{ b.diff_status }}</td></tr>
+    </tbody>
+  </table>
+  {% if b.reconciled is sameas false %}
+  <p class="alert alert-error" data-testid="balance-disagree-note">The ledger and the cycle record disagree. The system never picks one; a supervisor decides.</p>
+  {% endif %}
+  {% endif %}
+
+  <table class="grid compact bal-table bal-pastdue" data-testid="balance-past-due">
+    <thead><tr><th scope="col">Amount past due</th><th scope="col" class="num">Amount</th><th scope="col">Source</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Reported</th><td class="num">{{ b.past_due.reported }}</td><td class="mono small">{{ b.past_due.evidence_ids | join(', ') }}</td></tr>
+      <tr><th scope="row">Our cycle record</th><td class="num">{{ b.past_due.record }}</td><td class="mono small">{{ b.past_due.evidence_ids | join(', ') }}</td></tr>
+      {% if not b.no_agreed_balance %}<tr class="bal-diff{{ ' bal-differs' if b.past_due.result == 'MISMATCH' }}"><th scope="row">Reported vs our record</th><td class="num">{{ b.past_due.diff }}</td><td>{{ b.past_due.status }}</td></tr>{% endif %}
+    </tbody>
+  </table>
+  {% if b.tolerance_note %}<p class="small muted" data-testid="balance-tolerance">{{ b.tolerance_note }}</p>{% endif %}
+</section>
+{% endmacro %}

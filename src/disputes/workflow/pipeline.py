@@ -84,6 +84,11 @@ class Deps:
     draft_narrative: Callable
     make_budget: Callable          # (cfg) -> CaseBudget
     sor: Any                       # SystemOfRecord for this tenant
+    # Batch 2 (R-60 / R-61): None = the real rules.status.check_status / rules.balance.check_balance.
+    check_status: Callable | None = None
+    check_balance: Callable | None = None
+    # G-b1: months named only in the letter (None = the real rules.evidence.letter_months).
+    letter_months: Callable | None = None
 
 
 def default_deps(sor, llm_client, cfg: Config) -> Deps:
@@ -172,6 +177,9 @@ class _Run:
     decision: Any = None
     comparisons: list = field(default_factory=list)
     decided_with: tuple = ()
+    months: list = field(default_factory=list)           # disputed months (R-08)
+    months_defaulted: bool = False                       # PM ruling 2026-12-08 (1): BALANCE-only default cycle
+    category_checks: tuple = ()                          # R-60 / R-61 CategoryCheck, computed once
 
     # -- persistence primitives (call inside a transaction)
     def event(self, event_type: str, payload: dict, *, actor_type=ActorType.SYSTEM, actor_id=SYSTEM,
@@ -381,6 +389,7 @@ def _run_steps(run: _Run) -> None:
         return
     if is_dataclass(classification) and hasattr(classification, "llm_suspicious"):   # R-14 flag on the record
         classification = replace(classification, llm_suspicious=bool(getattr(run.budget, "suspicious_flag", False)))
+    classification, rerouted_from = _route_v2(classification)
     run.classification = classification
     with run.conn.transaction():
         run.flush_model_calls("classify")
@@ -392,6 +401,11 @@ def _run_steps(run: _Run) -> None:
                                  "fraud_signal_sources": classification.fraud_signal_sources,
                                  "llm_confidence": classification.llm_confidence, "route": classification.route,
                                  "escalations": classification.escalations, "artifact": a_cls})
+        if rerouted_from is not None:
+            run.event("ROUTE_V2_APPLIED", {"rule_id": "R-07.V2", "classifier_route": rerouted_from,
+                                           "route": classification.route, "categories": classification.categories,
+                                           "why": "category set is non-empty and within PAYMENT_HISTORY, "
+                                                  "ACCOUNT_STATUS, BALANCE: investigated in one case (R-07 v2)"})
         run.move(S.CLASSIFIED, reason=str(classification.route))
     _link_repeat(run, received, classification)
     _block_step(run)
@@ -467,6 +481,8 @@ def _run_steps(run: _Run) -> None:
                     run.log_step("CLAIM_MAPPING", "MODEL", f"Map claim {c.claim_id} to evidence",
                                  "FOUND" if c.evidence_ids else "NOT_FOUND", evidence_ids=c.evidence_ids,
                                  detail=f"finding {c.finding or 'none'}" + (f": {c.reason}" if c.reason else ""))
+    run.step = "category_checks"
+    _category_checks(run, claims, evidence)
     run.step = "decide"
     decision = _decide(run, claims, evidence)
 
@@ -500,24 +516,52 @@ def _investigate(run: _Run, claims: list) -> list:
     """Disputed months, evidence and comparison (deterministic, R-08/R-09). Returns evidence."""
     d, deps = run.dispute, run.deps
     run.step = "evidence"
-    claim_months = {m for c in claims for m in (c.months or ())}
-    months = list(deps.disputed_months(d, claim_months))
-    if not months:
+    from disputes.rules import evidence as evidence_rules
+    # PM ruling 2026-12-08 (5): months in account-status / account-date claims ("opened in March 2019") do not widen
+    # the disputed months (R-08); R-60 compares the furnished dates in DATES_CHECK. Payment-history months still do.
+    claim_months = evidence_rules.widening_claim_months(claims)
+    date_claim_months = sorted({m for c in claims for m in (c.months or ())} - claim_months)
+    months = list(deps.disputed_months(d, claim_months))     # R-08: ACDV ∪ claim months (every category)
+    run.months = months
+    run.months_defaulted = False
+    # PM ruling 2026-12-08 (1): a BALANCE-only case naming no month uses the latest SoR cycle on or before the
+    # ACDV date received as the reported cycle (R-61); none such -> MONTHS_UNDETERMINED as before.
+    default_month = None
+    if not months and _balance_only(run):
+        from disputes.rules.balance import default_reported_month
+        acct = deps.sor.get_account(d.account_number) if d.account_number else None
+        default_month = default_reported_month((acct or {}).get("cycles") if isinstance(acct, dict) else None,
+                                               d.date_received)
+        if default_month:
+            months = [default_month]
+            run.months = months
+            run.months_defaulted = True
+    # G-b1: a payment-history month named only in the letter widens the payment-history comparison.
+    if _has_ph(run):
+        letter_only = sorted(set((deps.letter_months or evidence_rules.letter_months)(d)) - set(months))
+    else:
+        letter_only = []
+    compared = sorted(set(months) | set(letter_only)) if letter_only else months
+    if not compared:
         run.add_reasons([E.MONTHS_UNDETERMINED], "evidence")
-    evidence = list(deps.gather_evidence(d, deps.sor, months, run.now))
+    evidence = list(deps.gather_evidence(d, deps.sor, compared, run.now))
     run.step = "compare"
-    comparisons = list(deps.compare_months(months, evidence))
+    comparisons = list(deps.compare_months(compared, evidence))
     run.comparisons = comparisons
     with run.conn.transaction():
         a_ev = run.artifact(ArtifactKind.EVIDENCE, evidence)
         run.event("EVIDENCE_GATHERED", {
-            "rule_id": "R-08", "disputed_months": months, "claim_months": sorted(claim_months),
+            "rule_id": "R-08", "disputed_months": compared, "claim_months": sorted(claim_months),
+            "letter_only_months": letter_only, "letter_months_rule_id": "G-b1" if letter_only else None,
+            "date_claim_months_not_widened": date_claim_months,
+            "balance_default_month": default_month,
+            "balance_default_month_rule": "PM ruling 2026-12-08 (1)" if default_month else None,
             "items": [{"evidence_id": e.evidence_id, "kind": e.kind, "source": e.source, "sha256": e.sha256}
                       for e in evidence], "artifact": a_ev})
         a_cmp = run.artifact(ArtifactKind.COMPARISON, comparisons)
         run.event("MONTHS_COMPARED", {"rule_id": "R-09", "results": {c.month: str(c.result) for c in comparisons},
                                       "artifact": a_cmp})
-        _sor_steps(run, evidence, comparisons, months)
+        _sor_steps(run, evidence, comparisons, compared, payment_history=_has_ph(run))
         if E.MONTHS_UNDETERMINED in run.reasons:
             run.fields(escalation_reasons=[r.value for r in run.reasons])
     return evidence
@@ -545,8 +589,11 @@ def _intake_steps(run: _Run, intake, findings, too_many: bool) -> None:
                      detail=f"more than {run.cfg.max_attachments_per_case} attachments")
 
 
-def _sor_steps(run: _Run, evidence: list, comparisons: list, months: list) -> None:
-    """R-54: every system-of-record source consulted, with NOT_FOUND where a lookup returned nothing."""
+def _sor_steps(run: _Run, evidence: list, comparisons: list, months: list, *, payment_history: bool = True) -> None:
+    """R-54: every system-of-record source consulted, with NOT_FOUND where a lookup returned nothing.
+    PAYMENT_PROFILE is logged only when payment history is an investigated category (or the category is
+    unknown because classification was unavailable): the month comparison is still stored, and decide()
+    ignores it when PAYMENT_HISTORY is absent."""
     ids = {e.evidence_id: e for e in evidence}
     has_acct = "EV-ACCOUNT" in ids
     no_acct = "no account with this number in the system of record"
@@ -567,10 +614,11 @@ def _sor_steps(run: _Run, evidence: list, comparisons: list, months: list) -> No
         prof = "MISMATCH"
     else:
         prof = "MATCH"
-    run.log_step("PAYMENT_PROFILE", "SYSTEM_OF_RECORD", "Compare the reported payment rating with days past due",
-                 prof, evidence_ids=(["EV-PROFILE"] if "EV-PROFILE" in ids else [])
-                 + sorted({i for c in comparisons for i in (c.evidence_ids or ())}),
-                 detail="; ".join(f"{c.month} {c.result}" for c in comparisons) or "no months to compare")
+    if payment_history:
+        run.log_step("PAYMENT_PROFILE", "SYSTEM_OF_RECORD", "Compare the reported payment rating with days past due",
+                     prof, evidence_ids=(["EV-PROFILE"] if "EV-PROFILE" in ids else [])
+                     + sorted({i for c in comparisons for i in (c.evidence_ids or ())}),
+                     detail="; ".join(f"{c.month} {c.result}" for c in comparisons) or "no months to compare")
     for kind, stype, label in (("note", "NOTES_STRUCTURED", "structured notes"),
                                ("free_text_note", "NOTES_FREE_TEXT", "free-text notes")):
         found = sorted(e.evidence_id for e in evidence if e.kind == kind)
@@ -589,6 +637,177 @@ def _sor_steps(run: _Run, evidence: list, comparisons: list, months: list) -> No
                      "FOUND" if ok else "MISMATCH", evidence_ids=("EV-FURNISHING",),
                      detail=f"furnished to {len(to)} bureau(s): {', '.join(to)}"
                             + ("" if ok else f"; the requesting bureau {c.get('sending_cra')} is not among them"))
+
+
+# --------------------------------------------------------------------------- batch 2: R-07 v2, R-60, R-61
+_V2_REROUTABLE = ("ESCALATE_MULTI_ISSUE", "OUT_OF_SCOPE")
+
+
+def _route_v2(classification):
+    """R-07 v2 (roadmap §4b "Shared changes"): a category set that is non-empty and within {PAYMENT_HISTORY,
+    ACCOUNT_STATUS, BALANCE} is investigated in one case. The classifier may still apply v1 routing (several
+    categories -> MULTI_ISSUE, a single non-PH category -> OUT_OF_SCOPE); those two routes are lifted to
+    INVESTIGATE here, and only when there is no fraud signal and no other classification escalation. Fraud and
+    class-conflict routes are never changed. Returns (classification, original route or None). The change is
+    audited (ROUTE_V2_APPLIED). Since `agents.classify.route` applies R-07 v2 itself this is a guard only: it
+    changes nothing for the built-in classifier and acts only on an injected classifier (Deps.classify) that
+    still routes v1; it writes ROUTE_V2_APPLIED only when it actually changes a route."""
+    from disputes.domain import Category
+    from disputes.rules.categories import is_investigable
+    try:
+        route = Route(classification.route)
+        cats = frozenset(Category(c) for c in classification.categories)
+    except (ValueError, TypeError, AttributeError):
+        return classification, None
+    if route.value not in _V2_REROUTABLE or not is_dataclass(classification):
+        return classification, None
+    if Category.IDENTITY_FRAUD in cats or getattr(classification, "fraud_signal_sources", ()) or not is_investigable(cats):
+        return classification, None
+    if any(E(r) != E.MULTI_ISSUE for r in (classification.escalations or ())):
+        return classification, None
+    return replace(classification, route=Route.INVESTIGATE, escalations=()), route.value
+
+
+def _has_ph(run: _Run) -> bool:
+    """Payment history is investigated (or unknown: classification unavailable, so keep every PH step)."""
+    c = run.classification
+    if c is None:
+        return True
+    return any(str(x) == "PAYMENT_HISTORY" for x in (c.categories or ()))
+
+
+def _balance_only(run: _Run) -> bool:
+    """An INVESTIGATE route whose only category is BALANCE (PM ruling 2026-12-08 (1))."""
+    c = run.classification
+    if c is None or Route(c.route) != Route.INVESTIGATE:
+        return False
+    return {str(x) for x in (c.categories or ())} == {"BALANCE"}
+
+
+def _category_checks(run: _Run, claims: list, evidence: list) -> None:
+    """R-60 / R-61: run each investigated non-PH category's checker once, store the checks (artifact
+    CATEGORY_CHECKS, insert-only and versioned), audit them and log the R-54 steps. decide() consumes them."""
+    from disputes.domain import Category
+    from disputes.rules.categories import is_investigable
+    c = run.classification
+    if c is None:
+        return
+    cats = frozenset(Category(x) for x in c.categories)
+    if Route(c.route) != Route.INVESTIGATE or not is_investigable(cats):
+        return
+    todo = [x for x in (Category.ACCOUNT_STATUS, Category.BALANCE) if x in cats]
+    if not todo:
+        return
+    checks = []
+    for cat in todo:
+        if cat == Category.ACCOUNT_STATUS:
+            from disputes.rules import status as st
+            fn = run.deps.check_status or st.check_status
+            checks.append(fn(months=list(run.months), evidence=list(evidence), claims=list(claims)))
+        else:
+            from disputes.rules import balance as bal
+            fn = run.deps.check_balance or bal.check_balance
+            checks.append(fn(months=list(run.months), evidence=list(evidence), claims=list(claims),
+                             tolerance_cents=int(run.cfg.balance_tolerance_cents),
+                             payment_lag_days=int(run.cfg.payment_claim_lag_days),
+                             months_defaulted=bool(getattr(run, "months_defaulted", False))))
+    run.category_checks = tuple(checks)
+    from disputes.rules.outcome import RULES_VERSION
+    with run.conn.transaction():
+        a = run.artifact(ArtifactKind.CATEGORY_CHECKS, {
+            "rules_version": RULES_VERSION, "balance_tolerance_cents": int(run.cfg.balance_tolerance_cents),
+            "payment_claim_lag_days": int(run.cfg.payment_claim_lag_days),
+            "months_defaulted": bool(getattr(run, "months_defaulted", False)),
+            "disputed_months": list(run.months), "checks": list(checks)})
+        run.event("CATEGORY_CHECKED", {
+            "rule_ids": [("R-60" if str(k.category) == "ACCOUNT_STATUS" else "R-61") for k in checks],
+            "rules_version": RULES_VERSION, "categories": [k.category for k in checks],
+            "results": {str(k.category): {f"{r.field}@{r.cycle_month}": str(r.result) for r in k.rows} for k in checks},
+            "escalations": [{"category": k.category, "rule_id": f.rule_id, "reason": f.reason,
+                             "evidence_ids": f.evidence_ids} for k in checks for f in k.escalations],
+            "corrections": [x for k in checks for x in k.corrections],
+            "balance_tolerance_cents": int(run.cfg.balance_tolerance_cents),
+            "payment_claim_lag_days": int(run.cfg.payment_claim_lag_days), "artifact": a})
+        for k in checks:
+            if str(k.category) == "ACCOUNT_STATUS":
+                _status_steps(run, k, evidence)
+            else:
+                _balance_steps(run, k)
+
+
+def _row_words(rows: list[dict]) -> str:
+    return "; ".join(f"{r.get('label')} ({r.get('cycle_label')}): reported {r.get('reported')}, our record "
+                     f"{r.get('record')}, {str(r.get('result_words') or '').lower()}" for r in rows)
+
+
+def _status_steps(run: _Run, k, evidence: list) -> None:
+    """R-54 / AC-60.5: STATUS_HISTORY, REPORTED_STATUS, DATES_CHECK (stage note r60-status hook 5)."""
+    rule_ids = {f.rule_id for f in k.escalations}
+    acct = next((e for e in evidence if e.evidence_id == "EV-ACCOUNT"), None)
+    content = (acct.content or {}) if acct is not None and isinstance(acct.content, dict) else {}
+    hist = content.get("status_history")
+    if acct is None:
+        res, det = "NOT_FOUND", "no account with this number in the system of record"
+    elif "R-60.HISTORY_CONFLICT" in rule_ids:
+        res, det = "CONFLICT", "two status history entries on one date with different statuses (R-60.HISTORY_CONFLICT)"
+    elif isinstance(hist, list) and hist:
+        res, det = "FOUND", f"{len(hist)} status history entr{'y' if len(hist) == 1 else 'ies'}"
+    else:
+        res, det = "NOT_FOUND", "no status history for this account"
+    run.log_step("STATUS_HISTORY", "SYSTEM_OF_RECORD", "Read the account's status history", res,
+                 evidence_ids=("EV-ACCOUNT",) if acct is not None else (), detail=det)
+    view = k.view or {}
+    vrows = list(view.get("rows") or []) + list(view.get("other_rows") or [])
+    st_rows = [r for r in k.rows if r.field == "account_status"]
+    results = {str(r.result) for r in st_rows}
+    res = ("UNAVAILABLE" if not st_rows or "NO_DATA" in results else "MISMATCH" if "MISMATCH" in results else "MATCH")
+    words = _row_words([r for r in vrows if r.get("field") == "account_status"])
+    run.log_step("REPORTED_STATUS", "SYSTEM_OF_RECORD", "Compare the furnished status with our status as of each cycle",
+                 res, evidence_ids=sorted({i for r in st_rows for i in r.evidence_ids}),
+                 detail=((words + ". ") if words else "")
+                 + ("Escalated: policy-heavy status (R-60.POLICY_STATUS). " if "R-60.POLICY_STATUS" in rule_ids else "")
+                 + ("Policy event in the disputed period (R-60.POLICY_EVENT). " if "R-60.POLICY_EVENT" in rule_ids else "")
+                 + "The compliance condition code is a placeholder and is not compared.")
+    d_rows = [r for r in k.rows if r.field != "account_status"]
+    results = {str(r.result) for r in d_rows}
+    res = ("CONFLICT" if "R-60.DOFD_MISMATCH" in rule_ids else
+           "UNAVAILABLE" if not d_rows or "NO_DATA" in results else "MISMATCH" if "MISMATCH" in results else "MATCH")
+    words = _row_words([r for r in vrows if r.get("field") != "account_status" and r.get("result") != "MATCH"])
+    run.log_step("DATES_CHECK", "SYSTEM_OF_RECORD", "Compare the furnished dates opened, closed, first delinquency and paid",
+                 res, evidence_ids=sorted({i for r in d_rows for i in r.evidence_ids}),
+                 detail=(words or f"{len(d_rows)} date value(s) compared, all matching")
+                 + (". The date of first delinquency is never changed by the system (R-60.DOFD_MISMATCH)"
+                    if "R-60.DOFD_MISMATCH" in rule_ids else ""))
+
+
+_BAL_UNAVAILABLE = ("R-61.EVIDENCE_MISSING", "R-61.NO_AGREED_BALANCE", "R-61.LEDGER_INCOMPLETE", "R-61.LEDGER_MALFORMED")
+_BAL_CONFLICT = ("R-61.LEDGER_UNRECONCILED", "R-61.CYCLE_CONFLICT")
+
+
+def _balance_steps(run: _Run, k) -> None:
+    """R-54 / AC-61.5: BALANCE_RECON (LEDGER_WINDOW is logged with the shared SoR steps)."""
+    rule_ids = {f.rule_id for f in k.escalations}
+    results = {str(r.result) for r in k.rows}
+    if rule_ids & set(_BAL_UNAVAILABLE):
+        res = "UNAVAILABLE"
+    elif rule_ids & set(_BAL_CONFLICT):
+        res = "CONFLICT"
+    elif "MISMATCH" in results:
+        res = "MISMATCH"
+    elif "NO_DATA" in results or not k.rows:
+        res = "UNAVAILABLE"
+    else:
+        res = "MATCH"
+    view = k.view or {}
+    ev = {i for r in k.rows for i in r.evidence_ids} | {i for f in k.escalations for i in f.evidence_ids}
+    ev |= {i for p in view.get("postings") or () for i in p.get("evidence_ids") or ()}
+    rules = sorted(rule_ids)
+    lag = (f" Claimed payments are matched to postings within {view.get('payment_lag_days')} days (placeholder)."
+           if view.get("claims") else "")
+    run.log_step("BALANCE_RECON", "SYSTEM_OF_RECORD",
+                 "Reconcile the ledger to our cycle balance and compare the reported balance and amount past due",
+                 res, evidence_ids=sorted(ev),
+                 detail=str(view.get("headline") or "") + lag + (f" Rules: {', '.join(rules)}." if rules else ""))
 
 
 NARRATIVE_MIN_WORDS = 25
@@ -621,9 +840,10 @@ def _decide(run: _Run, claims: list, evidence: list):
     _recheck_suspicion(run)
     upstream = tuple(r for r in run.reasons)
     budget = getattr(run, "budget", None)
+    extra = {"category_checks": run.category_checks} if run.category_checks else {}
     decision = run.deps.decide(classification=run.classification, comparisons=run.comparisons,
                                evidence=evidence, claims=claims, upstream_escalations=upstream,
-                               llm_note_flag=bool(getattr(budget, "note_conflict", False)))
+                               llm_note_flag=bool(getattr(budget, "note_conflict", False)), **extra)
     run.decision = decision
     run.decided_with = upstream
     run.add_reasons(decision.escalation_reasons, "decide")

@@ -29,11 +29,58 @@ MIN_REASON = 10
 BANNER = "DEMO · Synthetic data only · Not connected to e-OSCAR or any credit bureau · Never enter real personal information"
 # R-51: every channel name ends "(not sent)"; the SoR row is an instruction for the client's team.
 CHANNEL_LABELS = {"ACDV_RESPONSE": "In the dispute response package (not sent)",
-                  "AUD_STUB": "Correction record AUD, placeholder (not sent)",
+                  "AUD_STUB": "Correction record, placeholder code AUD (not sent)",   # UX review PR #51 item 9
                   "SOR_UPDATE_INSTRUCTION": "Update instruction for your team (not sent)"}
 STATE_LABELS = {"GENERATED": "Generated", "CONFIRMED_NEXT_CYCLE": "Confirmed next cycle",
                 "MISMATCH_NEXT_CYCLE": "Differs next cycle", "CANCELLED": "Cancelled"}
-FIELD_LABELS = {"payment_rating": "payment rating", "account": "account"}
+FIELD_LABELS = {"payment_rating": "payment rating", "account": "account",
+                # batch 2 (R-60 / R-61): field names as in the furnishing record
+                "account_status": "account status", "date_opened": "date opened", "date_closed": "date closed",
+                "date_paid": "date paid", "dofd": "date of first delinquency",
+                "current_balance": "current balance", "amount_past_due": "amount past due"}
+# Which investigated category a corrected field belongs to (UX-MC.4: corrections grouped by category).
+FIELD_CATEGORY = {"payment_rating": "PAYMENT_HISTORY", "account_status": "ACCOUNT_STATUS",
+                  "date_opened": "ACCOUNT_STATUS", "date_closed": "ACCOUNT_STATUS", "date_paid": "ACCOUNT_STATUS",
+                  "dofd": "ACCOUNT_STATUS", "current_balance": "BALANCE", "amount_past_due": "BALANCE"}
+STATUS_FIELDS = ("account_status", "date_opened", "date_closed", "date_paid", "dofd")
+DATE_FIELDS = ("date_opened", "date_closed", "date_paid", "dofd")
+MONEY_FIELDS = ("current_balance", "amount_past_due")
+_MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+
+def value_words(field: str | None, v) -> str:
+    """A corrected or reported value in plain words, by field: a placeholder status label, a date as
+    '14 Aug 2026', a blank date as 'blank', integer cents as '$5,589.00'. Payment ratings are worded by
+    rating_labels.rating_words (UXF-5); anything unreadable is shown as it is."""
+    f = field or "payment_rating"
+    if f == "payment_rating":
+        from disputes.rating_labels import rating_words
+        return rating_words(v)
+    if f in DATE_FIELDS:
+        if v is None or v == "":
+            return "blank"
+        try:
+            d = date.fromisoformat(str(v))
+            return f"{d.day} {_MON[d.month - 1]} {d.year}"
+        except ValueError:
+            return str(v)
+    if f in MONEY_FIELDS:
+        if v is None or v == "":
+            return "—"
+        try:
+            from disputes.rules.balance import money
+            return money(int(str(v)))
+        except ValueError:
+            return str(v)
+    if f == "account_status":
+        if v is None or v == "":
+            return "—"
+        try:
+            ent = {e["code"]: e for e in reference.load("account_status_map")["entries"] if e.get("kind") == "STATUS"}
+        except Exception:  # noqa: BLE001 - words are display only; fall back to the code
+            ent = {}
+        return ent.get(v, {}).get("label") or str(v)
+    return "—" if v is None or v == "" else str(v)
 FURNISHING_MISSING = "Other bureaus unknown: furnishing record missing"
 
 
@@ -122,7 +169,9 @@ def create_for_package(conn, *, case: dict, pkg: dict, evidence: list[dict], act
                      payload={"package_version": ver, "corrected_cras": [case.get("cra")], "warning": FURNISHING_MISSING})
     sor = {"furnishing_missing": missing,"synthetic": True, "heading": "Instruction for your team (not sent)", "account_last4": acct[-4:],
            "what": ("Close and stop reporting the account" if outcome == "DELETE"
-                    else "; ".join(f"{c['month']} {FIELD_LABELS.get(c['field'], c['field'])}: {c['from']} to {c['to']}"
+                    else "; ".join(f"{c['month']} {FIELD_LABELS.get(c['field'], c['field'])}: "
+                                   + (f"{c['from']} to {c['to']}" if c['field'] == "payment_rating" else
+                                      f"{value_words(c['field'], c['from'])} to {value_words(c['field'], c['to'])}")
                                    for c in changes)),
            "months": months, "effective_cycle": cycle, "expected_file_date": expected.isoformat(),
            "cras": furnished_to(evidence, case.get("cra"))}

@@ -32,10 +32,10 @@ WINDOW_MONTHS = 2
 SOR_SOURCE = "mock_sor"
 ACDV_SOURCE = "acdv"
 _ACCOUNT_EXCLUDE = {"cycles", "notes", "free_text_notes", "transactions"}
-_CONSUMER_EXCLUDE = {"ssn", "dob"}
+_CONSUMER_EXCLUDE = {"ssn", "dob", "address"}   # address: R-62 compares it, never stores it as evidence
 
 __all__ = ["disputed_months", "gather_evidence", "window_months", "shift_month", "valid_month",
-           "make_evidence", "SystemOfRecord"]
+           "make_evidence", "letter_months", "widening_claim_months", "SystemOfRecord"]
 
 
 def valid_month(m) -> bool:
@@ -64,6 +64,56 @@ def disputed_months(dispute: Dispute, claim_months: set[str]) -> list[str]:
     for m in tuple(dispute.disputed_months or ()) + tuple(claim_months or ()):
         if isinstance(m, str) and m.strip():
             out.add(m.strip())
+    return sorted(out)
+
+
+# G-b1 (PM ruling 2026-12-08): a payment-history month named only in the letter widens the comparison window.
+# A sentence counts when it names a month AND carries a payment-timing cue; sentences about account dates
+# (opened, closed, first delinquency, charge-off, settlement) or the balance are left to R-60 / R-61, which
+# compare the cycles of the ACDV and claim months. A letter's date line has no cue and is never swept.
+_PH_CUE = re.compile(r"\blate\b|past due|on time|\bpaid\b|\bpayments?\b|\bbehind\b|\bdelinquen|days late|"
+                     r"due date|\bmissed\b", re.I)
+_NOT_PH = re.compile(r"\bopened\b|\bclosed\b|first delinquen|\bdofd\b|charged? off|\bsettle|\bbalance\b|"
+                     r"\bowe\b|transferred|\bsold\b|paid (it )?(off|in full)", re.I)
+
+
+# PM ruling 2026-12-08 (5): a date inside an account-status or account-date claim ("I opened this account in March
+# 2019", "settled on 2 Sep 2025") names when an account event happened, not a disputed reporting month. Such a claim
+# does not widen the disputed months (R-08); R-60 compares the furnished dates in DATES_CHECK instead. Claims of any
+# other type (payment events, amounts, agreements) still widen, and G-b1 letter months are unchanged.
+_STATUS_DATE_TYPES = frozenset({"ACCOUNT_STATUS", "DATE"})
+_STATUS_DATE_CUE = re.compile(r"\bopen(ed|ing)?\b|\bclos(ed|ing)\b|first delinquen|\bdofd\b|charged?[\s-]off|\bsettle|"
+                              r"transferred|\bsold\b|paid (it |this |the |my )?(account |loan |card )?(off|in full)|"
+                              r"date (opened|closed|paid)|\bstatus\b|bankrupt", re.I)
+
+
+def widening_claim_months(claims) -> set[str]:
+    """Months from claims that widen the disputed months (R-08). Pure; claim text is regex-matched as data only."""
+    out: set[str] = set()
+    for c in claims or ():
+        ms = tuple(getattr(c, "months", None) or ())
+        if not ms:
+            continue
+        text = f"{getattr(c, 'quote', '') or ''} {getattr(c, 'text', '') or ''}"
+        if getattr(c, "claim_type", None) in _STATUS_DATE_TYPES and _STATUS_DATE_CUE.search(text):
+            continue
+        out.update(ms)
+    return out
+
+
+def letter_months(dispute: Dispute) -> list[str]:
+    """Months (YYYY-MM, sorted) named in a payment-timing sentence of any attachment's text (the consumer's
+    letter and documents). Pure and deterministic; reads text as data only. The caller adds these to the
+    payment-history comparison months (G-b1); a month with no SoR cycle then compares NO_DATA ->
+    EVIDENCE_MISSING (R-10), which only ever adds an escalation."""
+    from disputes.agents.text import parse_months, sentences
+    out: set[str] = set()
+    for a in dispute.attachments or ():
+        text = a.extracted_text or ""
+        for s, e, _ in sentences(text):
+            u = text[s:e]
+            if _PH_CUE.search(u) and not _NOT_PH.search(u):
+                out.update(m for m in parse_months(u) if valid_month(m))
     return sorted(out)
 
 

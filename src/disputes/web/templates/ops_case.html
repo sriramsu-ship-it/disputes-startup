@@ -1,4 +1,6 @@
 {% extends "base.html" %}
+{% from "_status_section.html" import status_section %}
+{% from "_balance_section.html" import balance_section %}
 {% block title %}{{ case.case_id }}{% endblock %}
 {% block mainclass %}case-main{% endblock %}
 {% block content %}
@@ -42,14 +44,27 @@
   {% include "_block_banner.html" %}
   {% include "_alert_banner.html" %}
   {% include "_investigation.html" %}
+  {% if mc %}
+  <section class="panel mc-strip" id="compared" aria-labelledby="mc-h" data-testid="mc-strip">
+    <h2 id="mc-h">What was compared</h2>
+    <table class="grid mc-table">
+      <thead><tr><th scope="col">Category</th><th scope="col">Summary</th><th scope="col">Result</th></tr></thead>
+      <tbody>{% for r in mc.rows %}
+      <tr data-testid="mc-row" data-category="{{ r.category }}"><th scope="row"><a href="#{{ r.anchor }}">{{ r.name }}</a></th><td>{{ r.summary }}</td>
+        <td><span class="chip {{ r.chip }}" data-testid="mc-chip">{{ r.words }}</span></td></tr>
+      {% endfor %}</tbody>
+    </table>
+  </section>
+  {% endif %}
 
   <section class="panel" id="flags">
     <h2>Why the system proposed this</h2>
+    {% if verdict %}<p class="mc-verdict" data-testid="mc-verdict"{% if verdict.category %} data-category="{{ verdict.category }}"{% endif %}>{{ verdict.text }}{% for r in verdict.rule_ids[:2] %} <code>{{ r }}</code>{% endfor %}</p>{% endif %}
     <dl class="kv">
       <dt>Proposed outcome</dt><dd>{{ label('outcome', decision.outcome or case.proposed_outcome) }}{% if decision.rules_version %} <span class="muted">(rules {{ decision.rules_version }})</span>{% endif %}</dd>
       <dt>Suspicious content</dt><dd><span class="chip {{ 'chip-warn' if case.suspicion_level == 'HIGH' else 'chip-soft' }}">{{ case.suspicion_level | lower | capitalize }}</span>
         {% if case.suspicion_level == 'HIGH' %}<span class="muted">A second supervisor approval is required (R-19). The flag cannot change the outcome.</span>{% endif %}</dd>
-      <dt>Categories</dt><dd>{{ (case.categories or []) | join(', ') or '—' }}</dd>
+      <dt>Categories</dt><dd data-testid="case-categories">{{ categories_words or '—' }}</dd>
     </dl>
     {% if outcome_firings %}
     <h3>Rules behind the proposal</h3>
@@ -60,7 +75,7 @@
     <ul class="escalations" data-testid="escalations">
       {% for e in escalations %}
       <li><span class="chip {{ 'chip-fraud' if e.reason == 'ID_FRAUD_SUSPECTED' else 'chip-warn' }}">{{ e.reason }}</span>
-        {% if e.firings %}{% for f in e.firings %}<code>{{ f.rule_id }}</code> v{{ f.rule_version }}{% for ev in f.evidence_ids %} <a href="#ev-{{ ev }}" class="evref">{{ ev }}</a>{% endfor %}{% if f.detail %} <span class="muted">{{ f.detail | plain }}</span>{% endif %}{% endfor %}
+        {% if e.firings %}{% for f in e.firings %}{% if not loop.first %}<br>{% endif %}<code>{{ f.rule_id }}</code> v{{ f.rule_version }}{% for ev in f.evidence_ids %} <a href="#ev-{{ ev }}" class="evref">{{ ev }}</a>{% endfor %}{% if f.detail %} <span class="muted">{{ f.detail | plain }}</span>{% endif %}{% endfor %}
         {% else %}<span class="muted">raised at {{ e.origin }}</span>{% endif %}</li>
       {% endfor %}
     </ul>
@@ -109,8 +124,7 @@
     </div>
   </section>
 
-  <section class="panel" id="months">
-    <h2>Month by month</h2>
+  {% macro month_table() %}
     {% if comparison %}
     <table class="grid" data-testid="comparison">
       <thead><tr><th scope="col">Month</th><th scope="col" class="num">Days past due</th><th scope="col">Expected rating</th><th scope="col">Reported rating</th><th scope="col">Result</th><th scope="col">Evidence</th></tr></thead>
@@ -121,7 +135,24 @@
       {% endfor %}</tbody>
     </table>
     {% else %}<p class="muted">No comparison was produced (the case did not reach investigation, or months were undetermined).</p>{% endif %}
+  {% endmacro %}
+  {% if mc %}
+  {% for r in mc.rows %}
+  <details class="panel mc-cat" id="{{ r.anchor }}" data-testid="mc-section" data-category="{{ r.category }}"{% if r.open %} open{% endif %}>
+    <summary><span class="mc-cat-name">{{ r.name }}</span> <span class="mc-cat-sum">{{ r.summary }}</span> <span class="chip {{ r.chip }}">{{ r.words }}</span></summary>
+    {% if r.category == 'PAYMENT_HISTORY' %}
+    <section class="mc-inner" id="months" aria-label="Month by month">{{ month_table() }}</section>
+    {% elif r.category == 'ACCOUNT_STATUS' and mc.status %}{{ status_section(mc.status) }}
+    {% elif r.category == 'BALANCE' and mc.balance %}{{ balance_section(mc.balance) }}
+    {% else %}<p class="muted">This category was not compared; a person must check it.</p>{% endif %}
+  </details>
+  {% endfor %}
+  {% else %}
+  <section class="panel" id="months">
+    <h2>Month by month</h2>
+    {{ month_table() }}
   </section>
+  {% endif %}
 
   <section class="panel" id="claims">
     <h2>Claims and findings</h2>
@@ -202,7 +233,7 @@
   <dl class="kv tight">
     <dt>Proposal</dt><dd>{{ label('outcome', proposal.outcome) if proposal.outcome else 'None (escalated)' }}</dd>
     <dt>Working decision</dt><dd data-testid="working-outcome">{{ label('outcome', working.outcome) if working.outcome else 'Not chosen' }}{% if departs %} <span class="chip chip-human">changed by reviewer</span>{% endif %}</dd>
-    {% if working.corrections %}<dt>Corrections</dt><dd>{% for c in working.corrections %}{{ month_words(c.month) }}: {{ rating_words(c.reported) }} → {{ rating_words(c.corrected) }}<br>{% endfor %}</dd>{% endif %}
+    {% if working.corrections %}<dt>Corrections</dt><dd data-testid="working-corrections">{% for g in working_groups %}<span class="mc-corr-cat">{{ g.name }}</span><br>{% for l in g.lines %}{{ l }}<br>{% endfor %}{% endfor %}</dd>{% endif %}
   </dl>
   {% if corr %}<p class="tally" data-testid="corrections-tally"><a href="#corrections">{{ corr.heading }}</a></p>{% endif %}
   <p class="tally" data-testid="decision-tally"><a href="#investigation">Required for {{ inv.category }}: {{ inv.required_recorded }} of {{ inv.required_total }} recorded</a></p>
@@ -290,10 +321,11 @@
       <select id="ed-outcome" name="outcome">
         {% for o in ('VERIFIED_AS_REPORTED','MODIFY','DELETE') %}<option value="{{ o }}" {% if working.outcome == o %}selected{% endif %}>{{ label('outcome', o) }}</option>{% endfor %}
       </select>
-      <fieldset><legend>Corrected payment ratings (Modify only)</legend>
+      <fieldset><legend>Corrected fields (Modify only)</legend>
         {% set rows = working.corrections + [{}] %}
         {% for c in rows %}
         <div class="corr-row">
+          {% if c.field and c.field != 'payment_rating' %}<input type="hidden" name="corr_field_{{ loop.index }}" value="{{ c.field }}"><span class="small muted">{{ c.field | replace('_', ' ') }}</span>{% endif %}
           <input name="corr_month_{{ loop.index }}" placeholder="YYYY-MM" value="{{ c.month or '' }}" aria-label="Month {{ loop.index }}">
           <input name="corr_reported_{{ loop.index }}" placeholder="reported" value="{{ c.reported or '' }}" aria-label="Reported rating {{ loop.index }}">
           <input name="corr_corrected_{{ loop.index }}" placeholder="corrected" value="{{ c.corrected or '' }}" aria-label="Corrected rating {{ loop.index }}">

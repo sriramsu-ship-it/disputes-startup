@@ -232,16 +232,25 @@ def add_note(conn, *, tenant_id: str, case_id: str, actor: Actor, text: str,
 
 
 # ---------------------------------------------------------------- EDIT
+# Batch 2: fields a MODIFY may correct (furnishing-record names). DOFD is never corrected by the system or
+# through this form (R-60 rule 3); a reviewer who disagrees escalates. A date may be corrected to blank ("").
+CORRECTABLE_FIELDS = ("payment_rating", "account_status", "date_opened", "date_closed", "date_paid",
+                      "current_balance", "amount_past_due")
+BLANKABLE_FIELDS = ("date_opened", "date_closed", "date_paid")
+
+
 def _clean_corrections(corrections) -> list[dict]:
     out = []
     for i, c in enumerate(corrections or []):
         month, corrected = str(c.get("month") or "").strip(), str(c.get("corrected") or "").strip()
         if not _MONTH.match(month):
             raise ActionError(f"correction {i + 1}: month must be YYYY-MM", field="corrections")
-        if not corrected:
+        fld = str(c.get("field") or "payment_rating")
+        if fld not in CORRECTABLE_FIELDS:
+            raise ActionError(f"correction {i + 1}: {fld} cannot be corrected here", field="corrections")
+        if not corrected and fld not in BLANKABLE_FIELDS:
             raise ActionError(f"correction {i + 1}: corrected value is required", field="corrections")
-        out.append({"month": month, "field": c.get("field") or "payment_rating",
-                    "reported": c.get("reported"), "corrected": corrected})
+        out.append({"month": month, "field": fld, "reported": c.get("reported"), "corrected": corrected})
     return out
 
 

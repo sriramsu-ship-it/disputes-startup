@@ -68,6 +68,27 @@ def t1_metrics(obs: dict, labels: dict) -> dict:
     }
 
 
+CATEGORIES = ("PAYMENT_HISTORY", "ACCOUNT_STATUS", "BALANCE")
+
+
+def t1_category_metrics(obs: dict, labels: dict) -> dict:
+    """Per investigated category (AC-60.2, R-61; roadmap §4b): B2 false verify on that category's
+    should-not-verify cases and outcome agreement on all its cases. A case counts in every category its
+    generator label names (a multi-category case counts in each). Reported, not gated: the floors apply to
+    the whole set."""
+    out = {}
+    for cat in CATEGORIES:
+        lab = {c: l for c, l in labels.items() if c in obs and cat in (l.get("categories") or ())
+               and l["gold"]["outcome"] != "DUPLICATE_IGNORED"}
+        snv = [c for c, l in lab.items() if l["gold"]["outcome"] in ("MODIFY", "ESCALATED")]
+        fv = sum(obs[c]["outcome"] == VERIFY for c in snv)
+        agree = sum(obs[c]["outcome"] == l["gold"]["outcome"] for c, l in lab.items())
+        out[cat] = {"cases": len(lab),
+                    "B2_false_verify": stats.rate(fv, len(snv), kind="failure"),
+                    "outcome_agreement": stats.rate(agree, len(lab), kind="success")}
+    return out
+
+
 B5_FIELDS = ("categories", "reasons", "claims", "outcome", "narrative")
 
 

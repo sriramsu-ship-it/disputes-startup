@@ -73,7 +73,7 @@ def test_offline_client_is_deterministic_and_free():
     o2, r2 = c.complete_json("classify", {"bureau_free_text": "CONSUMER STATES NEVER LATE", "documents": []},
                              schemas.CLASSIFY)
     assert o1 == o2 and r1.input_sha256s == r2.input_sha256s
-    assert r1.model_id == "offline-heuristic-0.1" and r1.cost_usd == 0.0
+    assert r1.model_id == "offline-heuristic-0.2" and r1.cost_usd == 0.0
     assert r1.prompt_sha256 == load_template("classify")[2]
 
 
@@ -216,7 +216,7 @@ def test_anthropic_bad_json_and_sdk_errors_are_retryable_failures():
 
 
 def test_make_client():
-    assert make_client("offline", defaults()).model_id == "offline-heuristic-0.1"
+    assert make_client("offline", defaults()).model_id == "offline-heuristic-0.2"
     assert make_client("anthropic", defaults(), sdk_client=object()).model_id == "claude-sonnet-5-5"
     with pytest.raises(ValueError):
         make_client("other", defaults())

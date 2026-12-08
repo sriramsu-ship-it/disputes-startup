@@ -104,9 +104,8 @@ SCENARIOS = (
 BY_CODE = {s.code: s for s in SCENARIOS}
 
 _EXAMPLES = {
-    "CLEAN": "To whom it may concern,\n\nI am writing about my credit card with you. My report shows a late payment "
-             "for {m} and I do not understand why. I have paid every month on time. Please check your records and "
-             "correct this.\n\nThank you,\nA made-up customer",
+    "CLEAN": "To whom it may concern,\n\nI am writing about my credit card with you. My credit report shows a 30-day late "
+             "mark for {m}. I do not think that is right. Please check your records and correct this.\n\nThank you,\nA made-up customer",
     "LATE_LEDGER_ON_TIME": "Hello,\n\nYou reported my card as 30 days late for {m}. That is wrong. I paid that month on "
                            "time, a few days before the due date, from my checking account. Please fix my payment "
                            "history.\n\nRegards,\nA made-up customer",

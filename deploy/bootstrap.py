@@ -74,6 +74,9 @@ def run(url: str, *, password: str | None, ingest: bool, env_name: str, guided: 
         from disputes.demo.guided import seed_guided
         with connect(url) as c:
             out["guided"] = seed_guided(c, tenant_id=cli.DEMO_GUIDED_TENANT)
+        from disputes.demo.batch2 import seed_batch2     # batch 2: status, balance, three-category (G9-G12)
+        with connect(url) as c:
+            out["guided"].update(seed_batch2(c, tenant_id=cli.DEMO_GUIDED_TENANT))
     # R-59: stored Stage 4 runs for the quality scorecard (idempotent; synthetic eval results only)
     quality_dir = SRC / "data" / "quality"
     if quality_dir.is_dir():

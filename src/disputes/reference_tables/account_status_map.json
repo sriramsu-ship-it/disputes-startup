@@ -1,0 +1,20 @@
+{
+  "table_id": "account_status_map",
+  "table_version": "0.1.0",
+  "verified": false,
+  "synthetic_placeholder": true,
+  "source": "NONE - written by the developer on 2026-12-08 from PRD roadmap-2026-12 §4b R-60 requirement 1 (the eight placeholder statuses) and requirement 3 (which status changes are policy-heavy). These are NOT Metro 2 account status codes and carry no Metro 2 meaning; not reviewed by a practitioner or counsel (U6, U20).",
+  "source_note": "R-60: account status values used by the synthetic system of record, the furnished (reported) cycle values and the status timeline. `label` is the plain word shown in the UI and export. `policy_heavy` marks statuses whose reporting is a policy decision (R-60 rule 3): a status MISMATCH where either side is policy-heavy is escalated, never corrected. `event_on_entry` = a change INTO this status inside the disputed period is a policy event (EVIDENCE_CONFLICT). `event_from` = a change into this status from one of the listed statuses inside the disputed period is a policy event (charged off then paid). `band` is the timeline colour class (neutral, amber, outline, red). Entries of kind NOTE are structured-note types that are always a policy event (any bankruptcy or settlement note).",
+  "entries": [
+    {"kind": "STATUS", "code": "CURRENT", "label": "Current", "policy_heavy": false, "event_on_entry": false, "event_from": [], "band": "neutral"},
+    {"kind": "STATUS", "code": "DELINQUENT", "label": "Delinquent", "policy_heavy": false, "event_on_entry": false, "event_from": [], "band": "amber"},
+    {"kind": "STATUS", "code": "CLOSED_BY_CONSUMER", "label": "Closed by consumer", "policy_heavy": false, "event_on_entry": false, "event_from": [], "band": "outline"},
+    {"kind": "STATUS", "code": "CLOSED_BY_GRANTOR", "label": "Closed by lender", "policy_heavy": false, "event_on_entry": false, "event_from": [], "band": "outline"},
+    {"kind": "STATUS", "code": "PAID_IN_FULL", "label": "Paid in full", "policy_heavy": false, "event_on_entry": false, "event_from": ["CHARGED_OFF"], "band": "outline"},
+    {"kind": "STATUS", "code": "SETTLED", "label": "Settled", "policy_heavy": true, "event_on_entry": true, "event_from": [], "band": "outline"},
+    {"kind": "STATUS", "code": "CHARGED_OFF", "label": "Charged off", "policy_heavy": true, "event_on_entry": false, "event_from": [], "band": "red"},
+    {"kind": "STATUS", "code": "TRANSFERRED_OR_SOLD", "label": "Transferred or sold", "policy_heavy": true, "event_on_entry": true, "event_from": [], "band": "outline"},
+    {"kind": "NOTE", "code": "BANKRUPTCY", "label": "Bankruptcy note", "policy_heavy": true},
+    {"kind": "NOTE", "code": "SETTLEMENT", "label": "Settlement note", "policy_heavy": true}
+  ]
+}

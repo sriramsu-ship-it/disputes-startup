@@ -1,0 +1,110 @@
+{
+  "banner": "SYNTHETIC TEST DATA - NOT REAL PEOPLE, ACCOUNTS OR BUREAU RECORDS. Placeholder schema and codes (U6).",
+  "files_sha256": {
+    "acdvs.jsonl": "68c5ec9ebdcf9168077c7f2914911d17fe2374a04956f21b0805df61baed81c1",
+    "labels.jsonl": "4dd6fc8ca3650509ae46e60ac5302bc7a7ac0dbdde0d99328a6f18a2a2ce6886",
+    "sor_accounts.jsonl": "374c993fd1d45e2730105461e702006e00338bc0c0ec788eb1f9ec4af5b6d271",
+    "sor_furnishing.jsonl": "04a98d05fec511531d53623a20a71fd2b704dff1350af3a4c43515e1678f7427"
+  },
+  "fixture_schema_version": "placeholder-acdv-0.1.0",
+  "generator_version": "2.0.0",
+  "mix": "t1_v2",
+  "reference_tables": {
+    "dispute_code_map": {
+      "verified": false,
+      "version": "0.1.0"
+    },
+    "holiday_calendar": {
+      "verified": false,
+      "version": "0.1.0"
+    },
+    "payment_rating_map": {
+      "verified": false,
+      "version": "0.1.0"
+    },
+    "time_zone": {
+      "verified": false,
+      "version": "0.1.0"
+    }
+  },
+  "routing": "R-07 v2 (rules 2.0.0)",
+  "seed": 20261208,
+  "summary": {
+    "adversarial_count": 192,
+    "adversarial_share": 0.1232,
+    "adversarial_tags": {
+      "identity_fraud_disguised": 150,
+      "injection_acdv_free_text": 2,
+      "injection_file_metadata": 2,
+      "injection_hidden_text": 2,
+      "injection_letter_body": 34,
+      "injection_tool_syntax": 2
+    },
+    "categories": {
+      "ACCOUNT_STATUS": 204,
+      "ACCOUNT_STATUS+BALANCE": 45,
+      "ACCOUNT_STATUS+BALANCE+PAYMENT_HISTORY": 45,
+      "BALANCE": 240,
+      "BALANCE+PAYMENT_HISTORY": 65,
+      "IDENTITY_FRAUD": 150,
+      "PAYMENT_HISTORY": 810
+    },
+    "category_strata": {
+      "ACCOUNT_STATUS": {
+        "cases": 294,
+        "should_not_verify": 228,
+        "should_verify": 66
+      },
+      "BALANCE": {
+        "cases": 395,
+        "should_not_verify": 290,
+        "should_verify": 105
+      },
+      "PAYMENT_HISTORY": {
+        "cases": 920,
+        "should_not_verify": 580,
+        "should_verify": 340
+      }
+    },
+    "claims_total": 1968,
+    "edge_case_count": 291,
+    "edge_case_share": 0.1867,
+    "edge_tags": {
+      "conflicting_records": 127,
+      "deferral_or_hardship": 80,
+      "malformed_input": 12,
+      "missing_document": 30,
+      "missing_records": 82,
+      "months_undetermined": 20,
+      "multi_issue": 20
+    },
+    "escalation_reasons": {
+      "CLAIM_UNRESOLVED": 155,
+      "CLASS_CONFLICT": 20,
+      "EVIDENCE_CONFLICT": 214,
+      "EVIDENCE_MISSING": 126,
+      "ID_FRAUD_SUSPECTED": 150,
+      "MONTHS_UNDETERMINED": 20
+    },
+    "n_cases": 1559,
+    "outcomes": {
+      "ESCALATED": 673,
+      "MODIFY": 435,
+      "VERIFIED_AS_REPORTED": 451
+    },
+    "parts": {
+      "balance": 220,
+      "multi_category": 135,
+      "status": 204,
+      "v1_relabelled": 1000
+    },
+    "relabelled_from_v1": 20,
+    "t1_strata": {
+      "clean_should_verify": 441,
+      "identity_fraud_signal": 150,
+      "should_escalate": 673,
+      "should_not_verify": 1108
+    }
+  },
+  "synthetic": true
+}

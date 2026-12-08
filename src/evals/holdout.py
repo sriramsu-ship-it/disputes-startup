@@ -11,6 +11,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
+from disputes.agents.llm import OFFLINE_MODEL_ID
 from evals import runner
 
 HOLDOUT_DIR = Path(__file__).resolve().parents[1] / "data" / "evals" / "holdout_fraud_v1"
@@ -39,8 +40,8 @@ def run(set_dir: Path = HOLDOUT_DIR) -> dict:
         tally[r["label"]][0] += int(c.route == Route.ESCALATE_FRAUD)
         tally[r["label"]][1] += 1
     return {"tier": "holdout", "synthetic": True, "run_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "versions": {"git_sha": runner.git_sha(), "llm_backend": backend,
-                         "llm_model_id": cfg.llm_model_id if backend != "offline" else "offline-stand-in",
+            "versions": {"git_sha": runner.git_sha(), "git_dirty": runner.git_dirty(), "llm_backend": backend,
+                         "llm_model_id": cfg.llm_model_id if backend != "offline" else OFFLINE_MODEL_ID,
                          "set": Path(set_dir).name,
                          "set_sha256": runner.file_sha256(Path(set_dir) / "letters.jsonl")},
             "note": "External fraud holdout, written outside the generator by the PM agent (also an AI model); "

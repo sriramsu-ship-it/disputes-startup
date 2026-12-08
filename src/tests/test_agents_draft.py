@@ -147,7 +147,7 @@ def test_modify_corrections_are_template_slots_from_decision():
                    (), "1.0.0")
     before, after = template_sentences(dec, {"EV-CYCLE-2026-03"})
     texts = [s.text for s in after]
-    assert "For March 2026, the payment rating changes from PH_R30 to PH_R0_CURRENT." in texts
+    assert "For March 2026, the payment rating changes from 30 days late to Current." in texts   # UXF-5
     assert after[1].evidence_ids == ("EV-CYCLE-2026-03",)
 
 

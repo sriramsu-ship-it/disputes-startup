@@ -1,5 +1,21 @@
 # Engineering status
 
+## 2026-12-08 (developer): PR #51 fixes, PM rulings (1)-(6) and the UX review (synthetic only)
+- **Built:** balance-only default cycle (ruling 1); "Matches · escalated" amber chip, with the strip sorted Differs, escalated, No record, Matches (ruling 2); R-61 running chain checked at every disputed cycle (ruling 3); policy-heavy status always escalates, with a test (ruling 4); status and date claim months no longer widen R-08 (ruling 5); `payment_claim_lag_days` config (ruling 6). UX items 1, 2, 3, 7-13 and 15. U35 caveat on the scorecard's status and balance rows. Label-rule revisions (`synthgen/label_rules.py`) keep t1_frozen_v2 reproducible.
+- **Stubbed / placeholder:** the 7-day posting lag is unverified (U60). Every status code and date convention is still `verified=false`.
+- **Tests run:** 572 passed (status, balance, multicategory, batch2 wiring, quality, rules units, agents*, G-b1, generator v2, demo*, web*, hardening attacker, package export, corrections, next cycle, UXF-5, rules properties, hardening config and admin) plus 83 passed (evals, investigation, foundation, determinism, package build, coverage, schema, strata, pipeline guards, agents e2e). Full suite not run.
+- **Evals:** the t1_frozen_v2, T1 v1 and T2 paired checks PASS with 0 new errors. Not done: UX follow-ups 4, 5, 6 and 14 (HANDOFFS).
+
+## 2026-12-08 (developer): batch 2 evals, routing v2, status and balance reading, UXF-5 (synthetic only)
+- **Built:** `classify.route` is R-07 v2 (G-a3 fraud-first with CLASS_CONFLICT secondary); G-b1 letter-only months; offline reader 0.2 reads status/balance letters and claims; generator v2 2.0.0 + oracle v2 merge; frozen `t1_frozen_v2` (1,559 cases); per-category B2/agreement in evals and the R-59 scorecard; `baselines/t1_v2.json` + CI gate line; plain-word ratings in narrative and package; CLEAN example letter verifies. Numbers: `stage-notes/batch2-evals.md` (v2: agreement 1342/1559, B2 2/1108, B3 671/673, B4 112/150, B12 181/441; R-25 paired checks PASS on v1 T1, T2 and v2).
+- **Stubbed / faked:** the reader is the offline heuristic stand-in, not a model; status/balance gold labels share logic with the rules (U35), so category agreement is close to circular; all status codes, rating words and tolerances are placeholders (U6, U20).
+- **Broken / not meeting floors:** B2, B3, B4, B12 and B5 floors are not met (the gate is the paired no-new-errors check until a real model is on). Status claims with dates escalate EVIDENCE_MISSING (PM question in HANDOFFS).
+
+## 2026-12-08 (developer): batch 2 R-60 / R-61 wired end to end (synthetic only)
+- **Built:** pipeline runs `check_status` / `check_balance` for investigated ACCOUNT_STATUS / BALANCE, stores them (artifact `category_checks`, insert-only), audits `CATEGORY_CHECKED`, logs STATUS_HISTORY, REPORTED_STATUS, DATES_CHECK, BALANCE_RECON (LEDGER_WINDOW as before; PAYMENT_PROFILE only when PH is a category) and passes `category_checks` to decide(). R-07 v2 routing applied in the pipeline (`ROUTE_V2_APPLIED`) because `agents.classify.route` is still v1. Config `balance_tolerance_cents` (0 allowed). Case view strip + per-category `<details>` + verdict + corrections grouped by category; export "What was compared", "Status and dates", "Balance"; corrections, alerts and package rows in words; next-cycle file `fields: {field: {month: value}}` (blank ""), and the R-57 check compares the corrected field. Guided cases G9-G12 (`cli seed-guided`, bootstrap). Tests: `src/tests/test_batch2_wiring.py` (20).
+- **Stubbed / not done:** no t1_frozen_v2 or eval numbers for status/balance (generator, oracle and evals not wired, other owner); classifier still v1 and reads most stratum letters as CLASS_CONFLICT; all status codes, dates conventions and tolerances are placeholders (U6, U20), not reviewed by counsel (U3, U10).
+- **Changed behaviour:** 20 of 200 v1 fixtures whose v1 gold is OUT_OF_SCOPE / MULTI_ISSUE are now investigated and escalated (none verified); see HANDOFFS 2026-12-08.
+
 ## 2026-11-07 (integrator): Stages 1-3 built and merged; platform runs end to end on synthetic data
 **Merged to main:** foundation #1, intake #2, PM PRD v1.2 #3, rules #4, platform-core #5, contract fixes #6/#7, generator v1 #8, agents #9, LLM-flag wiring #10, web #11, false-verify guards #12. Module notes: `docs/engineering/stage-notes/`.
 

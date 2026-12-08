@@ -162,6 +162,10 @@ class Scenario:
         return b
 
     # rules
+    def letter_months(self, d):
+        from disputes.rules.evidence import letter_months
+        return [] if self.no_months else letter_months(d)
+
     def disputed_months(self, d, claim_months):
         self._maybe_raise("disputed_months")
         return [] if self.no_months else sorted(set(d.disputed_months) | set(claim_months))
@@ -202,7 +206,8 @@ class Scenario:
                     find_repeat=self.find_repeat, classify=self.classify, extract_claims=self.extract_claims,
                     disputed_months=self.disputed_months, gather_evidence=self.gather_evidence,
                     compare_months=self.compare_months, map_claims=self.map_claims, decide=self.decide,
-                    draft_narrative=self.draft_narrative, make_budget=self.make_budget, sor=sor)
+                    draft_narrative=self.draft_narrative, make_budget=self.make_budget, sor=sor,
+                    letter_months=self.letter_months)
 
 
 def run(conn, tenant, sc: Scenario | None = None, dispute=None, now=NOW):
@@ -249,7 +254,7 @@ def test_happy_verify_path_reaches_draft_ready(conn, tenant):
     assert case["clock_state"] == "ON_TRACK" and case["internal_target_date"] == date(2026, 11, 2)
     assert case["response_due_date"] == date(2026, 11, 5) and case["account_last4"] == "0001"
     assert case["priority"] == 0 and case["suspicion_level"] == "NONE"
-    expected = {k.value for k in ArtifactKind} - {"review", "package"}
+    expected = {k.value for k in ArtifactKind} - {"review", "package", "category_checks"}   # PH only: no R-60/R-61 check
     assert kinds(conn, tenant, res.case_id) == expected
     # claims: v1 extracted, v2 mapped
     claims = repo.artifact_history(conn, tenant_id=tenant, case_id=res.case_id, kind="claims")
@@ -337,7 +342,8 @@ def test_fraud_escalates_with_priority_and_no_draft(conn, tenant):
 
 
 def test_out_of_scope(conn, tenant):
-    res, sc = run(conn, tenant, Scenario(route=Route.OUT_OF_SCOPE, categories={C.BALANCE}))
+    # R-07 v2 (batch 2): BALANCE alone is now investigated; OTHER stays out of scope.
+    res, sc = run(conn, tenant, Scenario(route=Route.OUT_OF_SCOPE, categories={C.OTHER}))
     case, _ = assert_audited(conn, tenant, res)
     assert res.state == "OUT_OF_SCOPE" and case["proposed_outcome"] == "OUT_OF_SCOPE"
     assert case["escalation_reasons"] == [] and "draft" not in kinds(conn, tenant, res.case_id)
@@ -345,17 +351,19 @@ def test_out_of_scope(conn, tenant):
 
 
 def test_out_of_scope_but_breached_is_escalated(conn, tenant):
-    res, _ = run(conn, tenant, Scenario(route=Route.OUT_OF_SCOPE, categories={C.BALANCE},
+    res, _ = run(conn, tenant, Scenario(route=Route.OUT_OF_SCOPE, categories={C.OTHER},
                                         clock_state=ClockState.BREACHED))
     case, _ = assert_audited(conn, tenant, res)
     assert res.state == "ESCALATED" and case["escalation_reasons"] == ["BREACHED"]
 
 
 def test_multi_issue(conn, tenant):
-    res, sc = run(conn, tenant, Scenario(route=Route.ESCALATE_MULTI_ISSUE, categories={C.PAYMENT_HISTORY, C.BALANCE}))
+    # R-07 v2 (batch 2): {PAYMENT_HISTORY, BALANCE} is investigated in one case; MULTI_ISSUE only for other sets.
+    res, sc = run(conn, tenant, Scenario(route=Route.ESCALATE_MULTI_ISSUE, categories={C.PAYMENT_HISTORY, C.OTHER},
+                                         cls_escalations=(E.MULTI_ISSUE,)))
     case, _ = assert_audited(conn, tenant, res)
     assert res.state == "ESCALATED" and case["escalation_reasons"] == ["MULTI_ISSUE"]
-    assert case["categories"] == ["BALANCE", "PAYMENT_HISTORY"] and "draft" not in kinds(conn, tenant, res.case_id)
+    assert case["categories"] == ["OTHER", "PAYMENT_HISTORY"] and "draft" not in kinds(conn, tenant, res.case_id)
 
 
 def test_class_conflict(conn, tenant):

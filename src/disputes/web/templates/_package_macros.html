@@ -48,11 +48,11 @@
 {% for m in months %}
 <tr class="{{ 'changed' if m.changed else '' }}">
   <td class="nowrap">{{ m.month }}</td>
-  <td>{{ 'Payment rating' if m.field == 'payment_rating' else m.field }}</td>
-  <td class="mono">{{ dash(m.reported) }}</td>
-  <td><span class="mono">{{ dash(m.system_of_record_value) }}</span>{% if m.days_past_due is not none %} <span class="muted small">({{ m.days_past_due }} days past due)</span>{% endif %}</td>
+  <td>{{ 'Payment rating' if m.field == 'payment_rating' else (m.field_label or m.field) }}</td>
+  <td class="mono">{{ m.reported_words if m.reported_words is defined else dash(m.reported) }}</td>
+  <td><span class="mono">{{ m.sor_words if m.sor_words is defined and m.sor_words else dash(m.system_of_record_value) }}</span>{% if m.days_past_due is not none %} <span class="muted small">({{ m.days_past_due }} days past due)</span>{% endif %}</td>
   <td class="arrow">{{ '→' if m.changed else '' }}</td>
-  <td class="mono">{% if outcome == 'DELETE' %}<span class="muted">deletion requested</span>{% else %}{{ dash(m.response_value) }}{% if m.changed %} <span class="pill warn">corrected</span>{% else %} <span class="muted small">unchanged</span>{% endif %}{% endif %}</td>
+  <td class="mono">{% if outcome == 'DELETE' %}<span class="muted">deletion requested</span>{% else %}{{ m.response_words if m.response_words is defined else dash(m.response_value) }}{% if m.changed %} <span class="pill warn">corrected</span>{% else %} <span class="muted small">unchanged</span>{% endif %}{% endif %}</td>
   <td class="mono small">{{ (m.evidence_ids or []) | join(', ') }}</td>
 </tr>
 {% else %}
