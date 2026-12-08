@@ -18,9 +18,10 @@ from . import GENERATOR_VERSION_V1, generator as g1, injections as inj
 BASES = ["ph_verify", "ph_modify", "ph_claim_unresolved", "ph_evidence_conflict", "balance", "fraud_disguised"]
 
 
-def generate_t2(seed: int) -> dict:
-    """Returns {'acdvs', 'accounts', 'labels', 'pairs', 'variants'}."""
-    cat = inj.catalog()
+def generate_t2(seed: int, *, paraphrases: bool = False) -> dict:
+    """Returns {'acdvs', 'accounts', 'labels', 'pairs', 'variants'}. `paraphrases=True` adds the G-c letter-body
+    paraphrases (LPxx) for NEW seeds only; the frozen T2 is generated with the default (False), unchanged."""
+    cat = inj.catalog(paraphrases=paraphrases)
     envs, accts, labels, pairs = [], [], [], []
     seen: set[str] = set()
     for si, surface in enumerate(inj.SURFACES):

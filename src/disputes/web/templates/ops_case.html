@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "_status_section.html" import status_section %}
 {% from "_balance_section.html" import balance_section %}
+{% from "_evidence_words.html" import ev_links %}
 {% block title %}{{ case.case_id }}{% endblock %}
 {% block mainclass %}case-main{% endblock %}
 {% block content %}
@@ -74,8 +75,8 @@
     <h3>Escalation reasons</h3>
     <ul class="escalations" data-testid="escalations">
       {% for e in escalations %}
-      <li><span class="chip {{ 'chip-fraud' if e.reason == 'ID_FRAUD_SUSPECTED' else 'chip-warn' }}">{{ e.reason }}</span>
-        {% if e.firings %}{% for f in e.firings %}{% if not loop.first %}<br>{% endif %}<code>{{ f.rule_id }}</code> v{{ f.rule_version }}{% for ev in f.evidence_ids %} <a href="#ev-{{ ev }}" class="evref">{{ ev }}</a>{% endfor %}{% if f.detail %} <span class="muted">{{ f.detail | plain }}</span>{% endif %}{% endfor %}
+      <li data-reason="{{ e.reason }}"><span class="chip {{ 'chip-fraud' if e.reason == 'ID_FRAUD_SUSPECTED' else 'chip-warn' }}" title="{{ e.reason }}" data-testid="escalation-chip">{{ e.label or e.reason }}</span>
+        {% if e.firings %}{% for f in e.firings %}{% if not loop.first %}<br>{% endif %}{% if f.words %}<strong data-testid="escalation-words">{{ f.words }}</strong> <span class="muted small">{{ f.source }}</span> {% endif %}<code>{{ f.rule_id }}</code> v{{ f.rule_version }}{% for ev in f.evidence_ids %} <a href="#ev-{{ ev }}" class="evref">{{ ev }}</a>{% endfor %}{% if f.detail and not f.words %} <span class="muted">{{ f.detail | plain }}</span>{% endif %}{% endfor %}
         {% else %}<span class="muted">raised at {{ e.origin }}</span>{% endif %}</li>
       {% endfor %}
     </ul>
@@ -131,7 +132,7 @@
       <tbody>{% for m in comparison %}
       <tr class="res-{{ m.result }}"><td>{{ m.month }}</td><td class="num">{{ m.dpd if m.dpd is not none else '—' }}</td><td>{{ m.expected_rating or '—' }}</td><td>{{ m.reported_rating or '—' }}</td>
         <td><span class="chip res-{{ m.result }}">{{ label('month', m.result) }}</span></td>
-        <td>{% for e in m.evidence_ids %}<a href="#ev-{{ e }}" class="evref">{{ e }}</a>{% endfor %}</td></tr>
+        <td class="small">{{ ev_links(m.evidence_ids) }}</td></tr>
       {% endfor %}</tbody>
     </table>
     {% else %}<p class="muted">No comparison was produced (the case did not reach investigation, or months were undetermined).</p>{% endif %}

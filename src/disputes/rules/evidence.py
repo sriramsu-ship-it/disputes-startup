@@ -117,6 +117,64 @@ def letter_months(dispute: Dispute) -> list[str]:
     return sorted(out)
 
 
+# ------------------------------------------------------------------ G-b2 referenced-enclosure check
+# (docs/engineering/proposed-guards-b2-b4.md). The letter says it encloses or attaches a document ("Enclosed is my
+# bank statement", "I am including my bank statement", "Copies of my receipts are attached"); if the ACDV carries no
+# attachment beyond the letter itself, decide() blocks VERIFIED with CLAIM_UNRESOLVED (rule G-b2). Text is data:
+# regex-matched only. Deliberately narrow: a document noun must sit next to the enclosure verb, so "I am attaching
+# what I have, but please check your own records" and "I have attached nothing" do not match, and the letter itself
+# ("Attached is my dispute letter", "a copy of this letter") is not a referenced document.
+GB2_RULE_ID = "G-b2"
+GB2_TEXT = "consumer refers to a document we did not receive"
+_DOC = (r"(?:(?:bank|credit\s+card|checking|savings|account|billing|monthly|card|loan|mortgage|utility)\s+)?"
+        r"(?:statements?|receipts?|proof|cop(?:y|ies)|documents?|documentation|paperwork|records?|screenshots?|"
+        r"confirmations?|cancell?ed\s+checks?|check\s+images?|invoices?|evidence|pay\s*stubs?|bills?|"
+        r"(?:payoff|settlement|paid[\s-]in[\s-]full|bank|zero[\s-]balance)\s+letters?|letters?\s+from|"
+        r"credit\s+reports?|police\s+reports?|identity\s+theft\s+reports?|ftc\s+reports?|affidavits?|"
+        r"driver'?s\s+licen[cs]e|(?:photo\s+)?id|social\s+security\s+card)")
+_VERB_A = (r"(?:enclos(?:e|ed|es|ing)|attach(?:ed|es|ing)?|includ(?:e|ed|es|ing)|please\s+find|"
+           r"(?:i\s+am|i'm|i\s+have|i've|i)\s+(?:sending|sent|send|providing|provided|submitting|submitted))")
+_GAP = r"(?:[\w'$/-]+\s+){0,4}?"
+# A: verb, then within a few words (no punctuation crossed, except one comma after the verb) the document noun.
+_ENCL_A = re.compile(r"\b" + _VERB_A + r"\b,?\s+" + _GAP + r"(?:the\s+|my\s+|a\s+|an\s+)?" + _DOC + r"\b", re.I)
+# B: the document noun, then within a few words "enclosed", "attached" or "included".
+_ENCL_B = re.compile(r"\b" + _DOC + r"\b,?\s+" + r"(?:[\w'$/-]+\s+){0,5}?(?:[\w'$/-]+,\s*)?" + r"(?:is\s+|are\s+)?(?:enclosed|attached|included)\b", re.I)
+_ENCL_NEG = re.compile(r"\b(?:not|never|no|nothing|unable|cannot|can't|couldn't|don't|didn't|won't|will|would|"
+                       r"if|once|when|should|may|might|forgot|forget|neglected)\b[^.;:!?]{0,25}$", re.I)
+_SELF_LETTER = re.compile(r"\bcop(?:y|ies)\s+of\s+(?:this|my|the|our)\s+(?:dispute\s+)?(?:letter|dispute|request)\b",
+                          re.I)
+_INCLUDE_ONLY = re.compile(r"^includ", re.I)
+
+
+def enclosure_references(attachments) -> list[dict]:
+    """G-b2: sentences in attachment text that say a document is enclosed or attached. `attachments` is an
+    iterable of (attachment_id, text). Returns [{attachment_id, excerpt}] in text order, at most one per sentence.
+    Pure and deterministic; the caller decides whether the ACDV carries anything beyond the letter."""
+    from disputes.agents.text import sentences
+    out: list[dict] = []
+    for att_id, text in attachments or ():
+        if not isinstance(text, str) or not text:
+            continue
+        for s, e, _ in sentences(text):
+            u = text[s:e]
+            for rx in (_ENCL_A, _ENCL_B):
+                hit = None
+                for m in rx.finditer(u):
+                    span = m.group(0)
+                    if _SELF_LETTER.search(u[m.start():m.end() + 40]):
+                        continue
+                    if rx is _ENCL_A and _INCLUDE_ONLY.match(span) and not re.match(r"including\s+my\b", span, re.I):
+                        continue   # "include(d)" alone is too common ("my balance included a fee"); only "including my …"
+                    if _ENCL_NEG.search(u[max(0, m.start() - 40):m.start()]):
+                        continue   # "I did not attach…", "I will attach…", "if you need, I can send copies"
+                    hit = m
+                    break
+                if hit is not None:
+                    out.append({"attachment_id": str(att_id), "excerpt": " ".join(hit.group(0).split())[:80]})
+                    break
+    return out
+
+
 def make_evidence(evidence_id: str, kind: str, source: str, now: datetime, content: dict) -> Evidence:
     return Evidence(evidence_id=evidence_id, kind=kind, source=source, retrieved_at=now,
                     sha256=sha256_hex(canonical(content)), content=content)

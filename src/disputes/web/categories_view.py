@@ -31,6 +31,8 @@ RULE_WORDS = {
     "R-60.POLICY_STATUS": "the status differs and one side is settled, charged off, transferred or sold; "
                           "a supervisor decides",
     "R-60.EVIDENCE_MISSING": "a status or date record we need is missing",
+    "R-60.RECORD_BLANK": "we furnish a date but our record is blank; the system never blanks it",
+    "G-b2": "the consumer refers to a document we did not receive",
     "R-60.HISTORY_CONFLICT": "two status history entries on one date disagree",
     "R-60.CYCLE_CONFLICT": "several system-of-record rows exist for one disputed cycle",
     "R-61.LEDGER_UNRECONCILED": "the ledger and our cycle balance disagree; the system never picks one",

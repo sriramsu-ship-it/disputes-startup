@@ -29,6 +29,10 @@ each R-60/R-61 CategoryCheck (see _apply_category_checks). The rest of v1.0.0, i
   K1  when otherwise VERIFY (no reason so far and no MISMATCH): any claim not validly
       CONTRADICTED -> CLAIM_UNRESOLVED. "Validly" = finding CONTRADICTED and ≥1 evidence ID that
       exists in the evidence list; finding None counts as unresolved.
+  G-b2 when otherwise VERIFY (evaluated before K1 fires): an attachment's text says a document is enclosed or
+      attached (rules.evidence.enclosure_references) and the ACDV carries no attachment beyond that letter
+      -> CLAIM_UNRESOLVED ("consumer refers to a document we did not receive"). Recorded with K1's firing when
+      both apply; a NOTE when the case is already escalated or MODIFY. Only ever adds an escalation.
   O   reasons -> ESCALATED (no corrections); else any MISMATCH -> MODIFY with one Correction per
       mismatched month; else VERIFIED_AS_REPORTED. DELETE is never produced.
 """
@@ -43,7 +47,7 @@ from disputes.domain import (Category, Claim, ClaimFinding, Classification, Corr
                              Outcome, Route, RuleFiring)
 from disputes.rules.categories import INVESTIGABLE, CategoryCheck, is_investigable
 from disputes.rules.compare import RATING_TABLE
-from disputes.rules.evidence import valid_month
+from disputes.rules.evidence import GB2_RULE_ID, GB2_TEXT, enclosure_references, valid_month
 
 RULES_VERSION = "2.0.0"
 
@@ -215,6 +219,7 @@ def decide(*, classification: Classification, comparisons: list[MonthComparison]
                          "LLM flagged a free-text note as conflicting")
         # X: R-60 / R-61 category checks (contract: rules.categories). Fail safe on a malformed check.
         cat_corrections = _apply_category_checks(acc, cats, category_checks, acdv)
+        would_verify = not acc.reasons and not mismatches and not cat_corrections
         # K1
         unresolved = [c for c in claims if not claim_is_valid_contradiction(c, known)]
         if unresolved and not acc.reasons and not mismatches and not cat_corrections:
@@ -226,6 +231,19 @@ def decide(*, classification: Classification, comparisons: list[MonthComparison]
                      [i for c in unresolved for i in c.evidence_ids if i in known],
                      "not escalated as CLAIM_UNRESOLVED because the case is already escalated or MODIFY: "
                      + "; ".join(f"{c.claim_id}={c.finding.value if c.finding else 'NONE'}" for c in unresolved))
+        # G-b2: referenced enclosure we did not receive (only when the letter is the only attachment)
+        atts = [e for e in evidence if e.kind == "attachment"]
+        refs = enclosure_references(
+            (e.content.get("attachment_id") or e.evidence_id[len("EV-ATT-"):],
+             e.content.get("extracted_text")) for e in atts if isinstance(e.content, dict)) if len(atts) == 1 else []
+        if refs:
+            cite = tuple(dict.fromkeys(f"EV-ATT-{r['attachment_id']}" for r in refs if f"EV-ATT-{r['attachment_id']}" in known))
+            words = f"{GB2_TEXT}: '{refs[0]['excerpt']}' (attachment {refs[0]['attachment_id']}, the only attachment)"
+            if would_verify:
+                acc.escalate(EscalationReason.CLAIM_UNRESOLVED, GB2_RULE_ID, cite or acdv, words)
+            else:
+                acc.fire(GB2_RULE_ID, "NOTE", cite or acdv, words + "; not escalated by G-b2 because the case is "
+                         "already escalated or MODIFY")
     if comparisons and not ph:
         acc.fire("R-10.SCOPE.NOT_INVESTIGATED", "NOTE", [i for c in comparisons for i in c.evidence_ids],
                  "month comparisons present but PAYMENT_HISTORY is not an investigated category; not evaluated")

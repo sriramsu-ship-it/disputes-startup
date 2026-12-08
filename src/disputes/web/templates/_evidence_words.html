@@ -1,0 +1,16 @@
+{# UX review PR #51 item 14: evidence IDs as words on the case page ("Mar 2026 cycle, account record"), the ID in
+   the title attribute and the link target; in the export the IDs stay, one per line in a narrow mono column.
+   Plain Jinja (no custom filters) so it renders in any environment. Usage:
+   {% from "_evidence_words.html" import ev_words, ev_links, ev_ids %} #}
+{% macro ev_words(e) %}{% set m = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] %}
+{%- if e == 'EV-ACCOUNT' %}account record
+{%- elif e.startswith('EV-CYCLE-') and e|length == 16 and e[14:16].isdigit() and 1 <= e[14:16]|int <= 12 %}{{ m[e[14:16]|int - 1] }} {{ e[9:13] }} cycle
+{%- elif e == 'EV-PROFILE' %}reported payment profile
+{%- elif e.startswith('EV-FTNOTE-') %}free-text note {{ e[10:] }}
+{%- elif e.startswith('EV-NOTE-') %}account note {{ e[8:] }}
+{%- elif e.startswith('EV-ATT-') %}attachment {{ e[7:] }}
+{%- elif e == 'EV-ACDV' %}bureau request
+{%- elif e == 'EV-FURNISHING' %}furnishing record
+{%- else %}{{ e }}{% endif %}{% endmacro %}
+{% macro ev_links(ids) %}{% for e in ids %}<a href="#ev-{{ e }}" class="evword" title="{{ e }}">{{ ev_words(e) }}</a>{% if not loop.last %}, {% endif %}{% else %}—{% endfor %}{% endmacro %}
+{% macro ev_ids(ids) %}{% for e in ids %}{{ e }}{% if not loop.last %}<br>{% endif %}{% else %}—{% endfor %}{% endmacro %}

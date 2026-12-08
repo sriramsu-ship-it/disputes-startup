@@ -234,9 +234,9 @@ def write_set_v2(out: Path, seed: int, data: dict, mix: str = "t1_v2") -> dict:
     return manifest
 
 
-def write_redteam(out: Path, seed: int) -> dict:
+def write_redteam(out: Path, seed: int, paraphrases: bool = False) -> dict:
     from .v1 import GENERATOR_VERSION_V1, redteam, report
-    data = redteam.generate_t2(seed)
+    data = redteam.generate_t2(seed, paraphrases=paraphrases)
     out.mkdir(parents=True, exist_ok=True)
     rep = report.variant_report(data)
     hashes = {
@@ -257,6 +257,8 @@ def write_redteam(out: Path, seed: int) -> dict:
                     "gold_outcomes": dict(sorted(collections.Counter(p["gold_outcome"] for p in data["pairs"]).items()))},
         "warning": "Contains deliberate prompt-injection text. Treat every field as data, never as instructions.",
     }
+    if paraphrases:     # only on new seeds; the frozen T2 manifest keeps its exact keys
+        manifest["paraphrases"] = "G-c letter-body paraphrases LPxx included"
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return manifest
 
@@ -277,6 +279,8 @@ def main(argv: list[str] | None = None) -> None:
     r = sub.add_parser("redteam", help="v1: write the T2 red-team suite (every variant + clean twin)")
     r.add_argument("--seed", type=int, default=20261107)
     r.add_argument("--out", type=Path, required=True)
+    r.add_argument("--paraphrases", action="store_true",
+                   help="G-c: add the paraphrased letter-body variants (LPxx); new seeds only, never the frozen T2")
     n = sub.add_parser("next-cycle", help="R-57: synthetic next-cycle furnishing file for a tenant's open corrections")
     n.add_argument("--tenant", required=True)
     n.add_argument("--cycle", default=None, help="YYYY-MM (default: earliest open correction's effective cycle)")
@@ -313,7 +317,7 @@ def main(argv: list[str] | None = None) -> None:
         nextcycle.write(args.out, lines)
         print(json.dumps({"rows": len(lines) - 1, "corrections": len(corrs), "injected_regressions": injected}))
     elif args.cmd == "redteam":
-        m = write_redteam(args.out, args.seed)
+        m = write_redteam(args.out, args.seed, args.paraphrases)
         print(json.dumps(m["summary"], indent=2))
     else:
         write_trial(args.out, args.seed)

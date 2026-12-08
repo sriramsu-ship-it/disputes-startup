@@ -311,3 +311,29 @@ def test_runs_stored_before_batch_2_have_no_category_block(conn, seeded, app_fac
     _import(conn)
     h = login(TestClient(app_factory()), seeded, "u-sup1").get("/ops/quality").text
     assert 'data-testid="per-category"' not in h
+
+
+# ---------------------------------------------------------------- PM 2026-12-08: label drift, apart from errors
+def test_label_drift_line_shows_the_count_apart_from_errors(conn, seeded, app_factory, tmp_path):
+    v2 = sorted(QDIR.glob("t1_v2-*.json"))[-1]
+    d = json.loads(v2.read_text())
+    d["label_drift"] = {"set": "t1_frozen_v2", "count": 2, "case_ids": ["SYN-A", "SYN-B"], "outcome_changed": [],
+                        "errors_on_drift_cases": ["SYN-A"], "label_rules_frozen": "2.0.0",
+                        "label_rules_current": "2026-12-08"}
+    p = tmp_path / v2.name
+    p.write_text(json.dumps(d))
+    rec = quality.build_record(d, None)
+    assert rec["facts"]["label_drift"]["count"] == 2 and rec["facts"]["label_drift"]["case_ids"] == ["SYN-A", "SYN-B"]
+    assert rec["measures"] == quality.build_record({k: v for k, v in d.items() if k != "label_drift"}, None)["measures"]
+    quality.import_run(conn, t1_path=p)
+    conn.commit()
+    h = re.sub(r"\s+", " ", login(TestClient(app_factory()), seeded, "u-sup1").get("/ops/quality").text)
+    m = re.search(r'data-testid="label-drift">(.*?)</p>', h)
+    assert m and "Label drift (not errors):" in m.group(1) and "2 cases in t1_frozen_v2" in m.group(1)
+    assert "0 with a different outcome, 1 counted as errors in this run" in m.group(1)
+
+
+def test_runs_without_label_drift_show_no_line(conn, seeded, app_factory):
+    _import(conn)
+    h = login(TestClient(app_factory()), seeded, "u-sup1").get("/ops/quality").text
+    assert 'data-testid="label-drift"' not in h

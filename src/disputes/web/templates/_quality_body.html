@@ -54,6 +54,8 @@
     <td class="num" data-testid="cat-b2">{{ c.b2.k }} of {{ c.b2.n }} ({{ pct(c.b2.point) }})</td><td class="num">{{ pct(c.b2.bound) }}</td>
     <td class="num" data-testid="cat-agree">{{ c.agree.k }} of {{ c.agree.n }} ({{ pct(c.agree.point) }})</td></tr>{% endfor %}</tbody></table>
 {% endif %}
+{% set dr = run.facts.label_drift %}
+{% if dr %}<p class="small" data-testid="label-drift"><strong>Label drift (not errors):</strong> {{ dr.count }} case{{ '' if dr.count == 1 else 's' }} in {{ dr.set }} where the current label rules ({{ dr.rules_current }}) disagree with the frozen labels ({{ dr.rules_frozen }}){% if dr.count %}; {{ dr.outcome_changed }} with a different outcome, {{ dr.errors_on_drift }} counted as errors in this run{% endif %}. Frozen labels are not edited; case IDs are in the stored run.</p>{% endif %}
 {% set ho = run.facts.external_holdout %}
 <section class="quality-holdout" data-testid="external-holdout" aria-labelledby="ho-h">
 {% if ho %}

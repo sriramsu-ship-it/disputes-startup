@@ -124,3 +124,17 @@ def test_harness_smoke_run_through_the_real_pipeline(db_template):
     if base.exists():
         r3 = ev.run_tier("t1", limit=25, database_url=url, baseline=base)
         assert r3["regression"]["verdict"] == "PASS"      # same code, same cases: no new errors
+
+
+# ---------------------------------------------------------------- PM 2026-12-08: label drift on t1_frozen_v2
+def test_label_drift_on_t1_frozen_v2_is_reported_apart_from_errors():
+    from evals import runner
+    from evals.drift import label_drift
+    labels = {l["case_id"]: l for l in runner.load_jsonl(ev.T1V2_DIR / "labels.jsonl")}
+    d = label_drift(ev.T1V2_DIR, labels, ev.T1V2_SEED, errors={"SYN-S20261208-ST-st_dofd_conflict-0001": ["X"]})
+    # the four DOFD cases whose record has no DOFD: UX item 3 (record blank) adds EVIDENCE_MISSING to the gold
+    assert d["count"] == 4 and all("st_dofd_conflict" in c for c in d["case_ids"])
+    assert d["outcome_changed"] == [] and d["not_regenerated"] == []
+    assert d["errors_on_drift_cases"] == ["SYN-S20261208-ST-st_dofd_conflict-0001"]
+    assert (d["label_rules_frozen"], d["label_rules_current"]) == ("2.0.0", "2026-12-08")
+    assert labels == {l["case_id"]: l for l in runner.load_jsonl(ev.T1V2_DIR / "labels.jsonl")}   # frozen untouched

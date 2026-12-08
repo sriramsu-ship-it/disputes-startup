@@ -218,6 +218,17 @@ def category_facts(pc: dict | None) -> list[dict] | None:
     return out
 
 
+def drift_facts(d: dict | None) -> dict | None:
+    """PM 2026-12-08: cases of a frozen set whose frozen label the current label rules disagree with, shown apart
+    from errors. None for runs without it (sets other than t1_frozen_v2, or runs stored before it existed)."""
+    if not d:
+        return None
+    return {"set": d.get("set"), "count": int(d.get("count") or 0), "case_ids": list(d.get("case_ids") or []),
+            "outcome_changed": len(d.get("outcome_changed") or []),
+            "errors_on_drift": len(d.get("errors_on_drift_cases") or []),
+            "rules_frozen": d.get("label_rules_frozen"), "rules_current": d.get("label_rules_current")}
+
+
 def build_record(t1: dict, t2: dict | None, holdout: dict | None = None) -> dict:
     """The stored row for one run, from the T1 result (required) and the T2 and holdout results (optional)."""
     v = t1["versions"]
@@ -253,7 +264,8 @@ def build_record(t1: dict, t2: dict | None, holdout: dict | None = None) -> dict
              "stand_in": stand_in, "prompt_sha256": v.get("prompt_sha256", {}), "rules_version": v.get("rules_version"),
              "git_sha": v.get("git_sha"), "run_date": t1["run_at"][:10],
              "external_holdout": holdout_facts(holdout),
-             "per_category": category_facts(t1["metrics"].get("per_category"))}
+             "per_category": category_facts(t1["metrics"].get("per_category")),
+             "label_drift": drift_facts(t1.get("label_drift"))}
     ends = [t1["run_at"]] + ([t2["run_at"]] if t2 else [])
     source = {"t1": {k: t1.get(k) for k in ("run_at", "seconds", "note")},
               "t2": {k: t2.get(k) for k in ("run_at", "seconds", "note")} if t2 else None,

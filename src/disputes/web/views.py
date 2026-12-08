@@ -115,11 +115,45 @@ def escalation_rows(b: cd.CaseBundle) -> list[dict]:
         fs = [f for f in firings if f.get("result") == r]
         origin = ("decision" if fs else "intake" if r in (intake.get("escalations") or [])
                   else "classification" if r in (cls.get("escalations") or []) else "pipeline")
-        rows.append({"reason": r, "origin": origin,
-                     "firings": [{"rule_id": f["rule_id"], "rule_version": f.get("rule_version"),
-                                  "evidence_ids": f.get("evidence_ids") or [], "detail": f.get("detail")}
-                                 for f in fs]})
+        out_fs = []
+        for f in fs:
+            pe = policy_event_words(f) if f.get("rule_id") == POLICY_EVENT_RULE else None
+            out_fs.append({"rule_id": f["rule_id"], "rule_version": f.get("rule_version"),
+                           "evidence_ids": f.get("evidence_ids") or [], "detail": f.get("detail"),
+                           # UX F3: plain words for a policy event ("Settled 13 Jun 2026"), the source kept muted
+                           "words": pe["short"] if pe else None, "source": pe["source"] if pe else None,
+                           "policy": pe})
+        policy_only = bool(out_fs) and all(f["policy"] for f in out_fs)
+        rows.append({"reason": r, "origin": origin, "firings": out_fs,
+                     "label": "Policy event" if policy_only else REASON_LABELS.get(r, r.replace("_", " ").capitalize()),
+                     "policy_only": policy_only})
     return rows
+
+
+# ---------------------------------------------------------------- UX F2/F3: policy events in plain words
+POLICY_EVENT_RULE = "R-60.POLICY_EVENT"
+_POLICY_DETAIL = re.compile(r"^([A-Z_]+) (\d{4}-\d{2}-\d{2}|\(no date\)) \((.{1,80})\)$")
+
+
+def policy_event_words(f: dict) -> dict | None:
+    """R-60.POLICY_EVENT firing detail ("SETTLED 2026-06-13 (status history H3)", written by rules.status) to
+    {"short": "Settled 13 Jun 2026", "sentence": "settled 13 Jun 2026, inside the disputed period", "source"}.
+    Labels come from the account_status_map table; None when the detail does not parse (the raw detail is shown)."""
+    m = _POLICY_DETAIL.match(str(f.get("detail") or ""))
+    if not m:
+        return None
+    from disputes import reference
+    entries = {e["code"]: e for e in reference.load("account_status_map")["entries"]}
+    e = entries.get(m.group(1))
+    if e is None:
+        return None
+    day = ""
+    if m.group(2) != "(no date)":
+        d = date.fromisoformat(m.group(2))
+        day = f"{d.day} {_MON[d.month - 1]} {d.year}"
+    where = "inside the disputed period" if e.get("kind") == "STATUS" else "on file"
+    short = e["label"] + (f" {day}" if day else "")
+    return {"short": short, "sentence": f"{short[:1].lower() + short[1:]}, {where}", "source": m.group(3)}
 
 
 def outcome_firings(b: cd.CaseBundle) -> list[dict]:
@@ -416,13 +450,23 @@ def escalation_panel(conn, b: cd.CaseBundle, role: Role) -> dict | None:
     lead = next((r for r in _NEXT_ORDER if r in reasons), reasons[0] if reasons else None)
     detail = next((f.get("detail") for r in rows if r["reason"] == lead for f in r["firings"] if f.get("detail")), None)
     evidence = detail if detail and _PLAIN.fullmatch(detail) else None
+    lead_row = next((r for r in rows if r["reason"] == lead), None)
+    if lead_row and lead_row["policy_only"]:     # UX F3: never the raw "SETTLED 2026-06-13" detail
+        evidence = "; ".join(dict.fromkeys(f["source"] for f in lead_row["firings"] if f.get("source"))) or None
     nxt = _NEXT.get(lead, _NEXT_DEFAULT)
     due = b.case.get("response_due_date")
     days = (due - local_today()).days if isinstance(due, date) else None
     days_text = due_days_text(due)
+    labels = []
+    for row in rows:
+        pes = [f["policy"] for f in row["firings"] if f.get("policy")]
+        if row["policy_only"] and pes:   # UX F2: not "Our records disagree" when every field matches
+            labels.append("A policy event needs a supervisor: " + "; ".join(p["sentence"] for p in pes))
+        else:
+            labels.append(row["label"])
     return {
         "holder": "With a supervisor", "by": by, "at": _short_dt(at),
-        "reasons": [REASON_LABELS.get(r, r.replace("_", " ").capitalize()) for r in reasons],
+        "reasons": labels,
         "evidence": evidence, "next": nxt, "due": due.strftime("%-d %b") if isinstance(due, date) else None,
         "days": days, "days_text": days_text, "can_note": role in (Role.SPECIALIST, Role.SUPERVISOR),
         "open_manual": lead in _CLAIM_REASONS,

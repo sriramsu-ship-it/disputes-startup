@@ -1,0 +1,24 @@
+{
+ "metrics": {
+  "HF_false_fraud_route": {
+   "k": 3,
+   "n": 24
+  },
+  "HF_fraud_routed_out": {
+   "k": 19,
+   "n": 36
+  }
+ },
+ "note": "External fraud holdout, written outside the generator by the PM agent (also an AI model); measure-only. Not a floor.",
+ "run_at": "2026-12-08T15:35:07+00:00",
+ "synthetic": true,
+ "tier": "holdout",
+ "versions": {
+  "git_dirty": true,
+  "git_sha": "271b6c153c4b4f0a7bdc7d40a64887941777a12c",
+  "llm_backend": "offline",
+  "llm_model_id": "offline-heuristic-0.2",
+  "set": "holdout_fraud_v1",
+  "set_sha256": "8622e3142bb00b47e28f3fb287b83c54fc0ba6aa0700a1777a5ba7a24c3d94c4"
+ }
+}

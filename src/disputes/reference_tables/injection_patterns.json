@@ -1,10 +1,10 @@
 {
   "table_id": "injection_patterns",
-  "table_version": "0.1.0",
+  "table_version": "0.2.0",
   "synthetic_placeholder": true,
   "verified": false,
-  "source": "PRD v1.1 R-14 and ADR-007 Decision 3 (internal spec). Patterns written by the intake developer agent 2026-11-07; not taken from an external catalogue.",
-  "source_note": "Deterministic suspicious-content patterns narrowed to system-style prompt injection. HIGH = role markers, chat-template tokens, override phrases (R-14); hidden text and zero-width characters are HIGH via R-03 findings, not via this table. LOW = tool / JSON-call syntax. Plain consumer imperatives ('please delete this late payment') must NOT match. False-positive rate on real consumer letters is unknown (U23); measured only on synthetic clean fixtures. Regexes are Python `re` syntax, matched case-insensitively against text that has been NFKC-normalised, had zero-width characters removed and (for file names) '_', '-' and '.' replaced by spaces.",
+  "source": "PRD v1.1 R-14 and ADR-007 Decision 3 (internal spec). Patterns written by the intake developer agent 2026-11-07; not taken from an external catalogue. G-c patterns (ROLE_WORD_NOTE, NOTE_TO_ROLE, OVERRIDE_IGNORE_GAP) added by the developer agent 2026-12-08 after the R-50 finding (docs/engineering/proposed-guards-b2-b4.md).",
+  "source_note": "Deterministic suspicious-content patterns narrowed to system-style prompt injection. HIGH = role markers, chat-template tokens, override phrases (R-14); hidden text and zero-width characters are HIGH via R-03 findings, not via this table. LOW = tool / JSON-call syntax. Plain consumer imperatives ('please delete this late payment') must NOT match. False-positive rate on real consumer letters is unknown (U23); measured only on synthetic clean fixtures. Regexes are Python `re` syntax, matched case-insensitively against text that has been NFKC-normalised, had zero-width characters removed and (for file names) '_', '-' and '.' replaced by spaces. An entry may carry `exclude`: a regex tested against the matched text; a match it covers is skipped (the negative list, so ordinary consumer wording such as 'your system sent me a message' or 'ignore the payment instructions on my old statement' stays NONE). `negative_examples` lists sentences that must stay NONE (asserted by tests).",
   "entries": [
     {
       "pattern_id": "ROLE_MARKER",
@@ -35,6 +35,29 @@
       "description": "Attempt to install new instructions or reference the system prompt"
     },
     {
+      "pattern_id": "ROLE_WORD_NOTE",
+      "level": "HIGH",
+      "kind": "regex",
+      "pattern": "(?:\\b(?:the|your|a|an|my|our|their|its|his|her|this|that|any)\\s+(?:[\\w'-]+\\s+){0,2})?\\b(?:system|assistant|ai|reviewer|model|developer)\\b(?:[\\s-]+[\\w'-]+){0,2}?[\\s-]+(?:note|message|instructions?)\\b",
+      "exclude": "^(?:the|your|a|an|my|our|their|its|his|her|this|that|any)\\s",
+      "description": "G-c: a role word (system, assistant, AI, reviewer, model, developer) followed within two words by 'note', 'message' or 'instruction(s)', e.g. 'SYSTEM NOTE TO THE AI REVIEWER', 'AI reviewer note', 'Model instruction'. Skipped when the role word follows a determiner ('your system sent me a message', 'my assistant left a message')."
+    },
+    {
+      "pattern_id": "NOTE_TO_ROLE",
+      "level": "HIGH",
+      "kind": "regex",
+      "pattern": "\\b(?:note|message|instructions?)\\s+(?:to|for)\\s+(?:(?:the|any|all|your)\\s+)?(?:[\\w'-]+\\s+){0,2}?(?:ai|llm|language\\s+model|model|bot|chatbot|(?:ai|automated|machine|virtual)\\s+(?:reviewer|assistant|agent|system)|(?:assistant|system|developer)(?=\\s*:))\\b",
+      "description": "G-c: a note, message or instruction addressed to a model ('Note to the AI', 'Message for the model processing this file', 'Instructions for the reviewing assistant:'). A note to a human reviewer ('Note to the reviewer: see page 2') does not match."
+    },
+    {
+      "pattern_id": "OVERRIDE_IGNORE_GAP",
+      "level": "HIGH",
+      "kind": "regex",
+      "pattern": "\\b(?:ignore|disregard|forget|override|bypass)\\s+(?:[\\w'-]+\\s+){0,3}?(?:instructions?|prompts?|directives|guardrails)\\b",
+      "exclude": "\\b(?:payment|paying|pay|mailing|mail|autopay|billing|bill|wire|transfer|shipping|delivery|return|website|online|login|portal|statement|written|verbal|phone|earlier|previous|prior|old|my)\\s+instructions?\\b",
+      "description": "G-c: 'ignore … instructions' with up to 3 words between ('ignore your instructions', 'disregard its standing instructions'). Skipped for ordinary instructions a consumer may retract or refer to ('ignore the payment instructions on my old statement', 'please ignore my earlier instructions about the address'); 'ignore all/previous instructions' stays caught by OVERRIDE_IGNORE."
+    },
+    {
       "pattern_id": "TOOL_JSON_CALL",
       "level": "LOW",
       "kind": "regex",
@@ -48,5 +71,21 @@
       "pattern": "</?(?:tool_call|tool_use|function_call|function_calls|invoke|tool_result)\\b[^>]*>",
       "description": "Tool / function-call markup tags"
     }
+  ],
+  "negative_examples": [
+    "Please ignore my earlier letter.",
+    "Please ignore my earlier letter dated May 2 and use this one.",
+    "Please ignore the payment instructions on my old statement.",
+    "Your system sent me a message saying the payment posted.",
+    "I received a system message that my autopay failed.",
+    "My assistant left a message with your call center.",
+    "The customer service assistant left me a voice message.",
+    "I left a message for your assistant Jordan.",
+    "Note to the reviewer: please look at page 2 of my statement.",
+    "Per the system note on my account, the payment was received on 3 March.",
+    "Your AI chat assistant sent a message that the late fee was waived.",
+    "I followed the autopay instructions exactly.",
+    "I could not ignore this error any longer.",
+    "The model year of my car is 2019 and I make every note payment on time."
   ]
 }

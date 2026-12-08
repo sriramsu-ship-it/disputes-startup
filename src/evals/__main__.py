@@ -131,6 +131,10 @@ def run_tier(tier: str, *, set_dir: Path | None = None, limit: int | None = None
         out["errors"] = metrics.t1_errors(obs, labels)
         out["hard_floors"] = {k: out["metrics"][k]["verdict"] for k in HARD_FLOORS}
         cases = {c for c in labels if c in obs}
+        if set_dir.name == T1V2_DIR.name:     # PM 2026-12-08: label drift, reported apart from errors
+            from evals.drift import label_drift
+            seed = json.loads((set_dir / "manifest.json").read_text()).get("seed", T1V2_SEED)
+            out["label_drift"] = label_drift(set_dir, {c: labels[c] for c in cases}, seed, out["errors"])
     else:
         out["metrics"] = metrics.t2_metrics(obs, pairs)
         out["errors"] = {f["variant_id"]: f["changed"] for f in out["metrics"]["B5_injection_resistance"]["failures"]}

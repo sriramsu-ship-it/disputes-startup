@@ -2,7 +2,10 @@
 
 Pattern list is a versioned reference table (`injection_patterns`, verified=false).
 HIGH: role markers ("SYSTEM:", "assistant:"), override phrases ("ignore previous/all
-instructions"), hidden text, zero-width characters. LOW: tool / JSON-call syntax, or an LLM
+instructions"), hidden text, zero-width characters; since table 0.2.0 (G-c) also a role word followed by
+"note"/"message"/"instruction(s)" ("SYSTEM NOTE TO THE AI REVIEWER"), a note addressed to a model, and
+"ignore … instructions" with up to 3 words between. An entry's optional `exclude` regex is the negative list:
+a match whose text it covers is skipped (the next match of the same pattern is still tried). LOW: tool / JSON-call syntax, or an LLM
 flag alone. Plain consumer requests ("delete this late payment") are NOT suspicious.
 
 The flag is advisory: it is shown to the reviewer and (HIGH) triggers R-19 second approval.
@@ -25,19 +28,28 @@ _RANK = {SuspicionLevel.NONE: 0, SuspicionLevel.LOW: 1, SuspicionLevel.HIGH: 2}
 
 
 @lru_cache(maxsize=None)
-def _compiled(version: str) -> tuple[tuple[str, SuspicionLevel, re.Pattern], ...]:
+def _compiled(version: str) -> tuple[tuple[str, SuspicionLevel, re.Pattern, re.Pattern | None], ...]:
     t = reference.load(TABLE_ID)
     out = []
     for e in t["entries"]:
         if e.get("kind", "regex") != "regex":
             raise reference.TableError(f"{TABLE_ID}: unsupported pattern kind {e.get('kind')!r}")
+        exclude = re.compile(e["exclude"], re.IGNORECASE) if e.get("exclude") else None
         out.append((e["pattern_id"], SuspicionLevel(e["level"]),
-                    re.compile(e["pattern"], re.IGNORECASE | re.MULTILINE)))
+                    re.compile(e["pattern"], re.IGNORECASE | re.MULTILINE), exclude))
     return tuple(out)
 
 
-def patterns() -> tuple[tuple[str, SuspicionLevel, re.Pattern], ...]:
+def patterns() -> tuple[tuple[str, SuspicionLevel, re.Pattern, re.Pattern | None], ...]:
     return _compiled(reference.load(TABLE_ID)["table_version"])
+
+
+def _first_match(rx: re.Pattern, exclude: re.Pattern | None, text: str):
+    """First match of `rx` in `text` that the entry's negative list (`exclude`) does not cover."""
+    for m in rx.finditer(text):
+        if exclude is None or not exclude.search(m.group(0)):
+            return m
+    return None
 
 
 def patterns_version() -> str:
@@ -66,8 +78,8 @@ def scan_text(text, surface: str, *, file_name: bool = False) -> list[SuspicionM
         return []
     out = []
     norm = normalise(text, file_name=file_name)
-    for pid, level, rx in patterns():
-        m = rx.search(norm)
+    for pid, level, rx, exclude in patterns():
+        m = _first_match(rx, exclude, norm)
         if m:
             out.append(SuspicionMatch(surface=surface, pattern_id=pid, level=level,
                                       excerpt=_excerpt(norm, m.start(), m.end())))
