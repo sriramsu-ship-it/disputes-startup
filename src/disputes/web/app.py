@@ -173,7 +173,8 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     templates = Jinja2Templates(directory=HERE / "templates")
     templates.env.globals.update(label=views.label, mask_account=mask_account,
-                                 reason_codes=act.REASON_CODES, month_words=views.month_words)
+                                 reason_codes=act.REASON_CODES, month_words=views.month_words, rating_words=views.rating_words)
+    templates.env.filters["plain"] = views.plain   # UX review of #42: no raw codes in detail lines
     templates.env.filters["tojson_pretty"] = lambda v: json.dumps(v, indent=2, sort_keys=True, default=str,
                                                                   ensure_ascii=False)
     if not any(isinstance(f, PiiMaskingFilter) for f in req_log.filters):
@@ -813,7 +814,6 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
         return Page("ops_letter.html", {
             "tenant_id": tenant_id, "enabled": t["letter_tool_enabled"], "warning": letter.WARNING,
             "attestation": letter.ATTESTATION, "min_chars": letter.MIN_CHARS, "max_chars": letter.MAX_CHARS,
-            "readable_chars": ctx.cfg.min_chars_per_page,
             "scenarios": [{"code": s.code, "title": s.title, "detail": s.detail.format(m=m)} for s in letter.SCENARIOS],
             "used": letter.used_today(conn, tenant_id, datetime.now(timezone.utc)),
             "per_day": ctx.cfg.sandbox_letters_per_day, "recent": letter.recent(conn, tenant_id),
@@ -821,9 +821,14 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
             "is_admin": ctx.principal.role == Role.ADMIN}, status)
 
     @app.get("/ops/t/{tenant_id}/letter", response_class=HTMLResponse)
-    async def ops_letter(request: Request, tenant_id: str):
+    async def ops_letter(request: Request, tenant_id: str, example: str = ""):
         def work(conn, ctx):
+            from disputes.demo import letter
+            from disputes.intake.clock import zone
             t = letter_gate(conn, ctx, request, tenant_id)
+            if example in letter.BY_CODE:      # "Start from an example" (UX review of #42); made-up text only
+                m = letter.month_words(letter.last_complete_month(datetime.now(zone()).date()))
+                return letter_page(conn, ctx, tenant_id, t, scenario=example, text=letter.example(example, m))
             return letter_page(conn, ctx, tenant_id, t)
         return await handle(request, work)
 

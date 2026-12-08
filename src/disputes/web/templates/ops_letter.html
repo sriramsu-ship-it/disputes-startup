@@ -32,7 +32,8 @@
         <span><strong>{{ s.title }}.</strong> {{ s.detail }}</span></label>{% endfor %}
       <p class="hint">The account, the bureau request and the consumer name are generated. You type only the letter.</p>
     </fieldset>
-    <label for="letter-text"><strong>Letter</strong> <span class="hint">({{ min_chars }} to {{ '{:,}'.format(max_chars) }} characters, plain text. Letters under {{ readable_chars }} characters are treated as unreadable, like a blank scan, and go to a person.)</span></label>
+    <label for="letter-text"><strong>Letter</strong> <span class="hint">({{ min_chars }} to {{ '{:,}'.format(max_chars) }} characters, plain text, made-up details only)</span></label>
+    <p class="small" data-testid="letter-examples">Start from an example: {% for s in scenarios %}<a href="?example={{ s.code }}">{{ s.title | lower }}</a>{{ ', ' if not loop.last }}{% endfor %}.</p>
     <textarea id="letter-text" name="letter" rows="12" minlength="{{ min_chars }}" maxlength="{{ max_chars }}" required class="letter-text">{{ text }}</textarea>
     <label class="check-row"><input type="checkbox" name="attest" value="yes" required> <span data-testid="letter-attestation">{{ attestation }}</span></label>
     <p><button class="btn btn-primary" type="submit">Run this letter</button>

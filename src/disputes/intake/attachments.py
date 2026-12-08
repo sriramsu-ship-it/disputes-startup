@@ -154,8 +154,13 @@ def inspect_attachment(att: Attachment, cfg: Config) -> AttachmentFinding:
     hidden_idx = {i for a, b in spans for i in range(a, b)}
     visible = sum(1 for i, c in enumerate(text) if c not in ZERO_WIDTH_CHARS and i not in hidden_idx)
     chars_per_page = visible / pages_for_ratio
-    if chars_per_page < cfg.min_chars_per_page:
-        reasons.append(TOO_FEW_CHARS)
+    if mt == "application/pdf":
+        # PM ruling 2026-12-08 (roadmap §4b): the per-page threshold is for PDF pages only, where it catches
+        # scans with a thin text layer.
+        if chars_per_page < cfg.min_chars_per_page:
+            reasons.append(TOO_FEW_CHARS)
+    elif not any(not c.isspace() and c not in ZERO_WIDTH_CHARS and i not in hidden_idx for i, c in enumerate(text)):
+        reasons.append(TOO_FEW_CHARS)          # plain text: readable when it has any visible text; empty stays unreadable
 
     readable = not reasons
     hidden = bool(spans) or _has_hidden_hint(att)

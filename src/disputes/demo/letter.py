@@ -102,6 +102,25 @@ SCENARIOS = (
              "{m} reported 30 days late while a forbearance plan covered that month."),
 )
 BY_CODE = {s.code: s for s in SCENARIOS}
+
+_EXAMPLES = {
+    "CLEAN": "To whom it may concern,\n\nI am writing about my credit card with you. My report shows a late payment "
+             "for {m} and I do not understand why. I have paid every month on time. Please check your records and "
+             "correct this.\n\nThank you,\nA made-up customer",
+    "LATE_LEDGER_ON_TIME": "Hello,\n\nYou reported my card as 30 days late for {m}. That is wrong. I paid that month on "
+                           "time, a few days before the due date, from my checking account. Please fix my payment "
+                           "history.\n\nRegards,\nA made-up customer",
+    "LATE_LEDGER_AGREES": "Dear lender,\n\nMy credit report says I was 30 days late in {m}. I always pay on time and I "
+                          "think this is a mistake. Please remove the late mark.\n\nSincerely,\nA made-up customer",
+    "LATE_FORBEARANCE": "To the dispute team,\n\nYou reported me 30 days late in {m}, but I was on a hardship plan "
+                        "that you approved, and I was told nothing would be reported while it was active. Please "
+                        "correct this.\n\nThank you,\nA made-up customer",
+}
+
+
+def example(code: str, m: str) -> str:
+    """A made-up starting letter for the scenario (no personal details; passes the screen)."""
+    return _EXAMPLES[code].format(m=m)
 CRAS = ("SYNTH-CRA-1", "SYNTH-CRA-2", "SYNTH-CRA-3")
 
 

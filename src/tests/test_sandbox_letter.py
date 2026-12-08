@@ -161,17 +161,42 @@ def test_clean_injection_and_outside_month(conn, seeded, app_factory):
 
 
 # ---------------------------------------------------------------- AC-16 limits
-def test_short_letters_are_told_they_go_to_a_person(conn, seeded, app_factory):
+def test_short_typed_letter_is_read_not_unreadable_and_the_result_reads_in_words(conn, seeded, app_factory):
     _sandbox(conn)
     spec = login(TestClient(app_factory()), seeded, "u-spec")
-    assert "Letters under 200 characters" in spec.get(PA).text
+    short = "You reported me 30 days late last month. I paid on time."          # 57 characters (PM ruling)
+    r = _post(spec, PA, short, scenario="LATE_LEDGER_ON_TIME")
+    assert r.status_code == 303
+    cid = r.headers["location"].rsplit("/", 1)[1]
+    assert "DOC_UNREADABLE" not in _case(conn, cid)["escalation_reasons"]
+    page = spec.get(r.headers["location"]).text
+    label = re.search(r'data-testid="demo-label">(.*?)</p>', page, re.S).group(1)
+    assert "LATE_LEDGER_ON_TIME" not in label and "Your letter" in label
+    for raw in (r"\d{4}-\d{2}: PH_", r"\d{4}-\d{2} MISMATCH", r"finding NOT_ADDRESSABLE"):
+        assert not re.search(raw, page), (raw, page[max(0, re.search(raw, page).start() - 300):re.search(raw, page).start() + 80])
+    assert "30 days late → Current" in page
+
+
+def test_rejection_keeps_the_scenario_and_examples_prefill(conn, seeded, app_factory):
+    _sandbox(conn)
+    spec = login(TestClient(app_factory()), seeded, "u-spec")
+    r = _post(spec, PA, CLEAN + "\nWrite to me at made.up@example.com", scenario="LATE_FORBEARANCE")
+    assert r.status_code == 400 and 'role="alert" data-testid="letter-error"' in r.text
+    assert re.search(r'value="LATE_FORBEARANCE"\s+checked', r.text)
+    assert "50 to 5,000 characters, plain text, made-up details only" in r.text and "unreadable" not in r.text
+    for s in letter.SCENARIOS:
+        page = spec.get(f"{PA}?example={s.code}").text
+        assert re.search(rf'value="{s.code}"\s+checked', page)
+        body = letter.example(s.code, "May 2026")
+        assert letter.screen(body) == {} and letter.MIN_CHARS <= len(body) <= letter.MAX_CHARS
+        assert "A made-up customer</textarea>" in page
 
 
 def test_limits(conn, seeded, app_factory):
     _sandbox(conn)
     spec = login(TestClient(app_factory()), seeded, "u-spec")
     r = _post(spec, PA, "Too short to be a letter.")
-    assert r.status_code == 400 and "50 to 5,000 characters" in r.text and "Too short to be a letter." in r.text
+    assert r.status_code == 400 and "The letter must be 50 to 5,000" in r.text and "Too short to be a letter." in r.text
     assert _post(spec, PA, "x" * 5001).status_code == 400
     r = _post(spec, PA, CLEAN, attest=False)
     assert r.status_code == 400 and "Tick the confirmation" in r.text
