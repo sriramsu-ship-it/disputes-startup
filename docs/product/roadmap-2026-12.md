@@ -243,6 +243,29 @@ Stage 4 (PR #26) shows the offline stand-in failing B2 (7/690), B3, B4 (100/150)
 
 **Build order:** R-63, then R-66's duplicate match (needed by R-64), then R-64, then R-65, then the R-66 flag alerts.
 
+## 4d. Batch 4 specs: coverage II (ownership, mass and template disputes)
+**Status:** written 2026-12-08, ready for UX and build after batch 3. Synthetic only. The system never proposes DELETE (R-10 unchanged); an ownership dispute that should end in deletion is a supervisor decision with second approval (R-19). Identity-theft signals still route first (R-07, R-62).
+
+### R-67 Non-fraud ownership ("not mine", mixed file, authorized user)
+**Problem.** "Not mine" is the largest dispute group (33%, CFPB 2011 [A, dated]). Not all of it is identity theft: mixed files (a CRA attached someone else's tradeline), authorized-user and joint-account disputes. Verifying someone else's account onto a consumer's file is high harm.
+**Requirement.**
+1. SoR gains per account: holders and roles (placeholder ECOA-style table, `verified=false`: INDIVIDUAL, JOINT, AUTHORIZED_USER, CO_SIGNER), and per holder: name, address history, SSN last 4, date of birth (all synthetic). ACDV fixtures carry the CRA's consumer identifiers.
+2. Identity match per strong identifier (SSN last 4, DOB) and supporting identifier (name, any address in history): MATCH, MISMATCH, NO_DATA. Investigation steps: IDENTITY_MATCH, HOLDER_ROLE, ACCOUNT_OPENING (R-62 data).
+3. Outcome rules: any fraud signal → R-07 rule 1. Any strong-identifier MISMATCH or NO_DATA → ESCALATED / OWNERSHIP_MISMATCH (new closed-list reason), with a supervisor note that deletion needs second approval. Consumer is AUTHORIZED_USER or CO_SIGNER → ESCALATED / OWNERSHIP_POLICY (client policy decides; candidate for R-42 handoff). VERIFY may be proposed only when both strong identifiers MATCH, the consumer is an INDIVIDUAL or JOINT holder, an account-opening record exists, and no claim is SUPPORTED.
+4. Case view: an identity-match table (ACDV vs SoR per identifier, masked per UXF-4) and the holder role.
+**AC-67.1** Property test: no VERIFY unless both strong identifiers MATCH and the opening record exists. **AC-67.2** An authorized-user fixture escalates OWNERSHIP_POLICY. **AC-67.3** A mixed-file fixture (SSN last 4 differs) escalates OWNERSHIP_MISMATCH and never drafts a VERIFY narrative. **AC-67.4** Identifiers are masked by default; reveal is audited. **AC-67.5** t1_frozen_v3 adds ≥150 ownership should-not-verify cases; B2 reported for that stratum.
+
+### R-68 Mass, template and credit-repair dispute detection
+**Problem.** Complaints average 6.6 disputed items and the CFPB flags "credit washing" (611(e) report, Dec 2026 [A]); credit-repair-prepared direct disputes fall under a 1022.43(b) exception.
+**Requirement.**
+1. Near-duplicate detection across a tenant's disputes in a rolling 30 days (config): normalised text shingles, similarity ≥ threshold (config, placeholder 0.85) → TEMPLATE_CLUSTER tag with the cluster ID and size.
+2. Credit-repair markers (placeholder pattern table, `verified=false`): organisation letterhead or signature, "credit repair", identical item lists. Tag CRO_SUSPECTED.
+3. Effects: **ACDV cases are always investigated** (a tag never denies or shortens an investigation). For DIRECT cases, CRO_SUSPECTED feeds R-64's EXCEPTION proposal (supervisor confirms). Multi-item letters split into one claim per item (R-11), so no item is silently dropped.
+4. Supervisor view: clusters with size, first and last seen, channels and outcomes; portal shows the count per period (analytics for the client, no consumer text).
+**AC-68.1** Generated clusters of k templated letters with light edits are grouped with recall ≥ 95% and no cross-tenant grouping (test). **AC-68.2** An ACDV with TEMPLATE_CLUSTER follows the normal pipeline (property test: tags never change outcome rules). **AC-68.3** A DIRECT letter with CRO markers yields an EXCEPTION *proposal* only. **AC-68.4** A 7-item letter produces 7 claims, each mapped or escalated.
+
+**Build order:** R-68 detection first (small, no rules change), then R-67.
+
 ## 5. Founder track (Sriram; not code)
 1. **Batch order** (decision card 2026-12-06).
 2. **Vendor-risk pack** as a sales artifact: subprocessors (LLM provider and its retention terms), data-flow diagram, US data location, SOC 2 plan, AI governance summary from R-59, examiner access, BCP. PM can draft it once you say who it is for.
