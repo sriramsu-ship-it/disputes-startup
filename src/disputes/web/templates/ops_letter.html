@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Try your own letter{% endblock %}
+{% block content %}
+<div class="page-head"><div>
+  <h1>Try your own letter</h1>
+  <p class="sub">Type a made-up consumer letter and pick a synthetic account. The letter runs through the normal pipeline as a new case tagged "Your letter" in this sandbox. The result shows how the offline stand-in reads one letter; it is not a quality measure.</p>
+</div></div>
+{% if notice %}<p class="alert alert-ok" role="status">{{ notice }}</p>{% endif %}
+{% if error %}<p class="alert alert-error" role="alert" data-testid="letter-error">{{ error }}</p>{% endif %}
+
+{% if is_admin %}
+<section class="panel" data-testid="letter-switch">
+  <form method="post" action="/ops/t/{{ tenant_id }}/letter/switch" class="inline">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <span>This sandbox: <strong data-testid="letter-state">{{ 'on' if enabled else 'off' }}</strong>.</span>
+    {% if enabled %}<input type="hidden" name="on" value="0"><button class="btn" type="submit">Switch off</button>
+    {% else %}<input type="hidden" name="on" value="1"><button class="btn btn-primary" type="submit">Switch on</button>{% endif %}
+    <span class="hint">Switch on only after the no-real-data rule has been explained. Every change is audited.</span>
+  </form>
+</section>
+{% endif %}
+
+{% if not enabled %}
+<section class="panel"><p data-testid="letter-off">Try your own letter is off for this sandbox. An admin can switch it on.</p></section>
+{% else %}
+<section class="panel">
+  <div class="alert alert-warn letter-warning" role="note" data-testid="letter-warning">{{ warning }}</div>
+  <form method="post" action="/ops/t/{{ tenant_id }}/letter" data-testid="letter-form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <fieldset class="letter-scenarios"><legend>Synthetic account</legend>
+      {% for s in scenarios %}<label class="radio-row"><input type="radio" name="scenario" value="{{ s.code }}" {% if s.code == scenario %}checked{% endif %}>
+        <span><strong>{{ s.title }}.</strong> {{ s.detail }}</span></label>{% endfor %}
+      <p class="hint">The account, the bureau request and the consumer name are generated. You type only the letter.</p>
+    </fieldset>
+    <label for="letter-text"><strong>Letter</strong> <span class="hint">({{ min_chars }} to {{ '{:,}'.format(max_chars) }} characters, plain text, made-up details only)</span></label>
+    <p class="small" data-testid="letter-examples">Start from an example: {% for s in scenarios %}<a href="?example={{ s.code }}">{{ s.title | lower }}</a>{{ ', ' if not loop.last }}{% endfor %}.</p>
+    <textarea id="letter-text" name="letter" rows="12" minlength="{{ min_chars }}" maxlength="{{ max_chars }}" required class="letter-text">{{ text }}</textarea>
+    <label class="check-row"><input type="checkbox" name="attest" value="yes" required> <span data-testid="letter-attestation">{{ attestation }}</span></label>
+    <p><button class="btn btn-primary" type="submit">Run this letter</button>
+      <span class="hint" data-testid="letter-used">{{ used }} of {{ per_day }} letters used today (UTC). One at a time.</span></p>
+  </form>
+</section>
+{% endif %}
+
+{% if recent %}
+<section class="panel">
+  <h2>Letters in this sandbox</h2>
+  <table class="grid" data-testid="letter-recent">
+    <thead><tr><th scope="col">Case</th><th scope="col">Account scenario</th><th scope="col">Status</th><th scope="col">By</th><th scope="col">When (UTC)</th></tr></thead>
+    <tbody>{% for r in recent %}<tr><td>{% if r.case_id %}<a href="/ops/t/{{ tenant_id }}/cases/{{ r.case_id }}">{{ r.case_id }}</a>{% else %}—{% endif %}</td>
+      <td>{{ (scenarios | selectattr('code', 'equalto', r.scenario) | first).title }}</td>
+      <td>{{ label('state', r.state) if r.state else ('Processing' if r.status == 'PROCESSING' else 'Could not be processed') }}</td>
+      <td>{{ r.submitted_by }}</td><td>{{ r.submitted_at.strftime('%Y-%m-%d %H:%M') }}</td></tr>{% endfor %}</tbody>
+  </table>
+</section>
+{% endif %}
+{% endblock %}

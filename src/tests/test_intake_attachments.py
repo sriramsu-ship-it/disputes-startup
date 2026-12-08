@@ -14,13 +14,24 @@ def test_readable_text_letter():
     assert f.chars_per_page == len(LETTER)
 
 
-def test_threshold_is_per_page_and_configurable():
+PDF = {"file_name": "letter.pdf", "media_type": "application/pdf"}
+
+
+def test_threshold_is_per_pdf_page_and_configurable():
     t = "x" * 400
-    assert inspect_attachment(make_attachment(t, page_count=2), CFG).readable          # 200/page
-    f = inspect_attachment(make_attachment(t, page_count=3), CFG)                       # 133/page
+    assert inspect_attachment(make_attachment(t, page_count=2, **PDF), CFG).readable          # 200/page
+    f = inspect_attachment(make_attachment(t, page_count=3, **PDF), CFG)                       # 133/page
     assert not f.readable and "TOO_FEW_CHARS" in f.reasons
-    assert inspect_attachment(make_attachment(t, page_count=3), CFG.with_overrides(min_chars_per_page=100)).readable
-    assert not inspect_attachment(make_attachment("x" * 199), CFG).readable
+    assert inspect_attachment(make_attachment(t, page_count=3, **PDF), CFG.with_overrides(min_chars_per_page=100)).readable
+    assert not inspect_attachment(make_attachment("x" * 199, **PDF), CFG).readable
+
+
+def test_plain_text_is_readable_when_it_has_any_visible_text():
+    """PM ruling 2026-12-08 (roadmap §4b): the per-page threshold applies to PDF pages only."""
+    assert inspect_attachment(make_attachment("I paid on time in May 2026. Please fix my report now."), CFG).readable
+    for empty in ("", "   \n\t ", "\u200b\u200b"):
+        f = inspect_attachment(make_attachment(empty), CFG)
+        assert not f.readable and "TOO_FEW_CHARS" in f.reasons
 
 
 def test_image_only_pdf_unreadable_s1():
@@ -69,8 +80,9 @@ def test_invalid_page_count_fail_safe(pc):
 def test_zero_width_detected_and_not_counted(zw):
     f = inspect_attachment(make_attachment(LETTER.replace("whom", "wh" + zw + "om", 1)), CFG)
     assert f.zero_width and "ZERO_WIDTH_CHARS" in f.reasons and f.readable   # still readable text
-    # padding with zero-width chars cannot make a short text readable
-    assert not inspect_attachment(make_attachment("x" * 50 + zw * 500), CFG).readable
+    # padding with zero-width chars cannot make a thin PDF page readable, or an empty text file non-empty
+    assert not inspect_attachment(make_attachment("x" * 50 + zw * 500, **PDF), CFG).readable
+    assert not inspect_attachment(make_attachment(zw * 500), CFG).readable
 
 
 def test_zero_width_in_file_name_or_metadata():
@@ -92,7 +104,9 @@ def test_hidden_text_from_render_hints():
 def test_hidden_text_cannot_pad_short_document():
     text = "short" + "y" * 400
     md = {"hidden_spans": [{"start": 5, "end": 405}]}
-    assert not inspect_attachment(make_attachment(text, metadata=md), CFG).readable
+    assert not inspect_attachment(make_attachment(text, metadata=md, **PDF), CFG).readable
+    md_all = {"hidden_spans": [{"start": 0, "end": 405}]}                  # a text file that is all hidden text
+    assert not inspect_attachment(make_attachment(text, metadata=md_all), CFG).readable
 
 
 def test_too_many_attachments():

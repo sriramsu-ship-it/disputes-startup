@@ -7,7 +7,7 @@
   <span class="step-res">{% if r.style == 'plain' %}<span class="muted">{{ r.result }}</span>{% else %}<span class="chip res-chip-{{ r.style }}">{{ r.result }}</span>{% endif %}</span>
   <span class="step-ev mono">{% for e in r.evidence %}<a href="#ev-{{ e }}">{{ e }}</a>{% if not loop.last %}, {% endif %}{% else %}—{% endfor %}</span>
   <span class="step-by muted">{{ r.by }}{% if r.when %} · {{ r.when }}{% endif %}</span>
-  {% if r.detail %}<span class="step-detail muted">{{ r.detail }}</span>{% endif %}
+  {% if r.detail %}<span class="step-detail muted">{{ r.detail | plain }}</span>{% endif %}
 </li>
 {% endmacro %}
 {% macro missing_row(g) %}

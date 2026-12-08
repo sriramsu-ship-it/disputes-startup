@@ -173,7 +173,8 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     templates = Jinja2Templates(directory=HERE / "templates")
     templates.env.globals.update(label=views.label, mask_account=mask_account,
-                                 reason_codes=act.REASON_CODES, month_words=views.month_words)
+                                 reason_codes=act.REASON_CODES, month_words=views.month_words, rating_words=views.rating_words)
+    templates.env.filters["plain"] = views.plain   # UX review of #42: no raw codes in detail lines
     templates.env.filters["tojson_pretty"] = lambda v: json.dumps(v, indent=2, sort_keys=True, default=str,
                                                                   ensure_ascii=False)
     if not any(isinstance(f, PiiMaskingFilter) for f in req_log.filters):
@@ -596,8 +597,11 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
             else:
                 alerts, alert_at = [], 0
             rows = demo_labels.with_labels(conn, tenant_id=tenant_id, rows=rows)
-            tname = conn.execute("SELECT display_name FROM tenants WHERE tenant_id = %s", (tenant_id,)).fetchone()
+            tname = conn.execute("SELECT display_name, is_sandbox FROM tenants WHERE tenant_id = %s",
+                                 (tenant_id,)).fetchone()
+            letter_link = tname["is_sandbox"] and ctx.principal.role.value in ("SPECIALIST", "SUPERVISOR", "ADMIN")
             return Page("ops_queue.html", {"tenant_id": tenant_id, "tenant_name": tname["display_name"],
+                                           "letter_link": letter_link,
                                            "rows": rows, "state": state, "flag": flag, "view": view,
                                            "alerts": alerts, "alert_at": alert_at, "sees_alerts": sees_alerts,
                                            "alerts_n": len(views.alert_rows(conn, tenant_id=tenant_id)) if sees_alerts else 0,
@@ -788,6 +792,74 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
                                      headers={"Content-Disposition":
                                               f'attachment; filename="review-metrics-{tenant_id}.csv"'})
         return await handle(request, work)
+
+    # ------------------------------------------------------------ try your own letter (R-50, sandbox only)
+    def letter_gate(conn, ctx: Ctx, request: Request, tenant_id: str) -> dict:
+        from disputes.demo import letter
+        staff(ctx)                                          # CLIENT_VIEWER: 403 in every tenant (R-39)
+        require_tenant(conn, ctx, request, tenant_id)       # no access: 404, audited
+        t = letter.tenant_state(conn, tenant_id)
+        if t is None or not t["is_sandbox"]:
+            raise HttpError(404, "Page not found.")
+        if ctx.principal.role.value not in letter.ALLOWED_ROLES:
+            raise HttpError(403, "Your role cannot open this page.")
+        return t
+
+    def letter_page(conn, ctx, tenant_id: str, t: dict, *, error=None, status=200, text="", scenario="",
+                    notice=None):
+        from disputes.demo import letter
+        from disputes.intake.clock import zone
+        today = datetime.now(zone()).date()
+        m = letter.month_words(letter.last_complete_month(today))
+        return Page("ops_letter.html", {
+            "tenant_id": tenant_id, "enabled": t["letter_tool_enabled"], "warning": letter.WARNING,
+            "attestation": letter.ATTESTATION, "min_chars": letter.MIN_CHARS, "max_chars": letter.MAX_CHARS,
+            "scenarios": [{"code": s.code, "title": s.title, "detail": s.detail.format(m=m)} for s in letter.SCENARIOS],
+            "used": letter.used_today(conn, tenant_id, datetime.now(timezone.utc)),
+            "per_day": ctx.cfg.sandbox_letters_per_day, "recent": letter.recent(conn, tenant_id),
+            "error": error, "notice": notice, "text": text, "scenario": scenario or "CLEAN",
+            "is_admin": ctx.principal.role == Role.ADMIN}, status)
+
+    @app.get("/ops/t/{tenant_id}/letter", response_class=HTMLResponse)
+    async def ops_letter(request: Request, tenant_id: str, example: str = ""):
+        def work(conn, ctx):
+            from disputes.demo import letter
+            from disputes.intake.clock import zone
+            t = letter_gate(conn, ctx, request, tenant_id)
+            if example in letter.BY_CODE:      # "Start from an example" (UX review of #42); made-up text only
+                m = letter.month_words(letter.last_complete_month(datetime.now(zone()).date()))
+                return letter_page(conn, ctx, tenant_id, t, scenario=example, text=letter.example(example, m))
+            return letter_page(conn, ctx, tenant_id, t)
+        return await handle(request, work)
+
+    @app.post("/ops/t/{tenant_id}/letter")
+    async def ops_letter_submit(request: Request, tenant_id: str):
+        def work(conn, ctx, form):
+            from disputes.demo import letter
+            t = letter_gate(conn, ctx, request, tenant_id)
+            scenario = str(form.get("scenario", ""))
+            try:
+                r = letter.submit(conn, tenant_id=tenant_id, actor_id=ctx.principal.user_id,
+                                  actor_role=ctx.principal.role.value, text=str(form.get("letter", "")),
+                                  scenario=scenario, attested=form.get("attest") == "yes", cfg=ctx.cfg)
+            except letter.LetterRefused as e:
+                return letter_page(conn, ctx, tenant_id, t, error=str(e), status=e.status, scenario=scenario,
+                                   text=str(form.get("letter", "")) if e.keep_text else "")
+            return RedirectResponse(f"/ops/t/{tenant_id}/cases/{r['case_id']}", 303)
+        return await handle(request, work, form=True)
+
+    @app.post("/ops/t/{tenant_id}/letter/switch")
+    async def ops_letter_switch(request: Request, tenant_id: str):
+        def work(conn, ctx, form):
+            from disputes.demo import letter
+            t = letter_gate(conn, ctx, request, tenant_id)
+            require(ctx, Role.ADMIN)
+            on = form.get("on") == "1"
+            letter.set_enabled(conn, tenant_id=tenant_id, on=on, actor_id=ctx.principal.user_id,
+                               actor_role=ctx.principal.role.value)
+            t = {**t, "letter_tool_enabled": on}
+            return letter_page(conn, ctx, tenant_id, t, notice="Try your own letter is now " + ("on." if on else "off."))
+        return await handle(request, work, form=True)
 
     # ------------------------------------------------------------ /ops/quality (R-59)
     def quality_access(conn, ctx: Ctx, request: Request) -> None:

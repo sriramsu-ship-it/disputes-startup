@@ -18,7 +18,7 @@
           <input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn btn-link" type="submit" data-testid="reveal-account">Show</button></form>{% endif %}{% endif %}</span>
       <span>Channel {{ case.channel }}</span>
     </p>
-    {% if demo %}<p class="demo-note" data-testid="demo-label"><span class="chip chip-demo">{{ demo.label }}{% if demo.key %} {{ demo.key }}{% endif %}</span> <strong>{{ demo.title }}.</strong> {{ demo.description }}</p>{% endif %}
+    {% if demo %}<p class="demo-note" data-testid="demo-label"><span class="chip chip-demo">{{ demo.label }}{% if demo.key and demo.label != 'Your letter' %} {{ demo.key }}{% endif %}</span> <strong>{{ demo.title }}.</strong> {{ demo.description }}</p>{% endif %}
   </div>
   {% if ruler %}
   <div class="ruler" aria-label="Deadline">
@@ -52,14 +52,14 @@
     </dl>
     {% if outcome_firings %}
     <h3>Rules behind the proposal</h3>
-    <ul class="firings">{% for f in outcome_firings %}<li><code>{{ f.rule_id }}</code> v{{ f.rule_version }}{% if f.evidence_ids %}: {% for e in f.evidence_ids %}<a href="#ev-{{ e }}" class="evref">{{ e }}</a>{% endfor %}{% endif %}{% if f.detail %} <span class="muted">{{ f.detail }}</span>{% endif %}</li>{% endfor %}</ul>
+    <ul class="firings">{% for f in outcome_firings %}<li><code>{{ f.rule_id }}</code> v{{ f.rule_version }}{% if f.evidence_ids %}: {% for e in f.evidence_ids %}<a href="#ev-{{ e }}" class="evref">{{ e }}</a>{% endfor %}{% endif %}{% if f.detail %} <span class="muted">{{ f.detail | plain }}</span>{% endif %}</li>{% endfor %}</ul>
     {% endif %}
     {% if escalations %}
     <h3>Escalation reasons</h3>
     <ul class="escalations" data-testid="escalations">
       {% for e in escalations %}
       <li><span class="chip {{ 'chip-fraud' if e.reason == 'ID_FRAUD_SUSPECTED' else 'chip-warn' }}">{{ e.reason }}</span>
-        {% if e.firings %}{% for f in e.firings %}<code>{{ f.rule_id }}</code> v{{ f.rule_version }}{% for ev in f.evidence_ids %} <a href="#ev-{{ ev }}" class="evref">{{ ev }}</a>{% endfor %}{% if f.detail %} <span class="muted">{{ f.detail }}</span>{% endif %}{% endfor %}
+        {% if e.firings %}{% for f in e.firings %}<code>{{ f.rule_id }}</code> v{{ f.rule_version }}{% for ev in f.evidence_ids %} <a href="#ev-{{ ev }}" class="evref">{{ ev }}</a>{% endfor %}{% if f.detail %} <span class="muted">{{ f.detail | plain }}</span>{% endif %}{% endfor %}
         {% else %}<span class="muted">raised at {{ e.origin }}</span>{% endif %}</li>
       {% endfor %}
     </ul>
@@ -201,7 +201,7 @@
   <dl class="kv tight">
     <dt>Proposal</dt><dd>{{ label('outcome', proposal.outcome) if proposal.outcome else 'None (escalated)' }}</dd>
     <dt>Working decision</dt><dd data-testid="working-outcome">{{ label('outcome', working.outcome) if working.outcome else 'Not chosen' }}{% if departs %} <span class="chip chip-human">changed by reviewer</span>{% endif %}</dd>
-    {% if working.corrections %}<dt>Corrections</dt><dd>{% for c in working.corrections %}{{ c.month }}: {{ c.reported or '—' }} to {{ c.corrected }}<br>{% endfor %}</dd>{% endif %}
+    {% if working.corrections %}<dt>Corrections</dt><dd>{% for c in working.corrections %}{{ month_words(c.month) }}: {{ rating_words(c.reported) }} → {{ rating_words(c.corrected) }}<br>{% endfor %}</dd>{% endif %}
   </dl>
   {% if corr %}<p class="tally" data-testid="corrections-tally"><a href="#corrections">{{ corr.heading }}</a></p>{% endif %}
   <p class="tally" data-testid="decision-tally"><a href="#investigation">Required for {{ inv.category }}: {{ inv.required_recorded }} of {{ inv.required_total }} recorded</a></p>

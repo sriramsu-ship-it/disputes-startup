@@ -552,3 +552,22 @@ def alert_banner(conn, case: dict, role) -> dict | None:
         last = rows[-1]
         closed = f"Correction held in the {_day(last['closed_file_date'])} file. Alert closed."
     return {"open": items, "closed": closed, "can_act": getattr(role, "value", role) in ACTION_ROLES}
+
+
+_YM = re.compile(r"(?<![\d-])(\d{4})-(\d{2})(?![\d-])")
+_PH = re.compile(r"\bPH_[A-Z0-9_]+\b")
+_FINDING = re.compile(r"\bfinding (CONTRADICTED|SUPPORTED|NOT_ADDRESSABLE)\b:?\s*")
+_MONTH_STATE = re.compile(r"\b(MISMATCH|MATCH|NO_DATA)\b")
+
+
+def plain(text) -> str:
+    """Machine detail lines in plain words (UX review of #42): 2026-11 → Nov 2026, PH_R30 → 30 days late,
+    MISMATCH → differs, 'finding NOT_ADDRESSABLE: …' → "Records can't tell: …". Display only."""
+    if not text:
+        return text or ""
+    s = str(text)
+    s = _FINDING.sub(lambda m: FINDING_LABELS[m.group(1)] + ": ", s)
+    s = _PH.sub(lambda m: rating_words(m.group(0)), s)
+    s = _MONTH_STATE.sub(lambda m: MONTH_LABELS[m.group(1)].lower(), s)
+    s = _YM.sub(lambda m: month_words(m.group(0)), s)
+    return s
