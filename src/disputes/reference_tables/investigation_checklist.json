@@ -1,8 +1,8 @@
 {
   "table_id": "investigation_checklist",
-  "table_version": "0.3.0",
+  "table_version": "0.4.0",
   "verified": false,
-  "source": "NONE - written by the developer on 2026-12-06 from PRD roadmap-2026-12 §4 R-54 item 3 (payment history v1), FURNISHING_RECORD added 2026-12-06 per R-55 AC-55.3; not reviewed by a practitioner or counsel; IDENTITY_FRAUD steps added 2026-12-08 per R-62 item 4 and roadmap §3 (BLOCK_REGISTRY, RED_FLAGS, ACCOUNT_OPENING); not reviewed",
+  "source": "NONE - written by the developer on 2026-12-06 from PRD roadmap-2026-12 §4 R-54 item 3 (payment history v1), FURNISHING_RECORD added 2026-12-06 per R-55 AC-55.3; not reviewed by a practitioner or counsel; IDENTITY_FRAUD steps added 2026-12-08 per R-62 item 4 and roadmap §3 (BLOCK_REGISTRY, RED_FLAGS, ACCOUNT_OPENING); not reviewed; BALANCE steps added 2026-12-08 per R-61 AC-61.5 and roadmap §3 (LEDGER_WINDOW, BALANCE_RECON plus the shared steps); not reviewed",
   "source_note": "R-54: step types a case of the category must have in its investigation log before APPROVE. `required_if` = has_letter_or_free_text means the step is required only when the ACDV carries an attachment or free text. Removing a step type for a deployment is the config key investigation_checklist_skip (ADMIN proposal + a different ADMIN's approval, audited; AC-54.5). `nothing_found_is_normal` = true means a NOT_FOUND result for that step is routine (shown as \"None on file\", not an exception); the export is unchanged (UX review of PR #30).",
   "entries": [
     {
@@ -74,6 +74,60 @@
       "category": "IDENTITY_FRAUD",
       "step_type": "ACCOUNT_OPENING",
       "label": "Account opening: application channel and date"
+    },
+    {
+      "category": "BALANCE",
+      "step_type": "ACDV_FIELDS",
+      "label": "Bureau request (ACDV) fields reviewed"
+    },
+    {
+      "category": "BALANCE",
+      "step_type": "ATTACHMENT",
+      "label": "Every attachment reviewed"
+    },
+    {
+      "category": "BALANCE",
+      "step_type": "SOR_ACCOUNT",
+      "label": "Account looked up in the system of record"
+    },
+    {
+      "category": "BALANCE",
+      "step_type": "LEDGER_WINDOW",
+      "label": "Ledger postings from the last agreed balance to the reported balance date"
+    },
+    {
+      "category": "BALANCE",
+      "step_type": "BALANCE_RECON",
+      "label": "Reported balance and amount past due compared with our cycle record, each difference itemised"
+    },
+    {
+      "category": "BALANCE",
+      "step_type": "NOTES_STRUCTURED",
+      "label": "Structured account notes (hardship, deferral, forbearance)",
+      "nothing_found_is_normal": true
+    },
+    {
+      "category": "BALANCE",
+      "step_type": "NOTES_FREE_TEXT",
+      "label": "Free-text servicing notes",
+      "nothing_found_is_normal": true
+    },
+    {
+      "category": "BALANCE",
+      "step_type": "FURNISHING_RECORD",
+      "label": "Furnishing record: which bureaus the account is reported to and what each was last sent"
+    },
+    {
+      "category": "BALANCE",
+      "step_type": "PRIOR_DISPUTES",
+      "label": "Prior and repeat disputes on the account",
+      "nothing_found_is_normal": true
+    },
+    {
+      "category": "BALANCE",
+      "step_type": "CLAIM_EXTRACTION",
+      "label": "Consumer's claims identified",
+      "required_if": "has_letter_or_free_text"
     }
   ]
 }

@@ -356,3 +356,18 @@ tr.alert-row td:first-child { box-shadow: inset 4px 0 0 var(--breached); }
 tr.alert-row.is-blocked-data td:first-child { box-shadow: inset 4px 0 0 var(--fraud); }
 .quality-holdout { margin: .6rem 0 1rem; } .quality-holdout h3 { font-size: 1rem; margin: 0 0 .3rem; } .print .quality-holdout table { font-size: 8.5pt; } .print .quality-holdout h3 { font-size: 9.5pt; }
 .print .quality-holdout { margin: .2rem 0 .3rem; } .print .quality-holdout p { margin: .1rem 0; }
+
+/* R-61 balance (docs/ux/batch2-design-notes.md UX-61.1-61.7) */
+.bal-headline { font-weight: 600; margin: 0 0 .6rem; }
+.bal-quote { font-family: var(--serif); font-style: italic; margin: .3rem 0 .6rem; padding-left: .8rem; border-left: 3px solid var(--rule); }
+.bal-table { font-variant-numeric: tabular-nums; }
+.bal-table td.num, .bal-table th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.bal-table tbody th[scope="row"] { font-weight: 400; text-align: left; }
+.bal-table tr.bal-sum th, .bal-table tr.bal-sum td, .bal-table tr.bal-recon th, .bal-table tr.bal-recon td, .bal-table tr.bal-diff th, .bal-table tr.bal-diff td { font-weight: 700; }
+.bal-table tr.bal-claimed td, .bal-table tr.bal-claimed th { background: var(--teal-2); }
+.bal-match-note { color: var(--teal); font-size: .85rem; font-weight: 600; }
+.bal-table tr.bal-nopost td, .bal-table tr.bal-nopost th { background: var(--atrisk-bg); color: var(--atrisk); }
+.bal-table tr.bal-bad td, .bal-table tr.bal-bad th { background: var(--breached-bg); color: var(--breached); }
+.bal-table tr.bal-differs td, .bal-table tr.bal-differs th { color: var(--atrisk); }
+.bal-fold details summary { cursor: pointer; color: var(--teal); }
+.bal-pastdue { margin-top: .8rem; max-width: 36rem; }

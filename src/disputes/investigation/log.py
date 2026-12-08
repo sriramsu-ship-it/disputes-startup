@@ -24,6 +24,9 @@ PLAIN_LABELS = {
     "BLOCK_REGISTRY": "Block registry", "RED_FLAGS": "Identity match (red flags)",
     "ACCOUNT_OPENING": "Account opening",
 }  # UX note §2: plain words, one table
+# R-61 balance (AC-61.5): LEDGER_WINDOW is shared with PAYMENT_HISTORY; BALANCE_RECON is new.
+SYSTEM_STEP_TYPES += ("BALANCE_RECON",)
+PLAIN_LABELS["BALANCE_RECON"] = "Balance reconciliation"
 MANUAL = "MANUAL_CHECK"
 MANUAL_SOURCES = ("CLIENT_SERVICING", "CLIENT_COLLECTIONS", "DOCUMENT_REQUEST", "OTHER")
 MANUAL_MIN_CHARS = 10

@@ -1,0 +1,33 @@
+{# R-61 export "Balance" section (UX-61.6): the case-view table in the same order, evidence IDs per row, and the
+   generated headline. Renders the `view` dict of disputes.rules.balance.check_balance with package.css classes.
+   Usage in export.html: {% from "_balance_export.html" import balance_export %}{% if ex.balance %}{{ balance_export(ex.balance) }}{% endif %} #}
+{% macro balance_export(b) %}
+<section aria-labelledby="bal-x-h" data-testid="export-balance">
+<h2 id="bal-x-h">Balance</h2>
+<p data-testid="export-balance-headline">{{ b.headline }}</p>
+{% for c in b.claims %}<p class="small">Consumer's claim {{ c.claim_id }} ({{ c.source_id }}): &ldquo;{{ c.quote }}&rdquo;{% if c.matched_txn_ids %} Matched posting(s): <span class="mono">{{ c.matched_txn_ids | join(', ') }}</span>.{% else %} No posting found.{% endif %}</p>{% endfor %}
+<table class="t compact"><thead><tr><th scope="col">Row</th><th scope="col" class="num">Amount</th><th scope="col">Evidence IDs</th></tr></thead>
+<tbody>
+{% if b.no_agreed_balance %}
+<tr class="changed"><td colspan="3">No cycle before the disputed period, so there is no agreed starting balance. Escalated: a record we need is missing.</td></tr>
+<tr><td>Reported on {{ b.reported_day }} (for reference)</td><td class="num">{{ b.reported }}</td><td class="mono small">{{ b.record_evidence_ids | join(', ') }}</td></tr>
+<tr><td>Our cycle record, {{ b.reported_day }} (for reference)</td><td class="num">{{ b.record }}</td><td class="mono small">{{ b.record_evidence_ids | join(', ') }}</td></tr>
+{% else %}
+{% for r in b.table_head %}<tr><td>{{ r.label }}</td><td class="num">{{ r.amount }}</td><td class="mono small">{{ r.evidence_ids | join(', ') }}</td></tr>{% endfor %}
+{% for p in b.postings %}<tr><td>{{ p.label }} ({{ p.source }}){% if p.claimed %}, matches the consumer's claim{% endif %}</td><td class="num">{{ p.amount }}</td><td class="mono small">{{ p.evidence_ids | join(', ') }}</td></tr>{% endfor %}
+{% for c in b.unmatched_claims %}<tr class="changed"><td>No posting found for the claimed {{ c.label }} (claim {{ c.claim_id }})</td><td class="num">—</td><td></td></tr>{% endfor %}
+<tr><td><strong>Ledger sum at {{ b.reported_day }}</strong></td><td class="num"><strong>{{ b.ledger_sum }}</strong></td><td></td></tr>
+<tr><td>Our cycle record, {{ b.reported_day }}</td><td class="num">{{ b.record }}</td><td class="mono small">{{ b.record_evidence_ids | join(', ') }}</td></tr>
+<tr class="{{ 'changed' if b.reconciled is sameas false }}"><td><strong>Ledger vs our record</strong></td><td class="num"><strong>{{ b.ledger_diff }} · {{ b.ledger_status }}</strong></td><td></td></tr>
+<tr><td>Reported</td><td class="num">{{ b.reported }}</td><td class="mono small">{{ b.record_evidence_ids | join(', ') }}</td></tr>
+<tr class="{{ 'changed' if b.balance_result == 'MISMATCH' }}"><td><strong>Reported vs our record</strong></td><td class="num"><strong>{{ b.diff }} · {{ b.diff_status }}</strong></td><td></td></tr>
+{% endif %}
+<tr><td>Amount past due: reported</td><td class="num">{{ b.past_due.reported }}</td><td class="mono small">{{ b.past_due.evidence_ids | join(', ') }}</td></tr>
+<tr><td>Amount past due: our cycle record</td><td class="num">{{ b.past_due.record }}</td><td class="mono small">{{ b.past_due.evidence_ids | join(', ') }}</td></tr>
+{% if not b.no_agreed_balance %}<tr class="{{ 'changed' if b.past_due.result == 'MISMATCH' }}"><td>Amount past due: reported vs our record</td><td class="num">{{ b.past_due.diff }} · {{ b.past_due.status }}</td><td></td></tr>{% endif %}
+</tbody></table>
+{% if b.reconciled is sameas false %}<p class="check-bad">The ledger and the cycle record disagree. The system never picks one; a supervisor decides.</p>{% endif %}
+{% if b.tolerance_note %}<p class="small muted">{{ b.tolerance_note }}</p>{% endif %}
+<p class="small muted">Rules: <span class="mono">{{ b.rule_ids | join(', ') if b.rule_ids else 'no escalation' }}</span>. Synthetic demonstration data.</p>
+</section>
+{% endmacro %}
