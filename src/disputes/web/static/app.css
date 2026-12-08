@@ -341,3 +341,4 @@ tr.alert-row td:first-child { box-shadow: inset 4px 0 0 var(--breached); }
 .letter-scenarios legend { font-weight: 600; padding: 0 .3rem; }
 .radio-row, .check-row { display: flex; gap: .5rem; align-items: baseline; margin: .3rem 0; }
 .letter-text { width: 100%; font: inherit; padding: .5rem; border: 1px solid var(--rule); border-radius: var(--radius-s); margin: .3rem 0 .6rem; }
+.letter-scenarios label.radio-row { flex-direction: row; align-items: baseline; font-size: .95rem; }
