@@ -46,6 +46,7 @@
   {% endfor %}
   </tbody>
 </table>
+<p class="small muted">In the picture, each row has its own scale (end values at each end): the dot is the result, the bar runs from it to the one-sided 95% bound and the vertical tick is the floor.</p>
 {% set ho = run.facts.external_holdout %}
 <section class="quality-holdout" data-testid="external-holdout" aria-labelledby="ho-h">
 {% if ho %}
@@ -61,7 +62,6 @@
   <p class="small muted">Check on letters written outside the test generator: not in this run.</p>
 {% endif %}
 </section>
-<p class="small muted">In the picture, each row has its own scale (end values at each end): the dot is the result, the bar runs from it to the one-sided 95% bound and the vertical tick is the floor.</p>
 <div class="{{ 'print-cols' if print else '' }}">
 {% if print %}<div>
 <table class="small quality-hashes" data-testid="hash-table"><thead><tr><th scope="col">Prompt file</th><th scope="col">sha256</th></tr></thead>

@@ -151,6 +151,9 @@ class Page:
     status: int = 200
 
 
+_RID_ALPHABET = "abcdefghjkmnpqrstuvwxyz"
+
+
 def create_app(*, database_url: str | None = None, session_secret: str | None = None, sink=None,
                mode: str | None = None) -> FastAPI:
     st = load_settings()
@@ -353,7 +356,9 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
     @app.middleware("http")
     async def request_log_and_errors(request: Request, call_next):
         """Outermost: request ID, structured access log (masked), and no stack trace to the client."""
-        rid = secrets.token_hex(8)
+        # Letters only: a hex ID could hold a run of 4+ digits that the PII log mask then rewrites as an SSN or
+        # account number, breaking log correlation (root cause of the flaky masked-log test).
+        rid = "".join(secrets.choice(_RID_ALPHABET) for _ in range(16))
         request.state.request_id = rid
         t0 = time.perf_counter()
         try:

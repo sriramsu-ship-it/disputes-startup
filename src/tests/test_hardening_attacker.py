@@ -216,3 +216,12 @@ def test_request_log_redacts_invite_tokens(conn, seeded, app_factory, caplog):
 def test_auth_pages_are_not_cached(seeded, app_factory, path):
     r = TestClient(app_factory()).get(path, follow_redirects=False)
     assert r.headers.get("cache-control") == "no-store" or r.status_code == 303
+
+
+def test_request_ids_never_contain_digits_the_log_mask_would_rewrite(app_factory):
+    """Root cause of a flaky masked-log test: hex request IDs sometimes held a 9-digit run (SSN-shaped)."""
+    from disputes.web.pii import mask_text
+    c = TestClient(app_factory())
+    for _ in range(50):
+        rid = c.get("/login").headers["x-request-id"]
+        assert rid.isalpha() and len(rid) == 16 and mask_text(rid) == rid
