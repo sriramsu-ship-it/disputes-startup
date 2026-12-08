@@ -264,6 +264,8 @@ Stage 4 (PR #26) shows the offline stand-in failing B2 (7/690), B3, B4 (100/150)
 4. Supervisor view: clusters with size, first and last seen, channels and outcomes; portal shows the count per period (analytics for the client, no consumer text).
 **AC-68.1** Generated clusters of k templated letters with light edits are grouped with recall ≥ 95% and no cross-tenant grouping (test). **AC-68.2** An ACDV with TEMPLATE_CLUSTER follows the normal pipeline (property test: tags never change outcome rules). **AC-68.3** A DIRECT letter with CRO markers yields an EXCEPTION *proposal* only. **AC-68.4** A 7-item letter produces 7 claims, each mapped or escalated.
 
+**UX and ruling (PM, 2026-12-08).** Design notes `docs/ux/batch4-ownership-and-clusters-design-notes.md`; UX-67.1-4 and UX-68.1-6 are part of these specs. Ruling: a reviewer may EDIT an ownership case to VERIFY while a strong identifier is MISMATCH or NO_DATA only with a reason code and text (≥10 characters), a visible warning line, and a **second approval by a different SUPERVISOR** (R-19 extended to this case). AC-67.6: a test that such an edit cannot reach the package without the second approval.
+
 **Build order:** R-68 detection first (small, no rules change), then R-67.
 
 ## 5. Founder track (Sriram; not code)
