@@ -237,6 +237,8 @@ Stage 4 (PR #26) shows the offline stand-in failing B2 (7/690), B3, B4 (100/150)
 3. Cross-channel duplicate match: account + category within 90 days (config) across DIRECT and ACDV links the cases and feeds R-64's SUBSTANTIALLY_SAME proposal; the reviewer sees both cases side by side.
 **AC-66.1** A next-cycle file missing the flag for an open DIRECT dispute raises exactly one alert per CRA. **AC-66.2** A flag still present after close raises an alert; a removed flag raises none. **AC-66.3** Linked cross-channel cases show each other in the case view and export.
 
+**UX and rulings (PM, 2026-12-08).** Design notes `docs/ux/batch3-direct-disputes-design-notes.md`; UX-63.1-3, UX-64.1-5, UX-65.1-3, UX-66.1-3b are part of these specs. (1) The consumer contact block shows in the case header for SPECIALIST/SUPERVISOR: name, city and state, phone and street masked by default with the audited "Show" reveal of UXF-4; CLIENT_VIEWER sees initials only. (2) A consumer follow-up on the same account and category that arrives **before the case closes** attaches to the open case as new correspondence (audited); if it supplies additional relevant information, the reviewer may record the R-63 conditional extension. A follow-up **after close** opens a new case linked to the closed one and is evaluated for SUBSTANTIALLY_SAME.
+
 **Build order:** R-63, then R-66's duplicate match (needed by R-64), then R-64, then R-65, then the R-66 flag alerts.
 
 ## 5. Founder track (Sriram; not code)
