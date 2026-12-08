@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Identity-theft blocks{% endblock %}
+{% block content %}
+<p><a href="/ops/t/{{ tenant_id }}/queue">{{ tenant_name }}</a></p>
+<h1>Identity-theft blocks</h1>
+<p class="small muted" data-testid="counsel-line">{{ counsel }}</p>
+{% if notice %}<p class="alert alert-ok" role="status">{{ notice }}</p>{% endif %}
+{% if error and not mform_for %}<p class="alert alert-error" role="alert">{{ error }}</p>{% endif %}
+
+{% if block_form %}{% set bf = block_form %}{% set bf_case = none %}{% set bf_action = '/ops/t/' ~ tenant_id ~ '/blocks' %}{% include "_block_form.html" %}{% endif %}
+
+<nav class="tabs" aria-label="Blocks">
+  <a href="/ops/t/{{ tenant_id }}/blocks" {% if tab == 'active' %}aria-current="page"{% endif %} data-testid="tab-active">Active {{ active | length }}</a>
+  <a href="/ops/t/{{ tenant_id }}/blocks?tab=released" {% if tab == 'released' %}aria-current="page"{% endif %} data-testid="tab-released">Released {{ released | length }}</a>
+</nav>
+{% set rows = active if tab == 'active' else released %}
+{% if rows %}
+<table class="grid" data-testid="blocks-table">
+  <thead><tr><th scope="col">Account</th><th scope="col">Bureaus</th><th scope="col">What is blocked</th><th scope="col">Source</th>
+    <th scope="col">Since</th><th scope="col">Recorded by</th><th scope="col" class="num">Related cases</th><th scope="col">Status</th></tr></thead>
+  <tbody>
+  {% for b in rows %}
+  <tr id="block-{{ b.block_id }}" data-testid="block-row">
+    <td class="num">{{ b.account }}</td><td>{{ b.bureaus }}</td><td>{{ b.what }}</td>
+    <td>{{ b.source }}<br><span class="small muted">Ref {{ b.reference }}</span></td>
+    <td>{{ b.since }}</td><td>{{ b.by }}</td>
+    <td class="num">{% if b.case_id %}<a href="/ops/t/{{ tenant_id }}/cases/{{ b.case_id }}">{{ b.related }}</a>{% else %}{{ b.related }}{% endif %}</td>
+    <td>{% if b.status == 'ACTIVE' %}<span class="chip chip-fraud">Active</span>{% else %}<span class="chip chip-soft">Released</span>
+      <p class="small" data-testid="block-released">Released {{ b.released }} by {{ b.released_by }} (supervisor): {{ b.release_reason }}</p>{% endif %}</td>
+  </tr>
+  {% if can_act and b.status == 'ACTIVE' %}
+  {% set rf = mform if mform_for == 'release_' ~ b.block_id else {} %}{% set re = mform_error if mform_for == 'release_' ~ b.block_id else None %}
+  <tr class="release-row"><td colspan="8">
+    <details class="block-release" {% if re %}open{% endif %} data-testid="block-release"><summary>Release block</summary>
+    <form method="post" action="/ops/t/{{ tenant_id }}/blocks/{{ b.block_id }}/release" class="stack" data-testid="block-release-form">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      {% if re %}<p class="field-error" id="rel-err-{{ b.block_id }}" role="alert" data-testid="block-release-error">{{ re }}</p>{% endif %}
+      <label for="rel-reason-{{ b.block_id }}">Reason</label>
+      <p class="hint" id="rel-reason-hint-{{ b.block_id }}">At least 10 characters.</p>
+      <textarea id="rel-reason-{{ b.block_id }}" name="release_reason" rows="2" aria-describedby="rel-reason-hint-{{ b.block_id }}">{{ rf.release_reason or '' }}</textarea>
+      <label for="rel-ref-{{ b.block_id }}">Client confirmation reference</label>
+      <input id="rel-ref-{{ b.block_id }}" name="release_reference" value="{{ rf.release_reference or '' }}">
+      <button class="btn btn-danger-outline" type="submit">Release block</button>
+    </form></details>
+  </td></tr>
+  {% endif %}
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<section class="panel empty"><p>{{ 'No active blocks.' if tab == 'active' else 'No blocks released in the last 90 days.' }}</p></section>
+{% endif %}
+{% endblock %}

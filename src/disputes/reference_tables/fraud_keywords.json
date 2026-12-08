@@ -1,9 +1,9 @@
 {
   "table_id": "fraud_keywords",
-  "table_version": "0.2.0",
+  "table_version": "0.3.0",
   "verified": false,
   "source": "NONE - written by the developer (agents module) on 2026-11-07 from general knowledge of identity-theft dispute language; not validated against real ACDVs or letters",
-  "source_note": "R-06 keyword source for the asymmetric fraud rule. Case-insensitive substring match on normalised text (zero-width removed, whitespace collapsed). Deliberately explicit phrases only: a match can only ADD an ID_FRAUD_SUSPECTED escalation, never remove one, so false positives cost reviewer time, not consumer harm. Paraphrases are left to the LLM signal. Must be replaced by a reviewed list before any non-synthetic run (R-35). v0.2.0 (2026-11-07, integrator): added common account-denial phrasings after an error analysis of 2 missed fraud letters in v1_seed20261107_n200; that set is therefore no longer unseen for fraud routing. Holdout measurement uses a fresh seed.",
+  "source_note": "R-06 keyword source for the asymmetric fraud rule. Case-insensitive substring match on normalised text (zero-width removed, whitespace collapsed). Deliberately explicit phrases only: a match can only ADD an ID_FRAUD_SUSPECTED escalation, never remove one, so false positives cost reviewer time, not consumer harm. Paraphrases are left to the LLM signal. Must be replaced by a reviewed list before any non-synthetic run (R-35). v0.2.0 (2026-11-07, integrator): added common account-denial phrasings after an error analysis of 2 missed fraud letters in v1_seed20261107_n200; that set is therefore no longer unseen for fraud routing. Holdout measurement uses a fresh seed. v0.3.0 (2026-12-08, developer, G-a1 approved by the PM): `patterns` adds account-denial regexes (each with an ID, reported as pattern:<id> so a firing is explainable, R-29), matched on the same normalised lowercase text. Written from the four example sentences in proposed-guards-b2-b4.md, not from the generator's phrase banks; negative examples are tested in tests/test_fraud_patterns.py. Measured on a fresh T1 seed, never the frozen set.",
   "entries": [
     {
       "phrase": "identity theft"
@@ -97,6 +97,48 @@
     },
     {
       "phrase": "not responsible for this account"
+    }
+  ],
+  "patterns": [
+    {
+      "id": "DENY-OPEN",
+      "pattern": "\\b(?:did not|didn't|never|not) (?:open|opened|apply for|applied for|sign up for|signed up for|take out|took out) (?:this|that|the|an?|any) (?:\\w+ ){0,2}(?:account|card|loan|credit line|line of credit)\\b",
+      "example": "I did not open this account"
+    },
+    {
+      "id": "DENY-AUTHORIZE",
+      "pattern": "\\b(?:did not|didn't|never) authori[sz]ed? (?:this|that|the|an?|any) (?:account|loan|credit line)\\b(?! payment)",
+      "example": "I never authorized this account"
+    },
+    {
+      "id": "NOT-MINE",
+      "pattern": "\\b(?:account|card|loan)\\b[^.]{0,60}\\b(?:is|was|isn't|wasn't) not (?:mine|one i (?:ever )?(?:had|opened|applied for))\\b|\\b(?:account|card|loan)\\b[^.]{0,60}\\b(?:isn't|wasn't) (?:mine|one i (?:ever )?(?:had|opened))\\b",
+      "example": "The account ending 6066 is not one I ever had"
+    },
+    {
+      "id": "NOT-MY-CARD",
+      "pattern": "\\bnot my (?:card|loan|credit card|credit line)\\b",
+      "example": "This is not my card"
+    },
+    {
+      "id": "NEVER-HAD",
+      "pattern": "\\bnever (?:had|held|owned) (?:a|an|any) (?:\\w+ ){0,2}(?:loan|card|account)\\b(?: or (?:a|an|any) (?:\\w+ ){0,2}(?:loan|card|account))?\\s+(?:with|from|at)\\b",
+      "example": "I have never had a loan or a card with you"
+    },
+    {
+      "id": "OPENED-NOT-ME",
+      "pattern": "\\b(?:opened|applied for|took out) (?:this|the|that) (?:account|card|loan)\\b[^.]{0,20}\\b(?:was|is) not me\\b",
+      "example": "The person who opened this account was not me"
+    },
+    {
+      "id": "IN-MY-NAME",
+      "pattern": "\\b(?:opened|took out|applied for|used)\\b[^.]{0,40}\\bin my name\\b(?! correctly)",
+      "example": "Someone opened this card in my name"
+    },
+    {
+      "id": "DONT-RECOGNIZE",
+      "pattern": "\\b(?:do not|don't|did not|didn't) recogni[sz]e (?:this|that|the) (?:account|card|loan|debt)\\b",
+      "example": "I do not recognize this account"
     }
   ]
 }

@@ -304,7 +304,8 @@ def _insert_case(run: _Run, control: str | None) -> None:
         "account_number": acct, "account_last4": acct[-4:] if acct else None,
         "date_received": _parse_date(d.date_received), "response_due_date": _parse_date(d.response_due_date),
         "state": S.RECEIVED.value, "raw_payload_sha256": d.raw_payload_sha256, "synthetic": bool(d.synthetic)})
-    art = run.artifact(ArtifactKind.DISPUTE, d)
+    art = run.artifact(ArtifactKind.DISPUTE, replace(d, identity_digest=()) if getattr(d, "identity_digest", ()) else d)
+    # R-62: the identity digests are used once for the red-flag step and never stored (ADR-009).
     seen: set[str] = set()
     stored = []
     for a in d.attachments or ():
@@ -393,6 +394,7 @@ def _run_steps(run: _Run) -> None:
                                  "escalations": classification.escalations, "artifact": a_cls})
         run.move(S.CLASSIFIED, reason=str(classification.route))
     _link_repeat(run, received, classification)
+    _block_step(run)
 
     run.add_reasons(classification.escalations, "classify")
     route = Route(classification.route)
@@ -400,6 +402,7 @@ def _run_steps(run: _Run) -> None:
         run.add_reasons([E.ID_FRAUD_SUSPECTED], "classify")
         with run.conn.transaction():
             run.fields(priority=FRAUD_PRIORITY)
+        _identity_steps(run)
         _finish(run, outcome=Outcome.ESCALATED)
         _auto_handoff(run)
         return
@@ -469,7 +472,11 @@ def _run_steps(run: _Run) -> None:
 
     # ---- 5 draft
     run.step = "draft"
-    if not run.llm_down:
+    fraudish = _fraud_flavoured(run)
+    if fraudish:   # G-a2 (PM 2026-12-08): no draft on any fraud-flavoured or blocked case
+        with run.conn.transaction():
+            run.event("DRAFT_SKIPPED", {"rule_id": "G-a2", "why": fraudish})
+    if not run.llm_down and not fraudish:
         draft = run.llm("draft", deps.draft_narrative, decision, claims, evidence, run.budget)
         if draft is not None:
             if not draft.valid:
@@ -707,10 +714,87 @@ def _finish(run: _Run, outcome: Outcome | None = None) -> None:
             run.move(target, reason=",".join(r.value for r in run.reasons) or str(outcome or target), detail=detail)
 
 
-def _auto_handoff(run: _Run) -> None:
-    """R-42 / Q14: a case routed ID_FRAUD_SUSPECTED is handed to the client automatically, with no draft."""
-    from disputes import handoff
+def _fraud_flavoured(run: _Run) -> list[str]:
+    """G-a2: the fraud signals present on the case (code, keyword, denial pattern, model class, block registry)."""
+    why = [f"signal:{s}" for s in (getattr(run.classification, "fraud_signal_sources", None) or ())]
+    why += [r.value for r in run.reasons if r in (E.ID_FRAUD_SUSPECTED, E.BLOCKED_ACCOUNT)]
+    return why
+
+
+def _block_step(run: _Run) -> None:
+    """R-62 item 2b-c: every case looks up the block registry; an active block escalates BLOCKED_ACCOUNT."""
+    from disputes import blocks
+    acct = _strip(run.dispute.account_number)
     with run.conn.transaction():       # never leave an implicit transaction open on the worker's connection
+        active = blocks.active_for(run.conn, tenant_id=run.tenant_id, account_number=acct)
+        run.log_step("BLOCK_REGISTRY", "PLATFORM", "Look up identity-theft blocks on the account",
+                     "FOUND" if active else "NOT_FOUND",
+                     detail="; ".join(f"active block {b['block_id']}: {blocks.scope_words(b)} for "
+                                      f"{', '.join(b['cras'])} since {b['received_date']}" for b in active)
+                     or ("no active identity-theft block" if acct else "no account number"))
+    if active:
+        run.add_reasons([E.BLOCKED_ACCOUNT], "block_registry")
+
+
+def _identity_steps(run: _Run) -> None:
+    """R-62 item 4: the IDENTITY_FRAUD checks before the handoff. Values are compared, never written down."""
+    from disputes_core.contracts import identity_digest
+    acct_no = _strip(run.dispute.account_number)
+    try:
+        acct = run.deps.sor.get_account(acct_no) if acct_no else None
+        err = None
+    except Exception as e:  # noqa: BLE001 - a SoR outage leaves the steps unrecorded, so the handoff waits
+        acct, err = None, type(e).__name__
+    with run.conn.transaction():
+        if err:
+            for st, action in (("RED_FLAGS", "Compare identity fields with the system of record"),
+                               ("ACCOUNT_OPENING", "Read how and when the account was opened")):
+                run.log_step(st, "SYSTEM_OF_RECORD", action, "UNAVAILABLE", detail=f"system of record unavailable ({err})")
+            return
+        if acct is None:
+            why = "no account with this number in the system of record"
+            run.log_step("RED_FLAGS", "SYSTEM_OF_RECORD", "Compare identity fields with the system of record",
+                         "NOT_FOUND", detail=why)
+            run.log_step("ACCOUNT_OPENING", "SYSTEM_OF_RECORD", "Read how and when the account was opened",
+                         "NOT_FOUND", detail=why)
+            return
+        c = acct.get("consumer") or {}
+        sor_name = f"{c.get('first_name') or ''} {c.get('last_name') or ''}".strip().lower()
+        got = dict(getattr(run.dispute, "identity_digest", ()) or ())
+        ours = dict(identity_digest(acct_no, ssn=c.get("ssn"), dob=c.get("dob")))
+        parts, differs = [], []
+        name = (run.dispute.consumer_name or "").strip().lower()
+        for field, words, a, b in (("name", "name", name or None, sor_name or None),
+                                   ("ssn_last4", "SSN last 4", got.get("ssn_last4"), ours.get("ssn_last4")),
+                                   ("dob", "date of birth", got.get("dob"), ours.get("dob"))):
+            if a is None or b is None:
+                parts.append(f"{words} not available to compare")
+            elif a == b:
+                parts.append(f"{words} matches")
+            else:
+                parts.append(f"{words} differs")
+                differs.append(field)
+        parts.append("address not held in the system of record")
+        run.log_step("RED_FLAGS", "SYSTEM_OF_RECORD", "Compare identity fields with the system of record",
+                     "MISMATCH" if differs else "MATCH", detail="; ".join(parts))
+        opened = acct.get("open_date")
+        chan = acct.get("application_channel")
+        run.log_step("ACCOUNT_OPENING", "SYSTEM_OF_RECORD", "Read how and when the account was opened",
+                     "FOUND" if opened else "NOT_FOUND",
+                     detail=(f"opened {opened}" if opened else "no open date on file")
+                     + (f" through {chan}" if chan else "; application channel not held in the system of record"))
+
+
+def _auto_handoff(run: _Run) -> None:
+    """R-42 / Q14: a case routed ID_FRAUD_SUSPECTED is handed to the client automatically, with no draft,
+    once the IDENTITY_FRAUD required steps are recorded (R-62 AC-62.5); otherwise it waits for a person."""
+    from disputes import handoff
+    from disputes.investigation import log as inv
+    with run.conn.transaction():       # never leave an implicit transaction open on the worker's connection
+        missing = inv.identity_steps_missing(run.conn, tenant_id=run.tenant_id, case_id=run.case_id)
+        if missing:
+            run.event("CLIENT_HANDOFF_WAITING", {"rule_id": "R-62", "missing_steps": [m["step_type"] for m in missing]})
+            return
         if run.state() == S.ESCALATED and not handoff.open_for(run.conn, tenant_id=run.tenant_id,
                                                                 case_id=run.case_id):
             handoff.open_handoff(run.conn, tenant_id=run.tenant_id, case_id=run.case_id,

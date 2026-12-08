@@ -361,8 +361,11 @@ def approve(conn, *, tenant_id: str, case_id: str, actor: Actor, sink, cfg: Conf
         _no_open_handoff(conn, tenant_id, case_id)
         b = cd.load_bundle(conn, tenant_id=tenant_id, case_id=case_id, case=case)
         w = cd.working_state(b)
+        from disputes import blocks
         blockers = cd.approval_blockers(b, narrative_max_words=cfg.narrative_max_words, w=w,
-                                     checklist_skip=cfg.investigation_checklist_skip)
+                                     checklist_skip=cfg.investigation_checklist_skip,
+                                     blocked=bool(blocks.active_for(conn, tenant_id=tenant_id,
+                                                                    account_number=case.get("account_number"))))
         if blockers:
             raise ActionError("Approval is blocked. " + " ".join(blockers), field="approval")
         departs = cd.departs_from_proposal(b, w)

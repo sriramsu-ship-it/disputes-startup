@@ -14,13 +14,15 @@ from disputes.domain import ActorType, to_jsonable
 RESULTS = ("FOUND", "NOT_FOUND", "MATCH", "MISMATCH", "CONFLICT", "UNAVAILABLE", "NOT_APPLICABLE")
 SYSTEM_STEP_TYPES = ("ACDV_FIELDS", "ATTACHMENT", "SOR_ACCOUNT", "LEDGER_WINDOW", "PAYMENT_PROFILE",
                      "NOTES_STRUCTURED", "NOTES_FREE_TEXT", "FURNISHING_RECORD", "PRIOR_DISPUTES", "CLAIM_EXTRACTION",
-                     "CLAIM_MAPPING", "RULE_EVALUATION")
+                     "CLAIM_MAPPING", "RULE_EVALUATION", "BLOCK_REGISTRY", "RED_FLAGS", "ACCOUNT_OPENING")
 PLAIN_LABELS = {
     "ACDV_FIELDS": "Bureau request (ACDV)", "ATTACHMENT": "Attachment", "SOR_ACCOUNT": "Account record",
     "LEDGER_WINDOW": "Ledger for the disputed months", "PAYMENT_PROFILE": "Reported payment history",
     "NOTES_STRUCTURED": "Servicing notes (structured)", "NOTES_FREE_TEXT": "Servicing notes (free text)",
     "FURNISHING_RECORD": "Bureaus this account is reported to", "PRIOR_DISPUTES": "Earlier disputes on this account", "CLAIM_EXTRACTION": "Consumer's claims read from the letter",
     "CLAIM_MAPPING": "Claim matched to records", "RULE_EVALUATION": "Outcome rule", "MANUAL_CHECK": "Manual check",
+    "BLOCK_REGISTRY": "Block registry", "RED_FLAGS": "Identity match (red flags)",
+    "ACCOUNT_OPENING": "Account opening",
 }  # UX note §2: plain words, one table
 MANUAL = "MANUAL_CHECK"
 MANUAL_SOURCES = ("CLIENT_SERVICING", "CLIENT_COLLECTIONS", "DOCUMENT_REQUEST", "OTHER")
@@ -119,3 +121,18 @@ def missing_required(steps: list[dict], categories, *, has_letter: bool, skip: s
 
 def has_letter_or_free_text(dispute: dict) -> bool:
     return bool((dispute or {}).get("attachments")) or bool(str((dispute or {}).get("free_text") or "").strip())
+
+
+# ---------------------------------------------------------------- R-62 handoff gate (AC-62.5)
+FRAUD_CATEGORY = "IDENTITY_FRAUD"
+
+
+def is_fraud_case(case: dict) -> bool:
+    return ("ID_FRAUD_SUSPECTED" in (case.get("escalation_reasons") or [])
+            or FRAUD_CATEGORY in (case.get("categories") or []))
+
+
+def identity_steps_missing(conn, *, tenant_id: str, case_id: str) -> list[dict]:
+    """IDENTITY_FRAUD required steps not yet recorded (system or manual). The handoff waits for all of them."""
+    steps = steps_for(conn, tenant_id=tenant_id, case_id=case_id)
+    return missing_required(steps, [FRAUD_CATEGORY], has_letter=False)

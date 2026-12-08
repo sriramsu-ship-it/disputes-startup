@@ -42,6 +42,7 @@ _REASON_TEXT = {
     "QUOTE_UNLOCATED": "a consumer claim needs review", "UNADDRESSED_CLAIM": "a consumer claim needs review",
     "DRAFT_INVALID": "the draft response needs rewriting", "LLM_UNAVAILABLE": "automatic drafting unavailable",
     "SYSTEM_ERROR": "a processing error (no outcome proposed)",
+    "BLOCKED_ACCOUNT": "an identity-theft block on the account",
 }
 
 
@@ -237,12 +238,17 @@ def raised_alert_items(conn, *, tenant_id: str) -> list[dict]:
     out = []
     for a in raised_for_client(conn, tenant_id=tenant_id):
         cra = co.cra_display(a["cra"])
-        if a["kind"] == "REAPPEARED":
+        if a["kind"] == "BLOCKED_DATA":     # R-62 design note: client item wording
+            what = (f"Blocked data refurnished: account {mask_account(a['account_number'])} appears in your "
+                    f"{_day(a['file_date'])} file to {cra} despite an active identity-theft block. Remove it from "
+                    f"your next furnishing file.")
+        elif a["kind"] == "REAPPEARED":
             what = f"Re-reporting: account reappears for {cra} in the {_day(a['file_date'])} file after deletion."
         else:
             found = rating_words(a["found"]) if a["found"] != "not in file" else "missing"
             what = (f"Re-reporting: {month_words(a['month'])} still reported {found} to {cra} in the "
                     f"{_day(a['file_date'])} file. Expected {rating_words(a['expected'])}.")
         out.append({"case_id": a["case_id"], "account": mask_account(a["account_number"]), "what": what,
+                    "blocked": a["kind"] == "BLOCKED_DATA",
                     "text": a["raised_text"], "meta": f"Raised {_day(a['raised_at'])} · next check after the next cycle"})
     return out

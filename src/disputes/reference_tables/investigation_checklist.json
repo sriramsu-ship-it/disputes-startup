@@ -1,8 +1,8 @@
 {
   "table_id": "investigation_checklist",
-  "table_version": "0.2.0",
+  "table_version": "0.3.0",
   "verified": false,
-  "source": "NONE - written by the developer on 2026-12-06 from PRD roadmap-2026-12 §4 R-54 item 3 (payment history v1), FURNISHING_RECORD added 2026-12-06 per R-55 AC-55.3; not reviewed by a practitioner or counsel",
+  "source": "NONE - written by the developer on 2026-12-06 from PRD roadmap-2026-12 §4 R-54 item 3 (payment history v1), FURNISHING_RECORD added 2026-12-06 per R-55 AC-55.3; not reviewed by a practitioner or counsel; IDENTITY_FRAUD steps added 2026-12-08 per R-62 item 4 and roadmap §3 (BLOCK_REGISTRY, RED_FLAGS, ACCOUNT_OPENING); not reviewed",
   "source_note": "R-54: step types a case of the category must have in its investigation log before APPROVE. `required_if` = has_letter_or_free_text means the step is required only when the ACDV carries an attachment or free text. Removing a step type for a deployment is the config key investigation_checklist_skip (ADMIN proposal + a different ADMIN's approval, audited; AC-54.5). `nothing_found_is_normal` = true means a NOT_FOUND result for that step is routine (shown as \"None on file\", not an exception); the export is unchanged (UX review of PR #30).",
   "entries": [
     {
@@ -58,6 +58,22 @@
       "step_type": "CLAIM_EXTRACTION",
       "label": "Consumer's claims identified",
       "required_if": "has_letter_or_free_text"
+    },
+    {
+      "category": "IDENTITY_FRAUD",
+      "step_type": "BLOCK_REGISTRY",
+      "label": "Block registry: existing identity-theft block or report on file",
+      "nothing_found_is_normal": true
+    },
+    {
+      "category": "IDENTITY_FRAUD",
+      "step_type": "RED_FLAGS",
+      "label": "Identity match: name, SSN last 4, date of birth and address compared with the system of record"
+    },
+    {
+      "category": "IDENTITY_FRAUD",
+      "step_type": "ACCOUNT_OPENING",
+      "label": "Account opening: application channel and date"
     }
   ]
 }

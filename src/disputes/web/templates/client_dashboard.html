@@ -17,7 +17,7 @@
   <h2 id="na-h">Needs your action{% if na_n %} ({{ na_n }}){% endif %}</h2>
   {% if raised %}
   <h3 data-testid="na-fix-h">Fix in your next furnishing file ({{ raised | length }})</h3>
-  {% for r in raised %}<div class="alert-banner" data-testid="raised-alert-item"><p><a href="/client/cases/{{ r.case_id }}">{{ r.case_id }}</a> <span class="num">{{ r.account }}</span>: {{ r.what }} Fix in your next furnishing file.</p>
+  {% for r in raised %}<div class="alert-banner" data-testid="raised-alert-item"><p>{% if r.case_id %}<a href="/client/cases/{{ r.case_id }}">{{ r.case_id }}</a> {% endif %}<span class="num">{{ r.account }}</span>: {{ r.what }}{% if not r.blocked %} Fix in your next furnishing file.{% endif %}</p>
     {% if r.text %}<p class="small">Note from your account team: {{ r.text }}</p>{% endif %}<p class="small muted">{{ r.meta }}</p></div>{% endfor %}
   {% endif %}
   {% if needs_action %}
@@ -29,6 +29,20 @@
       <td class="num">{{ h.cra_due_date or '—' }}</td>
       <td>{% if h.clock_state %}<span class="chip clock-{{ h.clock_state }}" data-testid="needs-action-deadline">{{ label('clock', h.clock_state) }}{% if h.days_text %} · {{ h.days_text }}{% endif %}</span>{% else %}—{% endif %}</td><td>{{ h.opened_at.strftime('%Y-%m-%d') }}</td></tr>{% endfor %}</tbody></table>
   {% elif not raised %}<p class="muted">Nothing needs your action.</p>{% endif %}
+</section>
+
+<section class="panel" aria-labelledby="blocks-h" data-testid="client-blocks">
+  <h2 id="blocks-h">Identity-theft blocks</h2>
+  <nav class="tabs" aria-label="Blocks">
+    <a href="?blocks=active#blocks-h" {% if blocks_tab == 'active' %}aria-current="page"{% endif %}>Active {{ blocks_active | length }}</a>
+    <a href="?blocks=released#blocks-h" {% if blocks_tab == 'released' %}aria-current="page"{% endif %}>Released in the last {{ blocks_days }} days {{ blocks_released | length }}</a>
+  </nav>
+  {% set brows = blocks_active if blocks_tab == 'active' else blocks_released %}
+  {% if brows %}
+  <table class="grid compact"><thead><tr><th scope="col">Account</th><th scope="col">Bureaus</th><th scope="col">What is blocked</th><th scope="col">Since</th>{% if blocks_tab == 'released' %}<th scope="col">Released on</th>{% endif %}</tr></thead>
+    <tbody>{% for b in brows %}<tr data-testid="client-block-row"><td class="num">{{ b.account }}</td><td>{{ b.bureaus }}</td><td>{{ b.what }}</td><td>{{ b.since }}</td>{% if blocks_tab == 'released' %}<td>{{ b.released }}</td>{% endif %}</tr>{% endfor %}</tbody></table>
+  {% else %}<p class="muted">{{ 'No active blocks.' if blocks_tab == 'active' else 'No blocks released in this period.' }}</p>{% endif %}
+  <p class="small muted" data-testid="counsel-line">{{ blocks_counsel }}</p>
 </section>
 
 <section class="sla-strip" aria-label="Deadline status of open disputes" data-testid="sla">
