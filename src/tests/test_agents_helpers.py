@@ -123,3 +123,14 @@ def ftnote_ev(n, text):
 def att_ev(aid, text, file_name="letter.txt"):
     return _ev(f"EV-ATT-{aid}", "attachment", {"attachment_id": aid, "file_name": file_name, "extracted_text": text},
                source="acdv")
+
+
+def write_sor(path: Path, accounts: list[dict], envs: list[dict]) -> Path:
+    """Write a mock SoR (sor accounts at `path`) AND its R-55 furnishing file beside it, so every account is
+    furnished to the CRA that sent its ACDV, as in the generated fixture sets. Without the furnishing file
+    FURNISHING_RECORD reads NOT_FOUND and R-54.NOTHING_FOUND escalates (rules 2.1.0). SYNTHETIC."""
+    from synthgen import furnishing
+    path.write_text("".join(json.dumps(a) + "\n" for a in accounts))
+    recs = furnishing.build(accounts, envs, "test")
+    path.with_name("sor_furnishing.jsonl").write_text("".join(json.dumps(r) + "\n" for r in recs))
+    return path

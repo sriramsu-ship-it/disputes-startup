@@ -54,9 +54,12 @@ RULE_WORDS = {
 # R-54.NOTHING_FOUND (rules 2.1.0, PM ruling 2026-12-11): one rule ID per evidence-critical step, in plain words.
 def _nothing_found_words() -> dict[str, str]:
     from disputes.investigation.log import PLAIN_LABELS
-    from disputes.rules.outcome import NOTHING_FOUND_RULE_ID
-    return {f"{NOTHING_FOUND_RULE_ID}.{t}": f"nothing was found for a required check: {w.lower()}"
-            for t, w in PLAIN_LABELS.items()}
+    from disputes.rules.outcome import NOT_APPLICABLE_RULE_ID, NOTHING_FOUND_RULE_ID
+    out = {f"{NOTHING_FOUND_RULE_ID}.{t}": f"nothing was found for a required check: {w.lower()}"
+           for t, w in PLAIN_LABELS.items()}
+    out.update({f"{NOT_APPLICABLE_RULE_ID}.{t}": f"a required check was marked not applicable: {w.lower()}"
+                for t, w in PLAIN_LABELS.items()})
+    return out
 
 
 RULE_WORDS.update(_nothing_found_words())

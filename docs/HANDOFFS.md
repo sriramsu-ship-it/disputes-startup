@@ -290,3 +290,8 @@ Format:
      to MONTHS_UNDETERMINED (40 T1 cases, no outcome change). Keep, or log those as NOT_APPLICABLE?
   3. The blocking set is an explicit checklist flag (`nothing_found_blocks_verify`); the other required steps are listed
      as exclusions with reasons. Acceptable?
+- **RESOLVED 2026-12-11 (PM ruling 2026-12-11, recorded in `engineering/stage-notes/r54-nothing-found.md`):** (1) yes:
+  `t2_frozen_v2` cut with furnishing records and paraphrases, baseline recorded, CI gates on it, T2 v1 kept in the paired
+  regression; (2) NOT_APPLICABLE "no disputed month identified", MONTHS_UNDETERMINED keeps the case escalated, rule N2
+  stops a NOT_APPLICABLE required step from ever verifying; (3) accepted. UX PR #59 must-fixes 1-3 and small items 4-5
+  done (screens `/mnt/project-files/dev/r63/followup2/`).

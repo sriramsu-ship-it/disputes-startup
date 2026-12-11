@@ -69,7 +69,7 @@
     ({{ lk.channel }}{% if lk.cra %}, {{ lk.cra }}{% endif %}, received {{ lk.received }}): {{ lk.why }}.
     <a class="btn btn-link" href="/ops/t/{{ tenant_id }}/cases/{{ case.case_id }}/compare/{{ lk.case_id }}" data-testid="compare-link">Compare</a></p>
     {% if lk.attach %}{% set at = lk.attach %}<div data-testid="attach-status">{# PM ruling 2026-12-11 (3); a div, since a form ends a <p> #}
-      {% if at.confirmed %}{% if at.is_source %}<span data-testid="attached-closed">Attached to {{ lk.case_id }} as correspondence by {{ at.by }}. This case is closed as attached; the dispute is handled on {{ lk.case_id }}.</span>{% else %}Attached here as correspondence by {{ at.by }}. {{ lk.case_id }} is closed as attached.{% endif %}
+      {% if at.confirmed %}{% if at.is_source %}<span data-testid="attached-closed">Closed as attached to {{ lk.case_id }} by {{ at.by }}. The dispute is handled there.</span>{% else %}Attached here as correspondence by {{ at.by }}. {{ lk.case_id }} is closed as attached.{% endif %}
       {% elif at.target_closed %}Proposed attach not possible: {{ lk.case_id if at.is_source else case.case_id }} is closed. The letter stays its own case.
       {% elif at.is_source %}<strong>Proposed:</strong> Attaching adds this letter to {{ lk.case_id }} as correspondence and closes this case as attached. Not attaching keeps it as its own case.
         {% if at.can_confirm %}<form method="post" action="/ops/t/{{ tenant_id }}/cases/{{ case.case_id }}/actions/confirm_attach" class="reveal-form">
@@ -84,7 +84,7 @@
   <section class="panel" id="correspondence" aria-labelledby="corr-h" data-testid="correspondence">
     <h2 id="corr-h">Correspondence</h2>
     <ul class="plain-list">{% for r in letters.rows %}
-      <li data-testid="corr-item">{{ r.what }}, {{ r.when }}{% if r.original %} (original){% else %} by {{ r.route }}{% endif %}
+      <li data-testid="corr-item">{{ r.what }}, {{ r.when }}{% if r.original %} (original){% else %} by {{ r.route }}{% if r.source_case_id %} (attached from <a href="/ops/t/{{ tenant_id }}/cases/{{ r.source_case_id }}">{{ r.source_case_id }}</a>){% endif %}{% endif %}
         {% if r.new %}<span class="tag-new" data-testid="corr-new">New</span>{% endif %}
         {% if r.opened %}<span class="muted small">opened by {{ r.opened }}</span>{% endif %}
         {% if not r.original %}<form method="post" action="/ops/t/{{ tenant_id }}/cases/{{ case.case_id }}/actions/open_correspondence" class="reveal-form">
@@ -288,8 +288,8 @@
     {% if working.corrections %}<dt>Corrections</dt><dd data-testid="working-corrections">{% for g in working_groups %}<span class="mc-corr-cat">{{ g.name }}</span><br>{% for l in g.lines %}{{ l }}<br>{% endfor %}{% endfor %}</dd>{% endif %}
   </dl>
   {% if corr %}<p class="tally" data-testid="corrections-tally"><a href="#corrections">{{ corr.heading }}</a></p>{% endif %}
-  <p class="tally" data-testid="decision-tally"><a href="#investigation">Required for {{ inv.category }}: {{ inv.required_recorded }} of {{ inv.required_total }} recorded</a></p>
-  {% if blockers %}<div class="blockers" data-testid="blockers"><p><strong>Before you can approve</strong></p><ul>{% for b in blockers %}<li>{{ b }}</li>{% endfor %}</ul></div>{% endif %}
+  {% if case.state != 'ATTACHED' %}<p class="tally" data-testid="decision-tally"><a href="#investigation">Required for {{ inv.category }}: {{ inv.required_recorded }} of {{ inv.required_total }} recorded</a></p>{% endif %}
+  {% if blockers and case.state != 'ATTACHED' %}<div class="blockers" data-testid="blockers"><p><strong>Before you can approve</strong></p><ul>{% for b in blockers %}<li>{{ b }}</li>{% endfor %}</ul></div>{% endif %}
 
   {% if handoff.open %}
   <div class="handoff-panel" data-testid="handoff-open">

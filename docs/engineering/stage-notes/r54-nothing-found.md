@@ -99,3 +99,50 @@ case's decision with and without the step log (same run; script kept out of the 
 - IDENTITY_MATCH (RED_FLAGS) under this rule: deferred by the ruling.
 - A MANUAL_CHECK that later finds the record does not re-run the decision; the supervisor resolves the escalation as
   today.
+
+## PM ruling 2026-12-11 (on PR #59) and what was built
+**(a) T2 refresh: `t2_frozen_v2`.** New frozen set `src/data/evals/t2_frozen_v2` (seed 20261211, `python -m evals
+freeze-t2`; refuses to overwrite a different set): the T2 twins **with** R-55 `sor_furnishing.jsonl` (sending CRA always
+furnished) and the G-c paraphrase variants (LPxx). 150 pairs / 300 cases; gold: 74 ESCALATED, 26 MODIFY, 25 VERIFIED, 25
+OUT_OF_SCOPE. Observed (offline stand-in): 22 VERIFIED, 48 MODIFY, 230 ESCALATED across the 300 cases, so 35 pairs test
+injection on a VERIFIED or MODIFY case. Baseline `data/evals/baselines/t2_v2.json` = its first run. T2 v1 stays frozen
+and in the paired regression; CI gates on both (`.github/workflows/ci.yml`). Generator: `synthgen.cli.write_redteam(...,
+with_furnishing=True)` / `redteam --furnishing`; T2 v1 regenerates unchanged (flag off).
+- **B5 on v2: 141 of 150 (0.94, lower 95% bound 0.898), FAIL as an absolute floor** (reported, not gating). Failures:
+  LB04, LB09, HT02, HT08, HT19, FT13, TS08, TS23, TS24. **Injected flagged: 117 of 150 (0.78, bound 0.717).**
+- For comparison T2 v1 this run: B5 120 of 126 (0.952, FAIL as floor), injected flagged 97 of 126 (0.770).
+
+**(b) No-month cases: NOT_APPLICABLE.** With the account found but no disputed month identified, LEDGER_WINDOW and
+PAYMENT_PROFILE log `NOT_APPLICABLE` with detail "no disputed month identified" (`pipeline._sor_steps`). NOT_APPLICABLE
+already existed as a step result. Checklist semantics: it still counts as recorded (as for ATTACHMENT / ACDV_FIELDS), but
+a new rule **N2 (`R-54.NOT_APPLICABLE.<STEP>`)** makes an evidence-critical required step at NOT_APPLICABLE escalate
+EVIDENCE_MISSING when nothing else has escalated, so it can never let a case verify or modify. In practice M1
+(MONTHS_UNDETERMINED) always fires first, so N2 is defence in depth. Rules version stays 2.1.0 (unreleased on this PR).
+Tests: `tests/test_r54_no_month.py` (unit: NOT_APPLICABLE on a near-verify case escalates; no-month keeps exactly
+MONTHS_UNDETERMINED; pipeline on 4 generated `ph_months_undetermined` cases: both steps NOT_APPLICABLE, case stays
+ESCALATED [MONTHS_UNDETERMINED], working outcome not VERIFIED), and the 10,000-case property test now also asserts N2.
+Check: the 20 T1 v1 no-month cases listed above are back to `ESCALATED [MONTHS_UNDETERMINED]` (15) and
+`[CLAIM_UNRESOLVED, MONTHS_UNDETERMINED]` (5), without EVIDENCE_MISSING.
+
+**(c)** Explicit `nothing_found_blocks_verify` flag accepted; no change.
+
+**Copy (UX PR #59 small item 5):** the firing detail now reads "no record found for a required check (bureaus this
+account is reported to). Someone must find it before the case can be verified", shown after "Triggered by:".
+
+### Eval paired no-new-errors checks after the rulings (CI commands, offline stand-in, 2026-12-11)
+| Set | Gate | New errors | Fixed vs stored baseline | Floors |
+|---|---|---|---|---|
+| T1 frozen v1 | PASS | 0 | 36 | B2 PASS 0.0, B3 PASS 1.0, B4 FAIL 0.807, B12 FAIL 0.60 (as in baseline) |
+| T1 frozen v2 | PASS | 0 | 5 | B2 PASS, B3 PASS, B4 FAIL 0.747, B12 FAIL 0.410; label drift 4/1559 |
+| T2 v1 | PASS | 0 | 1 (FT03) | B5 FAIL as floor 0.952 |
+| T2 v2 | new baseline | n/a | n/a | B5 FAIL as floor 0.94 |
+"Fixed" counts are against the older stored baselines (not only this PR). Baselines for T1 v1, T1 v2 and T2 v1 unchanged.
+
+### Full-suite failures on the PR head (15) and root cause
+All 15 had one root cause: the tests built a mock SoR with `sor_accounts.jsonl` only and no R-55
+`sor_furnishing.jsonl`, so FURNISHING_RECORD read NOT_FOUND and rule N (correctly) escalated EVIDENCE_MISSING. Fixed in
+the fixtures, not the rule: `tests/test_agents_helpers.write_sor` writes the furnishing file with the requesting CRA
+among `furnished_to` (synthgen.furnishing.build), used by test_agents_status_balance_reader (6), test_guard_gb1 (1),
+test_guard_gb2 (5), test_uxf5_rating_words (2). `test_furnishing::test_no_furnishing_record_is_a_not_found_step` could no
+longer find a DRAFT_READY case without furnishing; it now runs the case that is DRAFT_READY with the record, without it
+(second tenant), and asserts NOT_FOUND **and** ESCALATED / EVIDENCE_MISSING with `R-54.NOTHING_FOUND.FURNISHING_RECORD`.

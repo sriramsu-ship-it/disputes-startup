@@ -105,7 +105,7 @@ def link_banners(conn, case: dict, role: Role | None = None) -> list[dict]:
             why = ("this letter quotes our reference of that open case" if mine
                    else "a later letter quotes this case's reference")
             attach = {"is_source": mine, "confirmed": bool(corr),
-                      "by": f"{corr['attached_by']}, {day(corr['created_at'])}" if corr else None,
+                      "by": f"{person(conn, corr['attached_by'])}, {day(corr['created_at'])}" if corr else None,
                       "target_closed": (o if mine else case).get("state") in dc.CLOSED_STATES,
                       "can_confirm": mine and not corr and role in dc.ATTACH_ROLES
                       and o.get("state") not in dc.CLOSED_STATES}
@@ -144,6 +144,23 @@ def direct_header(conn, b, role: Role, revealed_contact: bool = False) -> dict |
             "due_rule": due_rule(conn, case, b.get(ArtifactKind.INTAKE) or {})}
 
 
+def person(conn, user_id: str | None) -> str:
+    """A person's display name for banners (UX review PR #59 M2: never a raw user ID). The " (SYNTHETIC)" suffix is
+    dropped here; the page banner already says all data is synthetic. Falls back to the ID if the user is unknown."""
+    if not user_id:
+        return ""
+    r = conn.execute("SELECT display_name FROM users WHERE user_id = %s", (user_id,)).fetchone()
+    name = (r["display_name"] if r and r["display_name"] else user_id).strip()
+    return name[:-len(" (SYNTHETIC)")] if name.endswith(" (SYNTHETIC)") else name
+
+
+def unread_correspondence(conn, tenant_id: str) -> set[str]:
+    """UX review PR #59 M3: cases with correspondence nobody has opened yet (queue chip "New correspondence")."""
+    return {r["case_id"] for r in conn.execute(
+        "SELECT DISTINCT case_id FROM case_correspondence WHERE tenant_id = %s AND opened_at IS NULL",
+        (tenant_id,)).fetchall()}
+
+
 def correspondence_panel(conn, case: dict, open_id: int | None = None) -> dict | None:
     if case.get("channel") != "DIRECT":
         return None
@@ -156,7 +173,8 @@ def correspondence_panel(conn, case: dict, open_id: int | None = None) -> dict |
                      "when": day(c["date_received"]), "route": route_words(c.get("intake_route")),
                      "text": c.get("portal_text") if c["corr_id"] == open_id else None,
                      "attachments": c.get("attachments") if c["corr_id"] == open_id else None,
-                     "opened": f"{c['opened_by']}, {day(c['opened_at'])}" if c.get("opened_at") else None})
+                     "source_case_id": c.get("source_case_id"),
+                     "opened": f"{person(conn, c['opened_by'])}, {day(c['opened_at'])}" if c.get("opened_at") else None})
     return {"rows": rows, "any_new": any(r["new"] for r in rows)}
 
 

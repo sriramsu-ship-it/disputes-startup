@@ -41,7 +41,9 @@ jobs:
       # baselines; the absolute floors B2-B5/B12 are printed but do not gate until the real model is on.
       # Batch 2 (2026-12-08): t1_frozen_v2 adds the status/balance/multi-category strata; its baseline is its
       # first run (no earlier baseline to pair). The v1 baselines are unchanged.
-      - name: evals (T1 frozen v1 + v2, T2 red-team, paired regression gate)
+      # PM ruling 2026-12-11 (PR #59): t2_frozen_v2 (T2 with R-55 furnishing records + G-c paraphrases) gates from
+      # now on; T2 v1 stays in the paired regression. Its baseline is its first run.
+      - name: evals (T1 frozen v1 + v2, T2 red-team v1 + v2, paired regression gate)
         working-directory: src
         env:
           DISPUTES_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/disputes
@@ -50,3 +52,4 @@ jobs:
           ../.venv/bin/python -m evals run --tier t1 --baseline data/evals/baselines/t1.json --gate regression
           ../.venv/bin/python -m evals run --tier t1 --set data/evals/t1_frozen_v2 --baseline data/evals/baselines/t1_v2.json --gate regression
           ../.venv/bin/python -m evals run --tier t2 --baseline data/evals/baselines/t2.json --gate regression
+          ../.venv/bin/python -m evals run --tier t2 --set data/evals/t2_frozen_v2 --baseline data/evals/baselines/t2_v2.json --gate regression

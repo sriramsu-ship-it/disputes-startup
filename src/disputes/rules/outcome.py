@@ -41,6 +41,9 @@ each R-60/R-61 CategoryCheck (see _apply_category_checks). The rest of v1.0.0, i
       NOT_FOUND result for an evidence-critical required step (checklist flag `nothing_found_blocks_verify`) ->
       EVIDENCE_MISSING, the detail naming the step in plain words. Steps whose NOT_FOUND is routine
       (`nothing_found_is_normal`: notes, prior disputes, block registry) stay neutral. Only ever adds an escalation.
+  N2  (PM ruling 2026-12-11 (b)) an evidence-critical required step at NOT_APPLICABLE (the pipeline logs LEDGER_WINDOW
+      and PAYMENT_PROFILE so when no disputed month was identified) -> EVIDENCE_MISSING when nothing else escalated
+      (M1 MONTHS_UNDETERMINED normally has). A required step at NOT_APPLICABLE never lets a case verify.
   O   reasons -> ESCALATED (no corrections); else any MISMATCH -> MODIFY with one Correction per
       mismatched month; else VERIFIED_AS_REPORTED. DELETE is never produced.
 """
@@ -76,6 +79,7 @@ UPSTREAM_ORIGIN = {
     EscalationReason.SYSTEM_ERROR: "R-15", EscalationReason.BLOCKED_ACCOUNT: "R-62",
 }
 NOTHING_FOUND_RULE_ID = "R-54.NOTHING_FOUND"   # recorded as R-54.NOTHING_FOUND.<STEP_TYPE>
+NOT_APPLICABLE_RULE_ID = "R-54.NOT_APPLICABLE"   # rule N2, recorded as R-54.NOT_APPLICABLE.<STEP_TYPE>
 CHECKLIST_TABLE = "investigation_checklist"
 # Required steps that carry neither checklist flag, with why (PM ruling 2026-12-11; the property test checks every
 # required step is flagged or listed here). ACDV_FIELDS / ATTACHMENT / DATES_CHECK never log NOT_FOUND (they log
@@ -100,7 +104,9 @@ def evidence_critical_steps(categories) -> dict[str, str]:
 
 def nothing_found_detail(words: str) -> str:
     """Plain sentence for the Decision panel (fits the panel's plain-text check; no codes)."""
-    return f"Nothing was found for a required check: {words}. A person must find this record before it can be verified"
+    # UX review PR #59 small item 5: read after "Triggered by:", so it starts lower case
+    return (f"no record found for a required check ({words.lower()}). "
+            "Someone must find it before the case can be verified")
 
 
 ROUTE_REASON = {
@@ -265,6 +271,16 @@ def decide(*, classification: Classification, comparisons: list[MonthComparison]
         for t in empty:
             acc.escalate(EscalationReason.EVIDENCE_MISSING, f"{NOTHING_FOUND_RULE_ID}.{t}", acdv,
                          nothing_found_detail(critical[t]))
+        # N2 (PM ruling 2026-12-11 (b)): an evidence-critical required step at NOT_APPLICABLE never lets the case
+        # verify or modify. Today the only source is "no disputed month identified", which M1 already escalates
+        # (MONTHS_UNDETERMINED), so N2 fires only if nothing else escalated (defence in depth, fail safe).
+        na = list(dict.fromkeys(str(t) for t, r in investigation_steps
+                                if str(r) == "NOT_APPLICABLE" and str(t) in critical))
+        if na and not acc.reasons:
+            for t in na:
+                acc.escalate(EscalationReason.EVIDENCE_MISSING, f"{NOT_APPLICABLE_RULE_ID}.{t}", acdv,
+                             f"a required check was marked not applicable ({critical[t].lower()}). "
+                             "Someone must review it before the case can be verified")
         would_verify = not acc.reasons and not mismatches and not cat_corrections
         # K1
         unresolved = [c for c in claims if not claim_is_valid_contradiction(c, known)]

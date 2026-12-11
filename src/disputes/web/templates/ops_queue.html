@@ -53,7 +53,8 @@
   {% if alert_at == 0 %}{% for a in alerts %}{{ alert_row(a) }}{% endfor %}{% endif %}
   {% for r in rows %}
   {% set blocked = r.account_number in blocked_accounts %}
-  <tr class="edge-{{ r.clock_state or 'NONE' }}{% if r.priority >= 100 %} is-priority{% endif %}{% if blocked %} is-blocked{% endif %}" data-case-id="{{ r.case_id }}">
+  {% set closed_attached = r.state in uncounted %}{# UX review PR #59 M1: an ATTACHED case has no clock, dates or reasons of its own #}
+  <tr class="edge-{{ 'NONE' if closed_attached else (r.clock_state or 'NONE') }}{% if r.priority >= 100 and not closed_attached %} is-priority{% endif %}{% if blocked %} is-blocked{% endif %}" data-case-id="{{ r.case_id }}">
     <td><a class="case-link" href="/ops/t/{{ tenant_id }}/cases/{{ r.case_id }}">{{ r.case_id }}</a>
         {% if r.channel == 'DIRECT' %}<span class="tag-channel tag-direct" data-testid="queue-channel">Direct</span>
         <span class="muted small">{{ r.control_number or "" }}</span>{% else %}<span class="tag-channel" data-testid="queue-channel">ACDV</span>
@@ -64,11 +65,13 @@
     <td>{% if r.corr.overdue %}<span class="chip clock-AT_RISK" data-testid="corr-overdue">{{ r.corr.overdue }}</span>{% else %}Next cycle {{ r.corr.next }}{% endif %}</td>
     {% else %}
     <td><span class="chip state-{{ r.state }}">{{ label('state', r.state) }}</span></td>
-    <td><span class="chip clock-{{ r.clock_state or 'NONE' }}">{{ label('clock', r.clock_state) }}</span></td>
+    <td>{% if closed_attached %}<span class="muted" data-testid="queue-attached">—</span>{% else %}<span class="chip clock-{{ r.clock_state or 'NONE' }}">{{ label('clock', r.clock_state) }}</span>{% endif %}</td>
     {% endif %}
-    <td class="num">{{ r.internal_target_date or '—' }}</td>
-    <td class="num">{{ r.response_due_date or '—' }}</td>
+    <td class="num">{{ '—' if closed_attached else (r.internal_target_date or '—') }}</td>
+    <td class="num">{{ '—' if closed_attached else (r.response_due_date or '—') }}</td>
     <td class="flags">
+      {% if closed_attached %}<span class="chip chip-soft">Attached to {{ r.attached_to_case_id }}</span>{% else %}
+      {% if r.case_id in new_corr %}<span class="chip chip-warn" data-testid="new-corr-chip">New correspondence to review</span>{% endif %}
       {% if r.demo %}<span class="chip chip-demo" data-testid="demo-label">{{ r.demo.label }}{% if r.demo.key and r.demo.label != 'Your letter' %} {{ r.demo.key }}{% endif %}{% if r.demo.label != 'Your letter' %}: {{ r.demo.title }}{% endif %}</span>{% endif %}
       {% if blocked %}<span class="chip chip-fraud" data-testid="blocked-chip">Blocked account</span>{% endif %}
       {% if r.priority >= 100 %}<span class="chip chip-fraud">ID fraud suspected</span>{% endif %}
@@ -76,8 +79,9 @@
       {% for w in linked.get(r.case_id, []) %}<span class="chip chip-soft" data-testid="linked-chip">{{ w }}</span>{% endfor %}
       {% if r.repeat_of_case_id %}<span class="chip chip-soft">Repeat</span>{% endif %}
       {% for e in r.escalation_reasons if e not in ('ID_FRAUD_SUSPECTED', 'BLOCKED_ACCOUNT') %}<span class="chip chip-soft" title="{{ e }}" data-testid="queue-reason">{{ label('reason', e) }}</span>{% endfor %}
+      {% endif %}
     </td>
-    <td>{{ label('outcome', r.proposed_outcome) }}</td>
+    <td>{{ '—' if closed_attached else label('outcome', r.proposed_outcome) }}</td>
   </tr>
   {% if loop.index == alert_at %}{% for a in alerts %}{{ alert_row(a) }}{% endfor %}{% endif %}
   {% endfor %}

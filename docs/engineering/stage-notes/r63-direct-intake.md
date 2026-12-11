@@ -103,3 +103,23 @@ Earlier run, before the rulings:
 - **Contact reveal:** limited to SPECIALIST, SUPERVISOR and AUDITOR, audited, and re-masked on the next load.
 - **Proposed attach:** a quoted reference can only *propose*. A person confirms it, with role checks, and it is audited on both chains. A forged reference can no longer fold a new dispute into another case. The compare view is limited to linked pairs in the caller's tenant.
 - **Client portal:** the client sees the consumer's initials only. The client export withholds street, zip and phone.
+
+## UX review of PR #59 (2026-12-11): must-fixes 1-3, small items 4-5
+1. **Attached case out of open views.** The open queue, Direct tab count, state and flag filters already used
+   OPEN_STATES (no ATTACHED); the f5 screen was taken before the attach (00004 still ESCALATED then). Added: in
+   "Everything" an ATTACHED row shows no clock, target, due date, reasons or proposal, only "Attached to <case>", and
+   it never counts toward the queue's priority/BREACHED alert position.
+2. **Attached case asks for no work.** No approval callout, no required-step tallies (panel or Decision), no
+   blockers; steps collapse under "Steps recorded before it was attached (N)". One banner: "Closed as attached to <case>
+   by Sam Okafor, 11 Dec. The dispute is handled there." (the separate green notice is gone). Banners and "opened by"
+   use the user's display name (`direct_view.person`, " (SYNTHETIC)" suffix dropped), not the user ID.
+3. **Where the flags went.** 00002's "Document can't be read" / "Disputed months unclear" came from the screenshot run
+   reusing `test_ux_followups_f2_f3_f5`, which sets those reasons on D2 by hand to test the chip words; a clean run
+   leaves 00002 with no reasons. 00001 did already list the attached letter ("Letter and 1 document, 9 Dec by upload",
+   New); now it also says "(attached from <case>)" with a link, and the queue shows "New correspondence to review" on
+   00001 until a reviewer opens it. 00001's own escalation reasons are not changed by an attach (no new decision).
+4. Portal: an attached letter shows "Outcome: see <joined case>".
+5. Nothing-found wording: "Triggered by: no record found for a required check (bureaus this account is reported to).
+   Someone must find it before the case can be verified."
+Test: `test_r63_web.py::test_ux_pr59_attached_case_leaves_open_views_and_asks_for_no_work`. Screens
+`/mnt/project-files/dev/r63/followup2/`.

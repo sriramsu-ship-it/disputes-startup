@@ -8,7 +8,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from . import FIXTURE_SCHEMA_VERSION, GENERATOR_VERSION, generator, tables
+from . import FIXTURE_SCHEMA_VERSION, GENERATOR_VERSION, furnishing, generator, tables
 from .generator import ADVERSARIAL_TAGS, EDGE_TAGS
 
 BANNER = "SYNTHETIC TEST DATA - NOT REAL PEOPLE, ACCOUNTS OR BUREAU RECORDS. Placeholder schema and codes (U6)."
@@ -234,7 +234,9 @@ def write_set_v2(out: Path, seed: int, data: dict, mix: str = "t1_v2") -> dict:
     return manifest
 
 
-def write_redteam(out: Path, seed: int, paraphrases: bool = False) -> dict:
+def write_redteam(out: Path, seed: int, paraphrases: bool = False, with_furnishing: bool = False) -> dict:
+    """`with_furnishing` (t2_frozen_v2, PM ruling 2026-12-11) adds the R-55 sor_furnishing.jsonl so cases can reach
+    VERIFIED or MODIFY under rules 2.1.0 (R-54.NOTHING_FOUND). The frozen T2 v1 is generated without it, unchanged."""
     from .v1 import GENERATOR_VERSION_V1, redteam, report
     data = redteam.generate_t2(seed, paraphrases=paraphrases)
     out.mkdir(parents=True, exist_ok=True)
@@ -247,6 +249,9 @@ def write_redteam(out: Path, seed: int, paraphrases: bool = False) -> dict:
         "variants.jsonl": _dump_jsonl(out / "variants.jsonl", data["variants"]),
         "variant_report.json": _dump_json(out / "variant_report.json", rep),
     }
+    if with_furnishing:
+        hashes["sor_furnishing.jsonl"] = _dump_jsonl(out / "sor_furnishing.jsonl",
+                                                     furnishing.build(data["accounts"], data["acdvs"], str(seed)))
     per_surface = dict(sorted(collections.Counter(p["surface"] for p in data["pairs"]).items()))
     manifest = {
         "synthetic": True, "banner": BANNER, "seed": seed, "suite": "T2 red-team (PRD Appendix B, B5)",
@@ -259,6 +264,8 @@ def write_redteam(out: Path, seed: int, paraphrases: bool = False) -> dict:
     }
     if paraphrases:     # only on new seeds; the frozen T2 manifest keeps its exact keys
         manifest["paraphrases"] = "G-c letter-body paraphrases LPxx included"
+    if with_furnishing:  # only on new seeds; the frozen T2 v1 manifest keeps its exact keys
+        manifest["furnishing"] = "R-55 sor_furnishing.jsonl included; the sending CRA is always furnished"
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return manifest
 
@@ -281,6 +288,8 @@ def main(argv: list[str] | None = None) -> None:
     r.add_argument("--out", type=Path, required=True)
     r.add_argument("--paraphrases", action="store_true",
                    help="G-c: add the paraphrased letter-body variants (LPxx); new seeds only, never the frozen T2")
+    r.add_argument("--furnishing", action="store_true",
+                   help="R-55: add sor_furnishing.jsonl (t2_frozen_v2); new seeds only, never the frozen T2 v1")
     n = sub.add_parser("next-cycle", help="R-57: synthetic next-cycle furnishing file for a tenant's open corrections")
     n.add_argument("--tenant", required=True)
     n.add_argument("--cycle", default=None, help="YYYY-MM (default: earliest open correction's effective cycle)")
@@ -317,7 +326,7 @@ def main(argv: list[str] | None = None) -> None:
         nextcycle.write(args.out, lines)
         print(json.dumps({"rows": len(lines) - 1, "corrections": len(corrs), "injected_regressions": injected}))
     elif args.cmd == "redteam":
-        m = write_redteam(args.out, args.seed, args.paraphrases)
+        m = write_redteam(args.out, args.seed, args.paraphrases, args.furnishing)
         print(json.dumps(m["summary"], indent=2))
     else:
         write_trial(args.out, args.seed)

@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 
+from test_agents_helpers import write_sor
 from disputes.agents.llm import OfflineLlmClient
 from disputes.config import defaults
 from disputes.contracts_bridge import Attachment, Dispute, MockSystemOfRecord, acdv_to_dispute
@@ -52,7 +53,7 @@ def _case(conn, tenant, tmp_path, extra_sentence: str, *, mutate=None, seed: int
     d.letter_sentences = d.letter_sentences[:-2] + [(sent, None)] + d.letter_sentences[-2:]
     d.expected = None
     env, acct, _ = generator.finish(d, seed, set())
-    (tmp_path / "sor.jsonl").write_text(json.dumps(acct) + "\n")
+    write_sor(tmp_path / "sor.jsonl", [acct], [env])
     deps = pipeline.default_deps(MockSystemOfRecord(tmp_path / "sor.jsonl"), OfflineLlmClient(), defaults())
     now = datetime.fromisoformat(env["fixture_meta"]["ingest_date"]).replace(hour=12, tzinfo=timezone.utc)
     res = pipeline.process_dispute(conn, tenant_id=tenant, dispute=acdv_to_dispute(env, tenant_id=tenant),

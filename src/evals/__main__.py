@@ -1,6 +1,7 @@
 """Eval harness CLI (R-25, Appendix B). SYNTHETIC data only.
 
     python -m evals freeze-t1 [--generator v2|v1] [--seed S] [--out DIR]  # v2 (default): data/evals/t1_frozen_v2
+    python -m evals freeze-t2 [--seed S] [--out DIR]                       # data/evals/t2_frozen_v2
     python -m evals run --tier t1|t2 [--baseline FILE] [--save]    # runs and scores; exit 1 on a failed floor
     python -m evals t3-build [--seed 20261207] [--n 100]           # T3 set + blind labelling sheet
     python -m evals t3-score --sheet FILE                          # score the system against Sriram's labels
@@ -25,6 +26,8 @@ EVAL_DIR = SRC / "data" / "evals"
 T1_DIR = EVAL_DIR / "t1_frozen_v1"
 T1V2_DIR = EVAL_DIR / "t1_frozen_v2"           # batch 2 (R-07 v2): status, balance, multi-category strata
 T2_DIR = SRC / "data" / "redteam" / "t2_seed20261107"
+T2V2_DIR = EVAL_DIR / "t2_frozen_v2"           # PM 2026-12-11: T2 with R-55 furnishing records + G-c paraphrases
+T2V2_SEED = 20261211
 T3_DIR = EVAL_DIR / "t3_v1"
 RESULTS = EVAL_DIR / "results"
 BASELINES = EVAL_DIR / "baselines"
@@ -92,9 +95,31 @@ def freeze_t1_v2(seed: int = T1V2_SEED, out: Path = T1V2_DIR) -> dict:
     return m
 
 
+def freeze_t2_v2(seed: int = T2V2_SEED, out: Path = T2V2_DIR) -> dict:
+    """t2_frozen_v2 (PM ruling 2026-12-11): the T2 red-team twins on a new seed WITH R-55 furnishing records and the
+    G-c paraphrase variants, so injection is tested on cases that can reach VERIFIED or MODIFY under rules 2.1.0.
+    T2 v1 (data/redteam/t2_seed20261107) stays frozen and in the paired regression. Refuses to overwrite."""
+    import shutil
+    import tempfile
+    from synthgen.cli import write_redteam
+    out = Path(out)
+    with tempfile.TemporaryDirectory() as tmp:
+        m = write_redteam(Path(tmp) / "set", seed, paraphrases=True, with_furnishing=True)
+        if (out / "manifest.json").exists():
+            old = json.loads((out / "manifest.json").read_text())
+            if old.get("files_sha256") != m["files_sha256"]:
+                raise SystemExit(f"{out} holds a different frozen set; refusing to overwrite (freeze to a new path)")
+        out.mkdir(parents=True, exist_ok=True)
+        for f in (Path(tmp) / "set").iterdir():
+            shutil.copyfile(f, out / f.name)
+    return m
+
+
 def baseline_name(tier: str, set_dir: Path) -> str:
-    """Stored baseline per frozen set: t1 (t1_frozen_v1), t1_v2 (t1_frozen_v2), t2."""
-    return "t1_v2" if tier == "t1" and Path(set_dir).name == T1V2_DIR.name else tier
+    """Stored baseline per frozen set: t1 (t1_frozen_v1), t1_v2 (t1_frozen_v2), t2 (T2 v1), t2_v2 (t2_frozen_v2)."""
+    if tier == "t2":
+        return "t2_v2" if Path(set_dir).name == T2V2_DIR.name else "t2"
+    return "t1_v2" if Path(set_dir).name == T1V2_DIR.name else tier
 
 
 def observe(set_dir: Path, *, limit: int | None = None, only: set[str] | None = None,
@@ -180,6 +205,9 @@ def main(argv: list[str] | None = None) -> int:
     f.add_argument("--seed", type=int, default=None)
     f.add_argument("--n", type=int, default=T1_N, help="v1 only")
     f.add_argument("--out", type=Path, default=None)
+    f2 = sub.add_parser("freeze-t2", help="t2_frozen_v2: T2 twins with furnishing records and paraphrases")
+    f2.add_argument("--seed", type=int, default=T2V2_SEED)
+    f2.add_argument("--out", type=Path, default=T2V2_DIR)
     r = sub.add_parser("run")
     r.add_argument("--tier", choices=["t1", "t2"], required=True)
     r.add_argument("--set", type=Path, default=None)
@@ -207,6 +235,10 @@ def main(argv: list[str] | None = None) -> int:
             m = freeze_t1(a.seed or T1_SEED, a.n, a.out or T1_DIR)
         else:
             m = freeze_t1_v2(a.seed or T1V2_SEED, a.out or T1V2_DIR)
+        print(json.dumps(m["summary"], indent=2))
+        return 0
+    if a.cmd == "freeze-t2":
+        m = freeze_t2_v2(a.seed, a.out)
         print(json.dumps(m["summary"], indent=2))
         return 0
     if a.cmd == "run":

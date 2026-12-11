@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 
 import pytest
 
+from test_agents_helpers import write_sor
 from disputes.agents.draft import template_sentences
 from disputes.agents.llm import OfflineLlmClient
 from disputes.config import defaults
@@ -49,7 +50,7 @@ def test_correction_templates_use_words_for_ratings_and_other_fields():
 def test_rendered_narrative_and_package_carry_no_raw_rating_code(conn, tenant, tmp_path, scenario, idx):
     d = generator.build_case(777, idx, scenario)
     env, acct, label = generator.finish(d, 777, set())
-    (tmp_path / "sor.jsonl").write_text(json.dumps(acct) + "\n")
+    write_sor(tmp_path / "sor.jsonl", [acct], [env])
     deps = pipeline.default_deps(MockSystemOfRecord(tmp_path / "sor.jsonl"), OfflineLlmClient(), defaults())
     now = datetime.fromisoformat(env["fixture_meta"]["ingest_date"]).replace(hour=12, tzinfo=timezone.utc)
     res = pipeline.process_dispute(conn, tenant_id=tenant, dispute=acdv_to_dispute(env, tenant_id=tenant),

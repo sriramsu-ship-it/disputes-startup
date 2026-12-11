@@ -374,17 +374,23 @@ def test_r54_nothing_found_never_verified():
             assert d.outcome != Outcome.VERIFIED_AS_REPORTED
             assert d.outcome == Outcome.ESCALATED and EscalationReason.EVIDENCE_MISSING in d.escalation_reasons
             assert {f.rule_id.rsplit(".", 1)[1] for f in fired} == hit
-            assert all(critical[f.rule_id.rsplit(".", 1)[1]] in f.detail for f in fired)
+            assert all(critical[f.rule_id.rsplit(".", 1)[1]].lower() in f.detail for f in fired)
             assert all(f.result == "EVIDENCE_MISSING" and f.rule_version == RULES_VERSION for f in fired)
         else:
             assert not fired
-        # neutral: dropping every step that is not an evidence-critical NOT_FOUND gives the same decision
-        kept = tuple((t, r) for t, r in case["investigation_steps"] if r == "NOT_FOUND" and t in critical)
+        # N2 (PM ruling 2026-12-11 (b)): an evidence-critical step at NOT_APPLICABLE never lets the case verify/modify
+        na = {t for t, r in case["investigation_steps"] if r == "NOT_APPLICABLE" and t in critical}
+        if na and investigated:
+            seen["na"] += 1
+            assert d.outcome == Outcome.ESCALATED
+        # neutral: dropping every step that is not an evidence-critical NOT_FOUND / NOT_APPLICABLE gives the same decision
+        kept = tuple((t, r) for t, r in case["investigation_steps"]
+                     if r in ("NOT_FOUND", "NOT_APPLICABLE") and t in critical)
         assert decide(**{**case, "investigation_steps": kept}).outcome == d.outcome
         seen[d.outcome] += 1
 
     run()
-    assert sum(v for k, v in seen.items() if k != "hit") >= N_NOTHING_FOUND
+    assert sum(v for k, v in seen.items() if k not in ("hit", "na")) >= N_NOTHING_FOUND
     assert seen["hit"] >= N_NOTHING_FOUND // 4 and seen[Outcome.VERIFIED_AS_REPORTED] > 0, dict(seen)
     print("nothing-found outcomes:", dict(seen))
 
@@ -400,8 +406,8 @@ def test_r54_nothing_found_routine_steps_are_neutral():
     d = decide(**case, investigation_steps=routine + (("FURNISHING_RECORD", "NOT_FOUND"),))
     assert d.outcome == Outcome.ESCALATED and d.escalation_reasons == (EscalationReason.EVIDENCE_MISSING,)
     f = next(f for f in d.firings if f.rule_id == NOTHING_FOUND_RULE_ID + ".FURNISHING_RECORD")
-    assert f.detail == ("Nothing was found for a required check: Bureaus this account is reported to. "
-                        "A person must find this record before it can be verified") and f.evidence_ids == ("EV-ACDV",)
+    assert f.detail == ("no record found for a required check (bureaus this account is reported to). "
+                        "Someone must find it before the case can be verified") and f.evidence_ids == ("EV-ACDV",)
     from disputes.web.views import _PLAIN
     assert _PLAIN.fullmatch(f.detail)   # shown verbatim in the Decision panel
     assert "investigation_checklist" in d.table_versions

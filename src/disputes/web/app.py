@@ -597,15 +597,17 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
                            if r["channel"] == "DIRECT")                                   # UX-63.1 queue tab
             if view == "direct":
                 rows = [r for r in rows if r["channel"] == "DIRECT"]
-            from disputes.web.direct_view import linked_chips
+            from disputes.web.direct_view import linked_chips, unread_correspondence
             dv_linked = linked_chips(conn, tenant_id)                                     # UX review PR #56 M3
+            new_corr = unread_correspondence(conn, tenant_id)                             # UX review PR #59 M3
             # R-57: re-reporting alerts are queue rows for SUPERVISOR/ADMIN, after ID fraud and BREACHED.
             sees_alerts = ctx.principal.role.value in ("SUPERVISOR", "ADMIN")
             alerts = views.alert_rows(conn, tenant_id=tenant_id) if sees_alerts else []
             if view == "alerts" and sees_alerts:
                 rows, alert_at = [], 0
             elif view in ("", None) and sees_alerts:
-                alert_at = sum(1 for r in rows if r["priority"] >= 100 or r["clock_state"] == "BREACHED")
+                alert_at = sum(1 for r in rows if r["state"] not in views.UNCOUNTED_STATES
+                               and (r["priority"] >= 100 or r["clock_state"] == "BREACHED"))
             else:
                 alerts, alert_at = [], 0
             rows = demo_labels.with_labels(conn, tenant_id=tenant_id, rows=rows)
@@ -619,7 +621,8 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
                                            "blocks_link": ctx.principal.role.value in ("SUPERVISOR", "ADMIN", "AUDITOR"),
                                            "blocks_n": len(blocks.listing(conn, tenant_id=tenant_id)),
                                            "rows": rows, "state": state, "flag": flag, "view": view,
-                                           "direct_n": direct_n, "linked": dv_linked,
+                                           "direct_n": direct_n, "linked": dv_linked, "new_corr": new_corr,
+                                           "uncounted": views.UNCOUNTED_STATES,
                                            "alerts": alerts, "alert_at": alert_at, "sees_alerts": sees_alerts,
                                            "alerts_n": len(views.alert_rows(conn, tenant_id=tenant_id)) if sees_alerts else 0,
                                            "corrections_n": len(unconfirmed),
@@ -756,7 +759,8 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
                                           role=ctx.principal.role)
                     except dc.DirectError as e:
                         return case_page(conn, ctx, tenant_id, case_id, error=str(e), status=422)
-                    return case_page(conn, ctx, tenant_id, case_id, notice="Attached as correspondence. This case is closed as attached.")
+                    # UX review PR #59 M2: one banner; the link banner says "Closed as attached to ... by <name>"
+                    return case_page(conn, ctx, tenant_id, case_id)
                 elif action == "open_correspondence":   # ruling (2): first opening by a reviewer is audited
                     from disputes import direct_cases as dc
                     cid = _int(form.get("corr_id"))

@@ -291,7 +291,7 @@ def test_r54_nothing_found_escalates_the_proposal_itself(conn, seeded, tmp_path)
     assert ev["rules_version"] == RULES_VERSION == "2.1.0" and "investigation_checklist" in ev["table_versions"]
     f = [x for x in ev["firings"] if x["rule_id"] == "R-54.NOTHING_FOUND.FURNISHING_RECORD"]
     assert len(f) == 1 and f[0]["result"] == "EVIDENCE_MISSING"
-    assert "Bureaus this account is reported to" in f[0]["detail"]
+    assert f[0]["detail"].startswith("no record found for a required check (bureaus this account is reported to)")
     assert verify_all(conn)["ok"]
 
 
