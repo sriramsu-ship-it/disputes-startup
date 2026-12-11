@@ -146,14 +146,45 @@ def test_cross_channel_window_is_config(conn, seeded, tmp_path):
     assert dc.links_for(conn, tenant_id=A, case_id=d.case_id) == []
 
 
-def test_follow_up_before_close_attaches_correspondence(conn, seeded, tmp_path):
+def _confirm(conn, case_id, actor="u-spec"):
+    from disputes.domain import Role
+    row = dc.confirm_attach(conn, tenant_id=A, case_id=case_id, actor_id=actor, role=Role.SPECIALIST)
+    conn.commit()
+    return row
+
+
+def test_follow_up_before_close_is_proposed_not_attached(conn, seeded, tmp_path):
+    """PM ruling 2026-12-11 (3): the letter stays its own case, linked PROPOSED_ATTACH; nothing attaches until a
+    SPECIALIST or SUPERVISOR confirms; confirmation is audited on both chains and the new case stays open."""
+    from disputes.domain import Role
     first, reply = _run(conn, tmp_path, sd.build_variant("follow_up_open", received=RECEIVED))
-    assert reply.state == "CORRESPONDENCE_ATTACHED" and reply.case_id == first.case_id
+    assert reply.case_id != first.case_id and reply.state not in ("CORRESPONDENCE_ATTACHED", "DUPLICATE_IGNORED")
+    assert conn.execute("SELECT count(*) AS n FROM cases WHERE tenant_id = %s", (A,)).fetchone()["n"] == 2
+    assert [(l["kind"], l["other_case_id"]) for l in dc.links_for(conn, tenant_id=A, case_id=reply.case_id)] == [
+        ("PROPOSED_ATTACH", first.case_id)]
+    assert len(_events(conn, first.case_id, "ATTACH_PROPOSED")) == 1 == len(_events(conn, reply.case_id, "ATTACH_PROPOSED"))
+    fu = _events(conn, reply.case_id, "CASE_CREATED")[0]["payload"]["follow_up"]
+    assert fu["matched"] is True and fu["proposed"] == "ATTACH"
+    assert dc.correspondence_for(conn, tenant_id=A, case_id=first.case_id) == []          # not attached yet
+    for bad in (Role.AUDITOR, Role.ADMIN):
+        with pytest.raises(dc.DirectForbidden):
+            dc.confirm_attach(conn, tenant_id=A, case_id=reply.case_id, actor_id="u-x", role=bad)
+    with pytest.raises(dc.DirectError):                                                    # only the follow-up case
+        dc.confirm_attach(conn, tenant_id=A, case_id=first.case_id, actor_id="u-spec", role=Role.SPECIALIST)
+    conn.rollback()
+    before = repo.get_case(conn, tenant_id=A, case_id=reply.case_id)["state"]
+    _confirm(conn, reply.case_id)
     items = dc.correspondence_for(conn, tenant_id=A, case_id=first.case_id)
     assert len(items) == 1 and items[0]["intake_route"] == "UPLOAD" and items[0]["opened_at"] is None
+    assert items[0]["source_case_id"] == reply.case_id and items[0]["attached_by"] == "u-spec"
     assert len(_events(conn, first.case_id, "CORRESPONDENCE_RECEIVED")) == 1
-    assert conn.execute("SELECT count(*) AS n FROM cases WHERE tenant_id = %s", (A,)).fetchone()["n"] == 1
-    from disputes.domain import Role
+    for cid in (first.case_id, reply.case_id):
+        ev = _events(conn, cid, "ATTACH_CONFIRMED")
+        assert len(ev) == 1 and ev[0]["payload"]["follow_up_case_id"] == reply.case_id
+    assert repo.get_case(conn, tenant_id=A, case_id=reply.case_id)["state"] == before    # never swallowed
+    with pytest.raises(dc.DirectError):                                                    # once
+        dc.confirm_attach(conn, tenant_id=A, case_id=reply.case_id, actor_id="u-sup1", role=Role.SUPERVISOR)
+    conn.rollback()
     dc.open_correspondence(conn, tenant_id=A, case_id=first.case_id, corr_id=items[0]["corr_id"], actor_id="u-spec",
                            role=Role.SPECIALIST)
     dc.open_correspondence(conn, tenant_id=A, case_id=first.case_id, corr_id=items[0]["corr_id"], actor_id="u-sup",
@@ -163,6 +194,20 @@ def test_follow_up_before_close_attaches_correspondence(conn, seeded, tmp_path):
     with pytest.raises(psycopg.Error):
         conn.execute("UPDATE case_correspondence SET portal_text = 'x'")
     conn.rollback()
+    assert verify_all(conn)["ok"]
+
+
+def test_confirm_attach_refused_once_the_earlier_case_closed(conn, seeded, tmp_path):
+    from disputes.domain import Role
+    first, reply = _run(conn, tmp_path, sd.build_variant("follow_up_open", received=RECEIVED))
+    conn.execute("ALTER TABLE cases DISABLE TRIGGER USER")
+    conn.execute("UPDATE cases SET state = 'APPROVED' WHERE case_id = %s", (first.case_id,))
+    conn.execute("ALTER TABLE cases ENABLE TRIGGER USER")
+    conn.commit()
+    with pytest.raises(dc.DirectError, match="closed"):
+        dc.confirm_attach(conn, tenant_id=A, case_id=reply.case_id, actor_id="u-spec", role=Role.SPECIALIST)
+    conn.rollback()
+    assert dc.correspondence_for(conn, tenant_id=A, case_id=first.case_id) == []
 
 
 def test_follow_up_after_close_opens_linked_case(conn, seeded, tmp_path):
@@ -183,7 +228,7 @@ def test_follow_up_to_other_account_is_not_attached(conn, seeded, tmp_path):
     b = sd.build_variant("follow_up_open", received=RECEIVED)
     b["envelopes"][1]["direct"]["account_number"] = "SYNACCT0000000001"
     first, reply = _run(conn, tmp_path, b)
-    assert reply.case_id != first.case_id and reply.state != "CORRESPONDENCE_ATTACHED"
+    assert reply.case_id != first.case_id and dc.links_for(conn, tenant_id=A, case_id=reply.case_id) == []
     fu = _events(conn, reply.case_id, "CASE_CREATED")[0]["payload"]["follow_up"]
     assert fu["matched"] is False and "different account" in fu["why_not"]
 
@@ -196,7 +241,8 @@ def test_identity_theft_letter_routes_to_fraud(conn, seeded, tmp_path):
 
 def test_extension_recorded_once_by_a_person_with_table_version(conn, seeded, tmp_path):
     from disputes.domain import Role
-    first, _reply = _run(conn, tmp_path, sd.build_variant("follow_up_open", received=RECEIVED))
+    first, reply = _run(conn, tmp_path, sd.build_variant("follow_up_open", received=RECEIVED))
+    _confirm(conn, reply.case_id)
     corr = dc.correspondence_for(conn, tenant_id=A, case_id=first.case_id)[0]
     with pytest.raises(dc.DirectForbidden):
         dc.record_extension(conn, tenant_id=A, case_id=first.case_id, corr_id=corr["corr_id"],

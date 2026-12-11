@@ -597,6 +597,8 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
                            if r["channel"] == "DIRECT")                                   # UX-63.1 queue tab
             if view == "direct":
                 rows = [r for r in rows if r["channel"] == "DIRECT"]
+            from disputes.web.direct_view import linked_chips
+            dv_linked = linked_chips(conn, tenant_id)                                     # UX review PR #56 M3
             # R-57: re-reporting alerts are queue rows for SUPERVISOR/ADMIN, after ID fraud and BREACHED.
             sees_alerts = ctx.principal.role.value in ("SUPERVISOR", "ADMIN")
             alerts = views.alert_rows(conn, tenant_id=tenant_id) if sees_alerts else []
@@ -617,7 +619,7 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
                                            "blocks_link": ctx.principal.role.value in ("SUPERVISOR", "ADMIN", "AUDITOR"),
                                            "blocks_n": len(blocks.listing(conn, tenant_id=tenant_id)),
                                            "rows": rows, "state": state, "flag": flag, "view": view,
-                                           "direct_n": direct_n,
+                                           "direct_n": direct_n, "linked": dv_linked,
                                            "alerts": alerts, "alert_at": alert_at, "sees_alerts": sees_alerts,
                                            "alerts_n": len(views.alert_rows(conn, tenant_id=tenant_id)) if sees_alerts else 0,
                                            "corrections_n": len(unconfirmed),
@@ -633,7 +635,7 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
         b = cd.load_bundle(conn, tenant_id=tenant_id, case_id=case_id)
         vm = views.case_view(conn, b, role=ctx.principal.role, cfg=ctx.cfg)
         vm.update(direct=dv.direct_header(conn, b, ctx.principal.role, revealed_contact),   # R-63 / UX-63.2
-                  links=dv.link_banners(conn, b.case),                                      # R-66 item 3 / UX-66.3a
+                  links=dv.link_banners(conn, b.case, ctx.principal.role),                                      # R-66 item 3 / UX-66.3a
                   letters=dv.correspondence_panel(conn, b.case, open_corr))                 # ruling (2) / UX-66.5
         tname = conn.execute("SELECT display_name FROM tenants WHERE tenant_id = %s", (tenant_id,)).fetchone()
         return Page("ops_case.html", {**vm, "tenant_id": tenant_id, "tenant_name": tname["display_name"],
@@ -744,6 +746,17 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
                                      actor_type=ActorType.HUMAN, actor_id=actor.user_id,
                                      actor_role=ctx.principal.role.value, payload={"field": "consumer_contact"})
                     return case_page(conn, ctx, tenant_id, case_id, revealed_contact=True)
+                elif action == "confirm_attach":        # PM ruling 2026-12-11 (3): a person confirms the proposed attach
+                    from disputes import direct_cases as dc
+                    if ctx.principal.role not in dc.ATTACH_ROLES:
+                        access_denied(conn, ctx, request, tenant_id=tenant_id, case_id=case_id)
+                        raise HttpError(403, "Only a specialist or supervisor can confirm an attach.")
+                    try:
+                        dc.confirm_attach(conn, tenant_id=tenant_id, case_id=case_id, actor_id=actor.user_id,
+                                          role=ctx.principal.role)
+                    except dc.DirectError as e:
+                        return case_page(conn, ctx, tenant_id, case_id, error=str(e), status=422)
+                    return case_page(conn, ctx, tenant_id, case_id, notice="Attached as correspondence.")
                 elif action == "open_correspondence":   # ruling (2): first opening by a reviewer is audited
                     from disputes import direct_cases as dc
                     cid = _int(form.get("corr_id"))

@@ -1,6 +1,17 @@
 # Engineering status
 
 ## 2026-12-11 (developer): R-63 direct-dispute intake and R-66 item 3 cross-channel match (synthetic only)
+- **Update 2026-12-11 (PM rulings and UX fixes on PR #56):**
+  - A follow-up letter is now *proposed* for attachment and a person confirms it (audited). The new case is never swallowed.
+  - DIRECT approval is blocked ("Results letter not built yet").
+  - AUDITOR gets the audited contact Show.
+  - The queue shows linked chips on both rows.
+  - The reveal links are inline and the contact block is two lines.
+  - The demo fixture gains `sor_furnishing.jsonl`. Root cause of the D2 "no furnishing record": the file was missing.
+  - DIRECT furnishing step: FOUND, no requesting-bureau check.
+  - Compare page polished.
+  - Tests listed in the stage note, all passed. The full suite was not run.
+  - Still stubbed: the extension UI, the R-65 results letter, and closing a follow-up case after a confirmed attach.
 - **Built:**
   - **DIRECT channel:** a placeholder envelope becomes the canonical Dispute, with intake route, contact block and follow-up reference.
   - **Due date:** taken from `direct_dispute_deadlines` 0.1.0 (verified=false), with the table version in `INTAKE_VALIDATED` (AC-63.1).

@@ -4,9 +4,11 @@
   shared category, received within `cfg.cross_channel_window_days` (default 90) of each other in either order, are
   linked (`case_links`, kind CROSS_CHANNEL) with an audit event on BOTH case chains. The link is what R-64's
   SUBSTANTIALLY_SAME proposal will read; nothing here proposes or decides anything.
-- Follow-up correspondence (PM ruling 2026-12-08 (2)): a DIRECT letter that quotes our reference of an earlier
-  DIRECT case on the same account is attached to that case while it is open (`case_correspondence`, audited), or,
-  once the earlier case is closed, opens a new case linked FOLLOW_UP_AFTER_CLOSE.
+- Follow-up correspondence (PM rulings 2026-12-08 (2) and 2026-12-11 (3)): a DIRECT letter that quotes our reference
+  of an earlier DIRECT case on the same account always opens its own case. While the earlier case is open the two
+  are linked PROPOSED_ATTACH; a SPECIALIST or SUPERVISOR confirms the attach (`confirm_attach`, audited on both
+  chains), which copies the letter onto the earlier case as correspondence. The follow-up case is never closed or
+  swallowed by that. Once the earlier case is closed the new case is linked FOLLOW_UP_AFTER_CLOSE.
 - Conditional extension (R-63 item 2): recorded only by a SPECIALIST or SUPERVISOR, at most once per case, only for
   correspondence received on or before the original due date (`intake.direct.extension_check`).
 
@@ -31,6 +33,7 @@ CLOSED_STATES = (S.APPROVED.value, S.SUBMITTED_STUB.value, S.OUT_OF_SCOPE.value)
 ROUTE_WORDS = {"MAIL_SCAN": "mail scan", "UPLOAD": "upload", "EMAIL": "email"}
 EXTENSION_ROLES = (Role.SPECIALIST, Role.SUPERVISOR)
 OPEN_ROLES = (Role.SPECIALIST, Role.SUPERVISOR)       # whose viewing counts as "a reviewer opened it"
+ATTACH_ROLES = (Role.SPECIALIST, Role.SUPERVISOR)     # PM ruling 2026-12-11 (3): who may confirm a proposed attach
 MIN_REASON = 10
 
 
@@ -94,7 +97,8 @@ def cross_channel_matches(*, channel: str, received: date | None, categories, pr
 def link(conn, *, tenant_id: str, case_id: str, linked_case_id: str, kind: str, rule_id: str, basis: dict,
          actor_id: str = "system:pipeline") -> dict | None:
     """Store one link (idempotent) and write the event on both case chains. Returns the row, or None if it existed."""
-    event = {"CROSS_CHANNEL": "CROSS_CHANNEL_LINKED", "FOLLOW_UP_AFTER_CLOSE": "FOLLOW_UP_LINKED"}[kind]
+    event = {"CROSS_CHANNEL": "CROSS_CHANNEL_LINKED", "FOLLOW_UP_AFTER_CLOSE": "FOLLOW_UP_LINKED",
+             "PROPOSED_ATTACH": "ATTACH_PROPOSED"}[kind]
     with conn.transaction():
         row = conn.execute(
             "INSERT INTO case_links (tenant_id, case_id, linked_case_id, kind, rule_id, rule_version, basis) "
@@ -162,36 +166,89 @@ def find_follow_up_target(conn, *, tenant_id: str, dispute) -> tuple[dict | None
     return case, None
 
 
-def attach_correspondence(conn, *, tenant_id: str, case: dict, dispute, actor_id: str = "system:pipeline") -> dict | None:
-    """Attach a follow-up letter to an open case. Returns the row, or None for a re-delivery of the same letter."""
-    atts = [{"attachment_id": str(a.attachment_id), "file_name": str(a.file_name or ""),
-             "media_type": str(a.media_type or ""), "page_count": a.page_count if isinstance(a.page_count, int) else 0,
-             "sha256": str(a.sha256 or ""), "extracted_text": str(a.extracted_text or "").replace("\x00", "")}
-            for a in getattr(dispute, "attachments", None) or ()]
-    received = _as_date(getattr(dispute, "date_received", None))
+def attach_correspondence(conn, *, tenant_id: str, case: dict, letter: dict, actor_id: str, role: Role,
+                          source_case_id: str) -> dict | None:
+    """Write a follow-up letter onto an open case as correspondence (only via `confirm_attach`). `letter` holds
+    letter_reference, intake_route, date_received, raw_payload_sha256, attachments and portal_text. Returns the
+    row, or None when the same letter is already attached."""
+    atts = [{"attachment_id": str(a.get("attachment_id")), "file_name": str(a.get("file_name") or ""),
+             "media_type": str(a.get("media_type") or ""),
+             "page_count": a.get("page_count") if isinstance(a.get("page_count"), int) else 0,
+             "sha256": str(a.get("sha256") or ""), "extracted_text": str(a.get("extracted_text") or "").replace("\x00", "")}
+            for a in letter.get("attachments") or ()]
+    received = _as_date(letter.get("date_received"))
     if received is None:
         raise DirectError("follow-up letter has no received date")
+    route = letter.get("intake_route") if letter.get("intake_route") in ROUTE_WORDS else None
+    row = conn.execute(
+        "INSERT INTO case_correspondence (tenant_id, case_id, letter_reference, intake_route, date_received, "
+        "raw_payload_sha256, attachments, portal_text, source_case_id, attached_by, attached_role) "
+        "VALUES (%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s,%s,%s) "
+        "ON CONFLICT (tenant_id, case_id, raw_payload_sha256) DO NOTHING RETURNING *",
+        (tenant_id, case["case_id"], letter.get("letter_reference"), route, received, letter["raw_payload_sha256"],
+         _json(atts), letter.get("portal_text"), source_case_id, actor_id, role.value)).fetchone()
+    if row is None:
+        return None
+    append_event(conn, tenant_id=tenant_id, case_id=case["case_id"], event_type="CORRESPONDENCE_RECEIVED",
+                 actor_type=ActorType.HUMAN, actor_id=actor_id, actor_role=role.value,
+                 payload=to_jsonable({"rule_id": FOLLOW_RULE_ID, "rule_version": RULE_VERSION,
+                                      "corr_id": row["corr_id"], "letter_reference": row["letter_reference"],
+                                      "source_case_id": source_case_id, "date_received": received,
+                                      "intake_route": route, "raw_payload_sha256": letter["raw_payload_sha256"],
+                                      "case_state": case["state"],
+                                      "attachments": [{"attachment_id": a["attachment_id"], "sha256": a["sha256"]}
+                                                      for a in atts]}))
+    return row
+
+
+def proposed_attach(conn, *, tenant_id: str, case_id: str) -> dict | None:
+    """The PROPOSED_ATTACH link where `case_id` is the follow-up letter's case, with its status:
+    {link, target_case_id, corr (the confirmed correspondence row or None)}. None if the case has no proposal."""
+    lk = conn.execute("SELECT * FROM case_links WHERE tenant_id = %s AND case_id = %s AND kind = 'PROPOSED_ATTACH'",
+                      (tenant_id, case_id)).fetchone()
+    if lk is None:
+        return None
+    corr = conn.execute("SELECT * FROM case_correspondence WHERE tenant_id = %s AND source_case_id = %s",
+                        (tenant_id, case_id)).fetchone()
+    return {"link": dict(lk), "target_case_id": lk["linked_case_id"], "corr": dict(corr) if corr else None}
+
+
+def confirm_attach(conn, *, tenant_id: str, case_id: str, actor_id: str, role: Role) -> dict:
+    """PM ruling 2026-12-11 (3): a SPECIALIST or SUPERVISOR confirms that the follow-up letter in `case_id` belongs on
+    the open case it quotes. The letter is copied onto that case as correspondence (CORRESPONDENCE_RECEIVED there,
+    ATTACH_CONFIRMED on both chains). The follow-up case itself is unchanged and stays open. Returns the row."""
+    if role not in ATTACH_ROLES:
+        raise DirectForbidden("Only a specialist or supervisor can confirm an attach.")
     with conn.transaction():
-        row = conn.execute(
-            "INSERT INTO case_correspondence (tenant_id, case_id, letter_reference, intake_route, date_received, "
-            "raw_payload_sha256, attachments, portal_text) VALUES (%s,%s,%s,%s,%s,%s,%s::jsonb,%s) "
-            "ON CONFLICT (tenant_id, case_id, raw_payload_sha256) DO NOTHING RETURNING *",
-            (tenant_id, case["case_id"], getattr(dispute, "control_number", None),
-             getattr(dispute, "intake_route", None) if getattr(dispute, "intake_route", None) in ROUTE_WORDS else None,
-             received, dispute.raw_payload_sha256, _json(atts), getattr(dispute, "free_text", None))).fetchone()
+        src = repo.get_case(conn, tenant_id=tenant_id, case_id=case_id, for_update=True)
+        prop = proposed_attach(conn, tenant_id=tenant_id, case_id=case_id)
+        if prop is None:
+            raise DirectError("This case has no proposed attach.")
+        if prop["corr"] is not None:
+            raise DirectError(f"Already attached to {prop['target_case_id']}.")
+        target = repo.get_case(conn, tenant_id=tenant_id, case_id=prop["target_case_id"], for_update=True)
+        if target["state"] in CLOSED_STATES:
+            raise DirectError(f"{target['case_id']} is closed, so the letter can't be attached to it. "
+                              "It stays its own case.")
+        art = repo.latest_artifact(conn, tenant_id=tenant_id, case_id=case_id, kind="dispute")
+        atts = [dict(r) for r in conn.execute(
+            "SELECT attachment_id, file_name, media_type, page_count, sha256, extracted_text FROM attachments "
+            "WHERE tenant_id = %s AND case_id = %s ORDER BY attachment_id", (tenant_id, case_id)).fetchall()]
+        letter = {"letter_reference": src.get("control_number"), "intake_route": src.get("intake_route"),
+                  "date_received": src.get("date_received"), "raw_payload_sha256": src["raw_payload_sha256"],
+                  "attachments": atts, "portal_text": ((art or {}).get("data") or {}).get("free_text")}
+        row = attach_correspondence(conn, tenant_id=tenant_id, case=target, letter=letter, actor_id=actor_id,
+                                    role=role, source_case_id=case_id)
         if row is None:
-            return None
-        append_event(conn, tenant_id=tenant_id, case_id=case["case_id"], event_type="CORRESPONDENCE_RECEIVED",
-                     actor_type=ActorType.SYSTEM, actor_id=actor_id, actor_role=None,
-                     payload=to_jsonable({"rule_id": FOLLOW_RULE_ID, "rule_version": RULE_VERSION,
-                                          "corr_id": row["corr_id"], "letter_reference": row["letter_reference"],
-                                          "quoted_reference": getattr(dispute, "follow_up_to", None),
-                                          "date_received": received, "intake_route": row["intake_route"],
-                                          "raw_payload_sha256": dispute.raw_payload_sha256,
-                                          "case_state": case["state"],
-                                          "attachments": [{"attachment_id": a["attachment_id"], "sha256": a["sha256"]}
-                                                          for a in atts]}))
-        return row
+            raise DirectError(f"This letter is already on {target['case_id']}.")
+        for this, other in ((case_id, target["case_id"]), (target["case_id"], case_id)):
+            append_event(conn, tenant_id=tenant_id, case_id=this, event_type="ATTACH_CONFIRMED",
+                         actor_type=ActorType.HUMAN, actor_id=actor_id, actor_role=role.value,
+                         payload={"rule_id": FOLLOW_RULE_ID, "rule_version": RULE_VERSION,
+                                  "link_id": prop["link"]["link_id"], "corr_id": row["corr_id"],
+                                  "follow_up_case_id": case_id, "attached_to_case_id": target["case_id"],
+                                  "linked_case_id": other})
+        return dict(row)
 
 
 def correspondence_for(conn, *, tenant_id: str, case_id: str) -> list[dict]:
@@ -302,5 +359,5 @@ def record_extension(conn, *, tenant_id: str, case_id: str, corr_id, reason: str
 
 
 __all__ = ["cross_channel_matches", "link", "links_for", "link_between", "find_follow_up_target",
-           "attach_correspondence", "correspondence_for", "unread", "open_correspondence", "extension_for",
+           "attach_correspondence", "proposed_attach", "confirm_attach", "correspondence_for", "unread", "open_correspondence", "extension_for",
            "extension_eligible", "record_extension", "CLOSED_STATES", "ROUTE_WORDS", "DirectError", "DirectForbidden"]

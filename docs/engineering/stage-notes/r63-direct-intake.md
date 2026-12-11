@@ -13,8 +13,8 @@ Spec: `docs/product/roadmap-2026-12.md` §4c R-63 (AC-63.1 to 63.3), R-66 item 3
   - a `PRIOR_DISPUTES` investigation step (FOUND or NOT_FOUND)
 
   The link only records the match; R-64 will read it for SUBSTANTIALLY_SAME. Nothing here proposes or decides anything.
-- **Follow-up correspondence (ruling (2)):** a DIRECT letter that quotes "Our reference" of an earlier DIRECT case on the same account is handled by the earlier case's state:
-  - If that case is open, the letter is attached to it in `case_correspondence` (`CORRESPONDENCE_RECEIVED`) and no new case is created. The pipeline result is `CORRESPONDENCE_ATTACHED`.
+- **Follow-up correspondence (ruling (2), amended by PM ruling 2026-12-11 (3)):** a DIRECT letter that quotes "Our reference" of an earlier DIRECT case on the same account always opens its own case. Then:
+  - If the earlier case is open, the two are linked `PROPOSED_ATTACH` (`ATTACH_PROPOSED` on both chains). Nothing is attached until a SPECIALIST or SUPERVISOR presses "Confirm attach to …" on the follow-up case (`direct_cases.confirm_attach`). That copies the letter onto the earlier case in `case_correspondence` (with `source_case_id`, `attached_by`, `attached_role`), and records `CORRESPONDENCE_RECEIVED` on the earlier case and `ATTACH_CONFIRMED` on both. The follow-up case stays open and unchanged. Confirmation is refused if the earlier case has closed in the meantime.
   - If that case is closed (APPROVED, SUBMITTED_STUB or OUT_OF_SCOPE), the letter opens a new case linked FOLLOW_UP_AFTER_CLOSE.
   - If the quoted reference does not qualify (wrong account, unknown, or not DIRECT), the letter opens an ordinary case and the reason is recorded in `CASE_CREATED.follow_up`.
 
@@ -32,15 +32,46 @@ Spec: `docs/product/roadmap-2026-12.md` §4c R-63 (AC-63.1 to 63.3), R-66 item 3
 - **Generator:** `synthgen/direct.py` covers these variants: standard, insufficient (missing basis), duplicate_of_acdv, credit_repair, identity_theft, follow_up_open and malformed_date. Each comes with oracle labels: sufficiency, missing elements, exception, expected link and expected route. Generation is deterministic.
 - **Demo:** the committed fixture `src/data/fixtures/direct_v1` holds D1 (Direct, mail scan) and the D2 pair (ACDV received 12 days earlier, then Direct). `disputes/demo/direct.py` seeds it through the real pipeline and is hooked into `seed-guided`. Platform code does not import synthgen.
 
+## PM ruling 2026-12-11 (questions from HANDOFFS 2026-12-11) and UX review fixes
+PM rulings:
+1. The received date stays day 1. No change. The counsel flag stays.
+2. Closed means APPROVED, SUBMITTED_STUB or OUT_OF_SCOPE until R-65. No change.
+3. **Propose, don't auto-attach.** See "Follow-up correspondence" above. Migration 0090 (not yet merged, edited in place) adds the link kind `PROPOSED_ATTACH` and the columns `source_case_id`, `attached_by` and `attached_role` on `case_correspondence`. These are immutable under the existing trigger, and a unique index allows each follow-up case to be attached once. `confirm_attach` is denied to AUDITOR and ADMIN (403 from the web, audited as an access denial).
+4. **AUDITOR** gets the masked contact block with the audited "Show contact details". **ADMIN** gets the masked block without Show (403 on POST).
+5. A cross-channel pair that is also an R-04 repeat shows both flags.
+6. **Approving a DIRECT case is blocked** through `casedata.approval_blockers` with "Results letter not built yet. …". This uses the same mechanism as the other blockers, so the Decision panel shows it and `approve` raises.
+
+UX review fixes (`/mnt/project-files/ux/pr56-direct-intake-review.md`):
+- **M1, inline reveal links.** The links now read "Show account number" and "Show contact details" and sit inline after the masked values. Root cause of the stray lines: each reveal `<form>` sat inside a `<p class="case-meta">`. The HTML parser closes a `<p>` when it meets a `<form>`, so the button fell out onto its own block. The header lines are now `<div>`s. A test checks that no `<p>` wraps the header forms.
+- **M2, contact block.** The contact block is two lines: name and place, then street and phone with the Show link. The header column gets `min-width: 0` and the block gets `max-width: 34rem`. In the screenshot it no longer touches "Internal target".
+- **M3, queue chips.** The ACDV row shows "Linked · also by direct letter" and the Direct row shows "Linked · also by ACDV" (`direct_view.linked_chips`, CROSS_CHANNEL links only). "Repeat" stays only where R-04 applies (ruling 5).
+- **M4, furnishing step (root cause).** It was a data bug, and there was a second, logic bug behind it:
+  - **Data:** `data/fixtures/direct_v1` had no `sor_furnishing.jsonl`, because `synthgen.direct.build_demo_fixture` never built one. `MockSystemOfRecord.get_furnishing` therefore returned None for both demo accounts, and step #12 recorded NOT_FOUND "no furnishing record". The generator now builds the records with `synthgen.furnishing.build`, so the ACDV's CRA is always furnished (AC-55.2). The fixture is regenerated: the envelopes and accounts are byte-identical and `sor_furnishing.jsonl` is new.
+  - **Logic:** with a record present, a DIRECT case would have read MISMATCH ("requesting bureau None is not among them"), because a direct dispute has no requesting bureau. The pipeline now records FOUND with "direct dispute, no requesting bureau".
+  - **Whether a NOT_FOUND required step should block VERIFIED:** R-54 does not say so. R-54 item 3 and the rulings count NOT_FOUND as recorded, and only UNAVAILABLE fails to count. No requirement makes a FURNISHING_RECORD NOT_FOUND block VERIFY, so I did not change the decision rules. The UX point is logically fair and goes to the PM as a question (HANDOFFS).
+  - Regression tests: `test_d2_pair_reads_the_furnishing_record`, and a fixture check that every demo account has a furnishing record containing the ACDV's CRA.
+- **M5, portal.** Screenshots of the portal list with the Channel column and the "Direct only" filter. The list shows no consumer names. The case page shows initials only (existing test).
+- **Should-fixes done:**
+  - 6: one header order for Direct cases.
+  - 7: the link banner uses the info style with a teal left rule.
+  - 8: the compare page has 14px sans column headers. "New information?" spans both columns and names what was checked, and a row with new information is tinted. A "Same documents?" row compares by SHA-256. The outcome reads "Open · proposed: …", and the intro text is the reviewer's.
+- **Should-fix skipped:** 9, shortening the due-date wording to "30 days from receipt". It would conflict with ruling 1's day-1 wording, so it needs PM or UX copy (HANDOFFS).
+
+Screenshots: `/mnt/project-files/dev/r63/fixes/` (1366x768 viewport).
+
 ## Tests run (2026-12-11, from `src/`)
+- After the rulings and fixes: `test_r63_direct.py` and `test_r63_web.py` have **26 tests, all passed** (250 passed across all the listed files). These also passed: `test_demo_guided`, `test_hardening_portal`, `test_hardening_attacker`, `test_web_actions`, `test_web_http`, `test_package_export`, `test_platform_foundation`, `test_batch2_wiring`, `test_investigation_log`, `test_investigation_ui`, `test_uxf`, `test_agents_pipeline_e2e`, `test_schema`, `test_block_registry`, `test_demo_health`, `test_pipeline_guards`, `test_contracts` and `test_platform_core_pipeline`. The full suite was not run.
+
+Earlier run, before the rulings:
 - New: `tests/test_r63_direct.py` (14) and `tests/test_r63_web.py` (9). **23 passed.**
 - Existing suites that could be affected: `test_agents_classify`, `test_agents_pipeline_e2e`, `test_batch2_wiring`, `test_block_registry`, `test_contracts`, `test_demo_guided`, `test_demo_health`, `test_hardening_attacker`, `test_hardening_portal`, all `test_intake_*`, `test_package_export`, `test_pipeline_guards`, `test_platform_core_pipeline`, `test_platform_foundation`, `test_schema`, `test_web_actions` and `test_web_http`. **All passed.** The full suite was not run.
 
 ## Not done, gaps, risks
-- **Approving a DIRECT case still builds the ACDV-shaped response package** (no CRA, no ACDV). The results letter and the per-CRA corrections are R-65. Until R-65, approving a DIRECT case in the demo produces a package that means nothing for a direct dispute. The case is not blocked.
+- **Approving a DIRECT case is blocked** until R-65 (PM ruling 2026-12-11 (6)). The results letter and the per-CRA corrections are R-65.
 - **The extension UI is not built** (UX-66.6). Arriving correspondence does not yet re-run a sufficiency check, because R-64 is not built.
 - **The extension check does not model 1681i(a)(1)(C).** Under (C), the extension does not apply once the information is found inaccurate or incomplete or cannot be verified. This is a counsel item.
-- **A cross-channel pair is also an R-04 repeat** when the ACDV came first. The queue shows "Repeat" as well as the link banner.
+- **A cross-channel pair is also an R-04 repeat** when the ACDV came first. Both flags are shown, per ruling 5.
+- **After a confirmed attach, the follow-up case stays open** as its own dispute, per ruling 3. How it gets closed (for example by R-64 SUBSTANTIALLY_SAME) is not built.
 - **Follow-up matching is on the quoted reference and the account only, not the category.** The category is unknown until the letter is classified, which happens after attachment. This is a PM question.
 - **The intake-invalid label reads "Bureau request is incomplete"** for a Direct case with a bad received date. The wording should change.
 - **Contact block in a staff export:** the staff export shows the contact block unmasked, as it does the account number. This is consistent with ADR-009 §4, but the PM should confirm it.
@@ -49,5 +80,6 @@ Spec: `docs/product/roadmap-2026-12.md` §4c R-63 (AC-63.1 to 63.3), R-66 item 3
 ## Threat notes (new surface)
 - **Quoted reference:** a consumer letter can quote any reference. It attaches only to a DIRECT case in the same tenant on the same account, and every outcome, including no match and its reason, is audited.
 - **Correspondence text:** this is untrusted consumer text. It is rendered autoescaped and never reaches the model in R-63.
-- **Contact reveal:** limited by role, audited, and re-masked on the next load. The compare view is limited to linked pairs in the caller's tenant.
+- **Contact reveal:** limited to SPECIALIST, SUPERVISOR and AUDITOR, audited, and re-masked on the next load.
+- **Proposed attach:** a quoted reference can only *propose*. A person confirms it, with role checks, and it is audited on both chains. A forged reference can no longer fold a new dispute into another case. The compare view is limited to linked pairs in the caller's tenant.
 - **Client portal:** the client sees the consumer's initials only. The client export withholds street, zip and phone.

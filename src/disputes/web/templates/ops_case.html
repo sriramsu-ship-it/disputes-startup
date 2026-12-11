@@ -12,24 +12,36 @@
   <div class="case-title">
     <p class="crumb"><a href="/ops/t/{{ tenant_id }}/queue">{{ tenant_name }}</a></p>
     <h1>{{ case.case_id }}</h1>
-    <p class="case-meta">
-      <span class="chip state-{{ case.state }}" data-testid="case-state">{{ label('state', case.state) }}</span>
-      {% if direct %}<span class="tag-channel tag-direct" data-testid="channel-tag">Direct</span>
-      <span data-testid="intake-route">received by {{ direct.route }} {{ direct.received }}</span>
-      <span data-testid="our-reference">Our reference {{ direct.reference or '—' }}</span>
-      {% else %}<span class="tag-channel" data-testid="channel-tag">{{ case.channel }}</span>
-      <span>Control number {{ case.control_number or '—' }}</span>
-      <span>{{ case.cra or '—' }}</span>{% endif %}
-      <span data-testid="account">Account {% if revealed %}<span data-testid="account-full">{{ case.account_number }}</span>{% else %}{{ account_masked or '—' }}{% if case.account_number and can_reveal %}
+    {% set acct_html %}<span data-testid="account">Account {% if revealed %}<span data-testid="account-full">{{ case.account_number }}</span>{% else %}{{ account_masked or '—' }}{% if case.account_number and can_reveal %}
         <form method="post" action="/ops/t/{{ tenant_id }}/cases/{{ case.case_id }}/actions/reveal_account" class="reveal-form">
-          <input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn btn-link" type="submit" data-testid="reveal-account">Show</button></form>{% endif %}{% endif %}</span>
-    </p>
-    {% if direct and direct.contact %}{% set ct = direct.contact %}
-    <p class="case-meta contact-block" data-testid="contact-block"><span>Consumer: <strong>{{ ct.name }}</strong>{% if ct.place %} · {{ ct.place }}{% endif %}</span>
-      <span data-testid="contact-street">{{ ct.street or '—' }}{% if ct.zip %} {{ ct.zip }}{% endif %}</span>
-      <span data-testid="contact-phone">{{ ct.phone or '—' }}</span>
-      {% if ct.can_reveal %}<form method="post" action="/ops/t/{{ tenant_id }}/cases/{{ case.case_id }}/actions/reveal_contact" class="reveal-form">
-        <input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn btn-link" type="submit" data-testid="reveal-contact">Show</button></form>{% endif %}</p>
+          <input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn btn-link" type="submit" data-testid="reveal-account">Show account number</button></form>{% endif %}{% endif %}</span>{% endset %}
+    {% if direct %}{# UX review PR #56 should-fix 6: one order, status · channel · route and date / Our reference · Account #}
+    <div class="case-meta">
+      <span class="chip state-{{ case.state }}" data-testid="case-state">{{ label('state', case.state) }}</span>
+      <span class="tag-channel tag-direct" data-testid="channel-tag">Direct</span>
+      <span data-testid="intake-route">received by {{ direct.route }} {{ direct.received }}</span>
+    </div>
+    <div class="case-meta">
+      <span data-testid="our-reference">Our reference {{ direct.reference or '—' }}</span>
+      {{ acct_html }}
+    </div>
+    {% else %}
+    <div class="case-meta">
+      <span class="chip state-{{ case.state }}" data-testid="case-state">{{ label('state', case.state) }}</span>
+      <span class="tag-channel" data-testid="channel-tag">{{ case.channel }}</span>
+      <span>Control number {{ case.control_number or '—' }}</span>
+      <span>{{ case.cra or '—' }}</span>
+      {{ acct_html }}
+    </div>
+    {% endif %}
+    {% if direct and direct.contact %}{% set ct = direct.contact %}{# UX review PR #56 must-fix 2: two lines, never into the ruler #}
+    <div class="contact-block" data-testid="contact-block">
+      <div class="contact-line">Consumer: <strong>{{ ct.name }}</strong>{% if ct.place %} · {{ ct.place }}{% endif %}</div>
+      <div class="contact-line"><span data-testid="contact-street">{{ ct.street or '—' }}{% if ct.zip %} {{ ct.zip }}{% endif %}</span>
+        · <span data-testid="contact-phone">{{ ct.phone or '—' }}</span>{% if ct.can_reveal %}
+        <form method="post" action="/ops/t/{{ tenant_id }}/cases/{{ case.case_id }}/actions/reveal_contact" class="reveal-form">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn btn-link" type="submit" data-testid="reveal-contact">Show contact details</button></form>{% endif %}</div>
+    </div>
     {% endif %}
     {% if demo %}<p class="demo-note" data-testid="demo-label"><span class="chip chip-demo">{{ demo.label }}{% if demo.key and demo.label != 'Your letter' %} {{ demo.key }}{% endif %}</span> <strong>{{ demo.title }}.</strong> {{ demo.description }}</p>{% endif %}
   </div>
@@ -53,9 +65,18 @@
 <div class="case-body">
 
   {% for lk in links %}
-  <p class="link-banner" data-testid="link-banner">Linked to <a href="/ops/t/{{ tenant_id }}/cases/{{ lk.case_id }}">{{ lk.case_id }}</a>
+  <div class="link-banner" role="status" data-testid="link-banner"><p>Linked to <a href="/ops/t/{{ tenant_id }}/cases/{{ lk.case_id }}">{{ lk.case_id }}</a>
     ({{ lk.channel }}{% if lk.cra %}, {{ lk.cra }}{% endif %}, received {{ lk.received }}): {{ lk.why }}.
     <a class="btn btn-link" href="/ops/t/{{ tenant_id }}/cases/{{ case.case_id }}/compare/{{ lk.case_id }}" data-testid="compare-link">Compare</a></p>
+    {% if lk.attach %}{% set at = lk.attach %}<div data-testid="attach-status">{# PM ruling 2026-12-11 (3); a div, since a form ends a <p> #}
+      {% if at.confirmed %}Attached to {{ lk.case_id if at.is_source else case.case_id }} as correspondence by {{ at.by }}. {% if at.is_source %}This case stays open as its own dispute.{% endif %}
+      {% elif at.target_closed %}Proposed attach not possible: {{ lk.case_id if at.is_source else case.case_id }} is closed. The letter stays its own case.
+      {% elif at.is_source %}<strong>Proposed:</strong> attach this letter to {{ lk.case_id }} as correspondence. This case stays open either way.
+        {% if at.can_confirm %}<form method="post" action="/ops/t/{{ tenant_id }}/cases/{{ case.case_id }}/actions/confirm_attach" class="reveal-form">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ case.version }}">
+          <button class="btn btn-link" type="submit" data-testid="confirm-attach">Confirm attach to {{ lk.case_id }}</button></form>{% else %}A specialist or supervisor confirms it.{% endif %}
+      {% else %}<strong>Proposed:</strong> attach that letter here as correspondence. Confirm it on {{ lk.case_id }}.{% endif %}</div>{% endif %}
+  </div>
   {% endfor %}
   {% include "_block_banner.html" %}
   {% include "_alert_banner.html" %}

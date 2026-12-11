@@ -5,11 +5,11 @@
   <div>
     <p class="crumb"><a href="/ops/t/{{ tenant_id }}/cases/{{ c.case_id }}">{{ c.case_id }}</a></p>
     <h1>Compare linked cases</h1>
-    <p class="sub" data-testid="compare-why">Linked: {{ why }}. Rows line up so differences show; nothing here decides anything.</p>
+    <p class="sub" data-testid="compare-why">Linked: {{ why }}. This page only lines the cases up. It doesn't change either case.</p>
   </div>
 </div>
 <section class="panel" data-testid="compare">
-<table class="compare-table">
+<table class="compare-table" data-testid="compare-table">
   <thead><tr><th scope="col"><span class="visually-hidden">Row</span></th>
     <th scope="col">This case: <a href="/ops/t/{{ tenant_id }}/cases/{{ c.case_id }}">{{ c.case_id }}</a> <span class="tag-channel{{ ' tag-direct' if cmp.this.channel == 'Direct' }}">{{ cmp.this.channel }}</span> received {{ cmp.this.received }}{% if cmp.this.cra %}, {{ cmp.this.cra }}{% endif %}</th>
     <th scope="col">Linked case: <a href="/ops/t/{{ tenant_id }}/cases/{{ o.case_id }}">{{ o.case_id }}</a> <span class="tag-channel{{ ' tag-direct' if cmp.other.channel == 'Direct' }}">{{ cmp.other.channel }}</span> received {{ cmp.other.received }}{% if cmp.other.cra %}, {{ cmp.other.cra }}{% endif %}</th></tr></thead>
@@ -21,9 +21,10 @@
     <tr data-testid="cmp-docs"><th scope="row">Documents</th>
       <td>{{ cmp.this.docs | length }}{% if cmp.this.docs %} ({{ cmp.this.docs | map(attribute='name') | join(', ') }}){% endif %}</td>
       <td>{{ cmp.other.docs | length }}{% if cmp.other.docs %} ({{ cmp.other.docs | map(attribute='name') | join(', ') }}){% endif %}</td></tr>
+    <tr data-testid="cmp-docs-same"><th scope="row">Same documents?</th><td colspan="2">{{ cmp.docs_same }}</td></tr>
     <tr data-testid="cmp-outcome"><th scope="row">Outcome</th><td>{{ cmp.this.outcome }}</td><td>{{ cmp.other.outcome }}</td></tr>
-    <tr data-testid="cmp-new-info"><th scope="row">New information?</th>
-      <td class="new-info">{% for n in cmp.new_info %}<p>{{ n }}</p>{% else %}None found{% endfor %}</td><td></td></tr>
+    <tr data-testid="cmp-new-info"{% if cmp.new_info %} class="has-new-info"{% endif %}><th scope="row">New information?</th>
+      <td colspan="2" class="new-info">{% for n in cmp.new_info %}<p>{{ n }}</p>{% else %}None found: {{ cmp.checked }}.{% endfor %}</td></tr>
   </tbody>
 </table>
 </section>

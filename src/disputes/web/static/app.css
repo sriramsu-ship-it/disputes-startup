@@ -425,14 +425,22 @@ details.mc-cat:not([open]) { margin-bottom: .6rem; padding-top: .45rem; padding-
 .tag-channel.tag-direct { border-color: var(--teal); color: var(--teal); }
 .tag-new { display: inline-block; background: var(--teal); color: #fff; border-radius: 3px; padding: 0 .35rem;
   font-size: .75rem; font-weight: 600; }
-.contact-block { margin-top: .15rem; }
-.link-banner { border: 1px solid var(--ink); border-radius: 4px; padding: .5rem .75rem; margin: 0 0 1rem; background: #fff; }
+.case-title { min-width: 0; overflow-wrap: anywhere; }   /* UX review PR #56 must-fix 2: header text stays in its column */
+.case-title .case-meta + .case-meta { margin-top: .2rem; }
+.contact-block { margin-top: .35rem; color: var(--ink-2); max-width: 34rem; }
+.contact-line { margin: 0; }
+.contact-line + .contact-line { margin-top: .1rem; }
+.case-meta [data-testid="account"], .contact-line .reveal-form { white-space: nowrap; }
+.link-banner { border-left: 4px solid var(--teal); background: var(--teal-2); color: var(--ink); padding: .6rem .8rem;
+  border-radius: var(--radius-s); margin: 0 0 1rem; }   /* UX review PR #56 should-fix 7: info-banner style */
 .plain-list { list-style: none; padding: 0; margin: 0; }
 .plain-list > li { padding: .35rem 0; border-bottom: 1px solid #e3e6ea; }
 .corr-body { margin: .35rem 0 0; }
 .quote { font-family: var(--serif); margin: .25rem 0; padding-left: .75rem; border-left: 3px solid #cfd6dd; }
 .compare-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .compare-table th, .compare-table td { text-align: left; vertical-align: top; padding: .5rem; border-bottom: 1px solid #e3e6ea; }
-.compare-table thead th { font-family: var(--serif); }
+.compare-table thead th { font-family: var(--sans); font-size: 14px; font-weight: 600; }   /* UX review PR #56 should-fix 8 */
 .compare-table tbody th { width: 11rem; color: var(--ink-2); font-weight: 600; }
 .new-info { font-weight: 600; }
+.compare-table tr.has-new-info td, .compare-table tr.has-new-info th { background: var(--atrisk-bg); }
+.link-banner p { margin: .2rem 0; }

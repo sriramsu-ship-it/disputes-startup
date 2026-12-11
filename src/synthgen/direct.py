@@ -171,8 +171,12 @@ DEMO_PACK = (
 )
 
 
-def build_demo_fixture() -> tuple[list[dict], list[dict]]:
+def build_demo_fixture() -> tuple[list[dict], list[dict], list[dict]]:
+    """(envelopes, SoR accounts, furnishing records). Every account has an R-55 furnishing record and the D2 ACDV's
+    bureau is among the CRAs furnished (AC-55.2); without it the investigation reads "no furnishing record" for an
+    account a bureau has just sent an ACDV on (UX review PR #56 must-fix 4)."""
     from disputes.demo.direct import ACCOUNT_PREFIX
+    from synthgen import furnishing
     envs, accts = [], []
     for n, (gid, variant, title, desc) in enumerate(DEMO_PACK, start=1):
         b = build_variant(variant, seed=SEED, index=n - 1)   # D1 index 0 = MAIL_SCAN
@@ -187,15 +191,15 @@ def build_demo_fixture() -> tuple[list[dict], list[dict]]:
         a = copy.deepcopy(b["accounts"][0])
         a["account_number"] = acct_no
         accts.append(a)
-    return envs, accts
+    return envs, accts, furnishing.build(accts, envs, key=f"direct-demo-{SEED}")
 
 
 def write_demo_fixture(out_dir: Path | None = None) -> Path:
     from disputes.demo.direct import FIXTURE_DIR
     out_dir = out_dir or FIXTURE_DIR
-    envs, accts = build_demo_fixture()
+    envs, accts, furn = build_demo_fixture()
     out_dir.mkdir(parents=True, exist_ok=True)
-    for name, rows in (("envelopes.jsonl", envs), ("sor_accounts.jsonl", accts)):
+    for name, rows in (("envelopes.jsonl", envs), ("sor_accounts.jsonl", accts), ("sor_furnishing.jsonl", furn)):
         with (out_dir / name).open("w", encoding="utf-8", newline="\n") as f:
             for r in rows:
                 f.write(json.dumps(r, sort_keys=True) + "\n")

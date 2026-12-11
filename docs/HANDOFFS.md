@@ -262,3 +262,13 @@ Format:
   6. Approving a DIRECT case still yields the ACDV-shaped package until R-65. Block approval of DIRECT cases until R-65 ships?
 - Counsel flags (Sriram): direct-dispute day count, weekend/holiday handling, whether the 1681i(a)(1)(B) 15-day extension and its (C) carve-out apply to 1022.43 disputes (U-new; table `direct_dispute_deadlines` 0.1.0 verified=false).
 - Open questions: as above. Extension UI (UX-66.6) not built; backend tested.
+- **RESOLVED 2026-12-11 (PM ruling 2026-12-11, recorded in `stage-notes/r63-direct-intake.md`):** (1) day 1 kept; (2) closed states kept; (3) propose, don't auto-attach: follow-up is its own case linked PROPOSED_ATTACH, SPECIALIST/SUPERVISOR confirms (audited), then attached as correspondence; (4) AUDITOR masked with audited Show, ADMIN masked without; (5) both flags; (6) DIRECT approval blocked ("Results letter not built yet"). UX must-fixes 1-5 and should-fixes 6-8 from `/mnt/project-files/ux/pr56-direct-intake-review.md` built; screens `/mnt/project-files/dev/r63/fixes/`.
+- Status: RESOLVED (PM questions 1-6). Open items below.
+
+## 2026-12-11 | developer -> product-manager, ux | PR #56 follow-ups after the 2026-12-11 rulings
+- Produced: see `stage-notes/r63-direct-intake.md` "PM ruling 2026-12-11 and UX review fixes".
+- Need back (PM):
+  1. **Should a required step that found nothing block VERIFIED?** UX must-fix 4 asks whether a VERIFIED proposal is possible when FURNISHING_RECORD is NOT_FOUND. R-54 counts NOT_FOUND as recorded, and no requirement makes it block VERIFY, so the decision rules are unchanged. The D2 root cause was fixture data, now fixed. If the answer is yes for FURNISHING_RECORD (or for other steps), it is a rules change with a version bump and an eval re-run.
+  2. **After a confirmed attach, the follow-up case stays open** (ruling 3: never swallowed). What closes it? R-64 SUBSTANTIALLY_SAME, or a reviewer action?
+- Need back (UX): should-fix 9, the due-date wording, is skipped. "30 days from receipt" reads as received + 30, but ruling 1 keeps the received date as day 1, so the copy needs to say that. Proposed: "Due 9 Jan 2027 (placeholder: 30 days counting the received date as day 1, not verified)".
+- Known: the portal column header reads "Bureau due date" on Direct rows too; copy for Direct rows is needed. The extension UI (UX-66.6) is still not built.

@@ -309,24 +309,22 @@ def _create_case_or_duplicate(run: _Run) -> PipelineResult | None:
 
 
 def _follow_up(run: _Run, control: str | None) -> PipelineResult | None:
-    """PM ruling 2026-12-08 (2): a DIRECT letter quoting our reference of an earlier DIRECT case on the same account.
-    Earlier case open -> attached to it as correspondence (audited), no new case. Earlier case closed -> a new case
-    linked FOLLOW_UP_AFTER_CLOSE. A quoted reference that does not qualify opens an ordinary case and the reason is
-    recorded on CASE_CREATED. Runs inside the caller's transaction."""
+    """PM rulings 2026-12-08 (2) and 2026-12-11 (3): a DIRECT letter quoting our reference of an earlier DIRECT case
+    on the same account always opens its own case (a new dispute is never swallowed). Earlier case open -> linked
+    PROPOSED_ATTACH; a SPECIALIST or SUPERVISOR confirms it (`direct_cases.confirm_attach`). Earlier case closed ->
+    linked FOLLOW_UP_AFTER_CLOSE. A quoted reference that does not qualify opens an ordinary case. Every outcome is
+    recorded on CASE_CREATED.follow_up. Runs inside the caller's transaction; always returns None."""
     from disputes import direct_cases as dc
     d = run.dispute
     target, why = dc.find_follow_up_target(run.conn, tenant_id=run.tenant_id, dispute=d)
-    if target is not None and target["state"] not in dc.CLOSED_STATES:
-        row = dc.attach_correspondence(run.conn, tenant_id=run.tenant_id, case=target, dispute=d)
-        return PipelineResult(case_id=target["case_id"],
-                              state="CORRESPONDENCE_ATTACHED" if row is not None else "DUPLICATE_IGNORED",
-                              duplicate_of=None if row is not None else target["case_id"])
+    is_open = target is not None and target["state"] not in dc.CLOSED_STATES
     follow = {"quoted_reference": d.follow_up_to, "earlier_case_id": target["case_id"] if target else None,
-              "matched": target is not None, "why_not": why}
+              "matched": target is not None, "why_not": why,
+              **({"proposed": "ATTACH" if is_open else "FOLLOW_UP_AFTER_CLOSE"} if target is not None else {})}
     _insert_case(run, control, follow_up=follow)
     if target is not None:
         dc.link(run.conn, tenant_id=run.tenant_id, case_id=run.case_id, linked_case_id=target["case_id"],
-                kind="FOLLOW_UP_AFTER_CLOSE", rule_id=dc.FOLLOW_RULE_ID,
+                kind="PROPOSED_ATTACH" if is_open else "FOLLOW_UP_AFTER_CLOSE", rule_id=dc.FOLLOW_RULE_ID,
                 basis={"quoted_reference": d.follow_up_to, "earlier_state": target["state"],
                        "account_last4": (target.get("account_number") or "")[-4:]})
     return None
@@ -677,10 +675,13 @@ def _sor_steps(run: _Run, evidence: list, comparisons: list, months: list, *, pa
     else:
         c = furn.content or {}
         to = c.get("furnished_to") or []
-        ok = bool(c.get("sending_cra_furnished"))
+        # R-63: a direct dispute has no requesting bureau, so there is no sending-CRA check to fail (PR #56 UX must-fix 4).
+        direct = not c.get("sending_cra")
+        ok = direct or bool(c.get("sending_cra_furnished"))
         run.log_step("FURNISHING_RECORD", "SYSTEM_OF_RECORD", "Read which bureaus the account is furnished to",
                      "FOUND" if ok else "MISMATCH", evidence_ids=("EV-FURNISHING",),
                      detail=f"furnished to {len(to)} bureau(s): {', '.join(to)}"
+                            + ("; direct dispute, no requesting bureau" if direct else "")
                             + ("" if ok else f"; the requesting bureau {c.get('sending_cra')} is not among them"))
 
 

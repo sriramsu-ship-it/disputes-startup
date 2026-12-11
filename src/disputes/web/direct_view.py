@@ -1,9 +1,9 @@
 """R-63 / R-66 item 3 view models: channel tag, Direct header (route, Our reference, contact block), cross-channel
 banner, side-by-side compare and the correspondence panel. OWNER: web. ALL DATA SYNTHETIC.
 
-Contact block (PM ruling 2026-12-08 (1)): SPECIALIST and SUPERVISOR see name, city and state, with street and phone
-masked behind the audited Show (UXF-4, CASE_FIELD_REVEALED field consumer_contact). Every other staff role sees the
-masked block without Show; CLIENT_VIEWER sees initials only (`client_initials`).
+Contact block (PM rulings 2026-12-08 (1) and 2026-12-11 (4)): SPECIALIST, SUPERVISOR and AUDITOR see name, city and
+state, with street and phone masked behind the audited Show (UXF-4, CASE_FIELD_REVEALED field consumer_contact).
+ADMIN sees the masked block without Show; CLIENT_VIEWER sees initials only (`client_initials`).
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from disputes import direct_cases as dc
 from disputes.domain import ArtifactKind, Role
 from disputes.web.pii import MASK, mask_name
 
-CONTACT_REVEAL_ROLES = (Role.SPECIALIST, Role.SUPERVISOR)
+CONTACT_REVEAL_ROLES = (Role.SPECIALIST, Role.SUPERVISOR, Role.AUDITOR)   # PM ruling 2026-12-11 (4)
 _MON = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 CHANNEL_WORDS = {"DIRECT": "Direct", "ACDV": "ACDV"}
 
@@ -87,17 +87,49 @@ def due_rule(conn, case: dict, intake: dict) -> dict | None:
     return {**rule, "words": dd.explain(rule)}
 
 
-def link_banners(conn, case: dict) -> list[dict]:
+def link_banners(conn, case: dict, role: Role | None = None) -> list[dict]:
+    """One banner per link. A PROPOSED_ATTACH link (PM ruling 2026-12-11 (3)) carries its status and, on the
+    follow-up's own case, whether this user may confirm it."""
     out = []
     for lk in dc.links_for(conn, tenant_id=case["tenant_id"], case_id=case["case_id"]):
         o, basis = lk["other"], lk["basis"] or {}
+        attach = None
         if lk["kind"] == "CROSS_CHANNEL":
             why = (f"same account, same category, within {basis.get('window_days')} days "
                    f"({basis.get('days_apart')} days apart)")
+        elif lk["kind"] == "PROPOSED_ATTACH":
+            own = dc.proposed_attach(conn, tenant_id=case["tenant_id"], case_id=case["case_id"])
+            mine = own is not None and own["target_case_id"] == o["case_id"]
+            prop = own if mine else (dc.proposed_attach(conn, tenant_id=case["tenant_id"], case_id=o["case_id"]) or {})
+            corr = prop.get("corr")
+            why = ("this letter quotes our reference of that open case" if mine
+                   else "a later letter quotes this case's reference")
+            attach = {"is_source": mine, "confirmed": bool(corr),
+                      "by": f"{corr['attached_by']}, {day(corr['created_at'])}" if corr else None,
+                      "target_closed": (o if mine else case).get("state") in dc.CLOSED_STATES,
+                      "can_confirm": mine and not corr and role in dc.ATTACH_ROLES
+                      and o.get("state") not in dc.CLOSED_STATES}
         else:
             why = "a follow-up letter that arrived after the earlier case closed"
         out.append({"case_id": o["case_id"], "kind": lk["kind"], "channel": channel_word(o["channel"]),
-                    "cra": o.get("cra"), "received": day(o.get("date_received")), "why": why})
+                    "cra": o.get("cra"), "received": day(o.get("date_received")), "why": why, "attach": attach})
+    return out
+
+
+def linked_chips(conn, tenant_id: str) -> dict[str, list[str]]:
+    """UX review PR #56 must-fix 3: queue chip words per case for CROSS_CHANNEL links, on both rows."""
+    rows = conn.execute(
+        "SELECT l.case_id, a.channel AS a_ch, l.linked_case_id, b.channel AS b_ch FROM case_links l "
+        "JOIN cases a ON a.tenant_id = l.tenant_id AND a.case_id = l.case_id "
+        "JOIN cases b ON b.tenant_id = l.tenant_id AND b.case_id = l.linked_case_id "
+        "WHERE l.tenant_id = %s AND l.kind = 'CROSS_CHANNEL'", (tenant_id,)).fetchall()
+    words = {"ACDV": "Linked · also by ACDV", "DIRECT": "Linked · also by direct letter"}
+    out: dict[str, list[str]] = {}
+    for r in rows:
+        for this, other_ch in ((r["case_id"], r["b_ch"]), (r["linked_case_id"], r["a_ch"])):
+            w = words.get(other_ch)
+            if w and w not in out.setdefault(this, []):
+                out[this].append(w)
     return out
 
 
@@ -147,7 +179,7 @@ def _side(conn, case: dict) -> dict:
             "disputed": cv.category_words(case.get("categories") or ()) + (f", {cycles_words(months)}" if months else ""),
             "claims": claims, "docs": docs,
             "outcome": (f"{OUTCOME_LABELS.get(out, out)}, {day(case.get('updated_at'))}" if closed and out
-                        else "— (open)" + (f", proposed {OUTCOME_LABELS.get(out, out)}" if out else ""))}
+                        else "Open" + (f" · proposed: {OUTCOME_LABELS.get(out, out)}" if out else ""))}
 
 
 def new_information(this: dict, other: dict) -> list[str]:
@@ -161,6 +193,24 @@ def new_information(this: dict, other: dict) -> list[str]:
     return out
 
 
+def same_documents(this: dict, other: dict) -> str:
+    """UX review PR #56 should-fix 8: say whether the documents are identical by content (SHA-256), not by name."""
+    x = sorted(d.get("sha256") or "" for d in this["docs"])
+    y = sorted(d.get("sha256") or "" for d in other["docs"])
+    if not x and not y:
+        return "No documents on either case."
+    if x == y and all(x):
+        return "Identical content (same file hash)."
+    shared = len(set(x) & set(y) - {""})
+    return f"Different: {shared} of {max(len(x), len(y))} file(s) have identical content."
+
+
 def compare(conn, case: dict, other: dict) -> dict:
     a, b = _side(conn, case), _side(conn, other)
-    return {"this": a, "other": b, "new_info": new_information(a, b)}
+    docs = same_documents(a, b)
+    checked = ("same disputed item" if a["disputed"] == b["disputed"] else "disputed item differs",
+               "same claim text" if new_information({**a, "docs": []}, {**b, "docs": []}) == [] else "claim text differs",
+               "same document (identical content)" if docs.startswith("Identical") else
+               "no documents" if docs.startswith("No documents") else "documents differ")
+    return {"this": a, "other": b, "new_info": new_information(a, b), "docs_same": docs,
+            "checked": ", ".join(checked)}
