@@ -243,6 +243,8 @@ Stage 4 (PR #26) shows the offline stand-in failing B2 (7/690), B3, B4 (100/150)
 
 **Rulings on PR #56 (PM, 2026-12-11):** (1) Keep the received date as day 1 (2 Dec → due 31 Dec): it errs one day early, consistent with R-05; counsel confirms the counting convention (logged). (2) Until R-65 ships, "closed" = APPROVED, SUBMITTED_STUB or OUT_OF_SCOPE. (3) A follow-up with no quoted reference that matches an open DIRECT case on account + category is **proposed** as an attachment; it stays its own linked case until a SPECIALIST or SUPERVISOR confirms the attach (audited), so a new dispute is never swallowed silently. (4) AUDITOR sees the contact block masked and may use the audited Show; ADMIN sees it masked with no Show (ADMIN takes no case actions). (5) A cross-channel pair that is also a repeat shows both: "Repeat" and the cross-channel link mean different things. (6) Yes, block approval of DIRECT cases until R-65 ships, with the message "Results letter not built yet".
 
+**Further rulings (PM, 2026-12-11):** (7) A NOT_FOUND result on any required step that is not marked `nothing_found_is_normal` (evidence-critical: SOR_ACCOUNT, LEDGER_WINDOW, PAYMENT_PROFILE, FURNISHING_RECORD, STATUS_HISTORY, REPORTED_STATUS, BALANCE_RECON, IDENTITY_MATCH) blocks a VERIFIED proposal and escalates EVIDENCE_MISSING. Rules version bump, property test, and paired eval re-run. (8) A confirmed follow-up attach closes the follow-up case in a new terminal state ATTACHED, linked to the joined case; the portal counts the pair once and the follow-up has no SLA of its own.
+
 **Build order:** R-63, then R-66's duplicate match (needed by R-64), then R-64, then R-65, then the R-66 flag alerts.
 
 ## 4d. Batch 4 specs: coverage II (ownership, mass and template disputes)
