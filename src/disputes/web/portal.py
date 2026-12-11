@@ -160,7 +160,7 @@ def needs_action(conn, *, tenant_id: str) -> list[dict]:
 
 
 def case_list(conn, *, tenant_id: str, limit: int = 500, period: str | None = "all",
-              corr: str | None = None) -> list[dict]:
+              corr: str | None = None, channel: str | None = None) -> list[dict]:
     """`corr` = 'waiting' or 'older' lists only cases with unconfirmed corrections (R-56, any period)."""
     from disputes import corrections as co
     if corr in ("waiting", "older"):
@@ -168,7 +168,7 @@ def case_list(conn, *, tenant_id: str, limit: int = 500, period: str | None = "a
     _, start, end = parse_period(period)
     where, args = _period_sql(start, end)
     rows = conn.execute(
-        "SELECT case_id, control_number, cra, account_number, date_received, internal_target_date, "
+        "SELECT case_id, control_number, cra, account_number, date_received, internal_target_date, channel, "
         f"response_due_date, clock_state, state, final_outcome, escalation_reasons, {OUTCOME_SQL} AS shown_outcome "
         f"FROM cases WHERE tenant_id = %s{where} "
         "ORDER BY (case_id IN (SELECT case_id FROM client_handoffs WHERE tenant_id = %s AND closed_at IS NULL)) DESC, "
@@ -185,6 +185,8 @@ def case_list(conn, *, tenant_id: str, limit: int = 500, period: str | None = "a
     for r in rows:
         if keep is not None and r["case_id"] not in keep:
             continue
+        if channel == "DIRECT" and r["channel"] != "DIRECT":        # UX-63.1 "Direct only" chip
+            continue
         r = dict(r)
         t = tallies.get(r["case_id"])
         r["corrections"] = f"{t['bureaus']} bureau{'s' if t['bureaus'] != 1 else ''}, {t['confirmed']} confirmed" if t else None
@@ -200,9 +202,9 @@ def case_list(conn, *, tenant_id: str, limit: int = 500, period: str | None = "a
 
 def case_summary(conn, *, tenant_id: str, case_id: str) -> dict | None:
     r = conn.execute(
-        "SELECT case_id, control_number, cra, account_number, date_received, internal_target_date, "
-        f"response_due_date, clock_state, state, final_outcome, escalation_reasons, {OUTCOME_SQL} AS shown_outcome "
-        "FROM cases WHERE tenant_id = %s AND case_id = %s",
+        "SELECT case_id, control_number, cra, account_number, date_received, internal_target_date, channel, "
+        f"intake_route, response_due_date, clock_state, state, final_outcome, escalation_reasons, "
+        f"{OUTCOME_SQL} AS shown_outcome FROM cases WHERE tenant_id = %s AND case_id = %s",
         (tenant_id, case_id)).fetchone()
     if r is None:
         return None
@@ -215,6 +217,13 @@ def case_summary(conn, *, tenant_id: str, case_id: str) -> dict | None:
     r["status"], r["status_detail"] = client_status(r["state"], r.pop("escalation_reasons"), h)
     r["handoff"] = h
     r["demo"] = demo_labels.label_for(conn, tenant_id=tenant_id, case_id=case_id)
+    if r["channel"] == "DIRECT":            # PM ruling 2026-12-08 (1): the client sees the consumer's initials only
+        from disputes.db import repo
+        from disputes.domain import ArtifactKind
+        from disputes.web import direct_view as dv
+        art = repo.latest_artifact(conn, tenant_id=tenant_id, case_id=case_id, kind=ArtifactKind.DISPUTE)
+        r["consumer_initials"] = dv.client_initials(((art or {}).get("data") or {}).get("consumer_contact"))
+        r["route_words"] = dv.route_words(r.get("intake_route"))
     return r
 
 

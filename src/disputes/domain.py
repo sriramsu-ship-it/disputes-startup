@@ -213,6 +213,7 @@ class IntakeResult:
     duplicate_of_case_id: str | None = None
     repeat_of_case_id: str | None = None
     errors: tuple[str, ...] = ()           # human-readable validation messages
+    due_date_rule: dict | None = None      # R-63 DIRECT: deadline-table rule detail (table, version, verified)
 
 
 @dataclass(frozen=True)

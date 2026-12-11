@@ -75,13 +75,15 @@
 <section class="panel" id="cases">
   <h2>Disputes{% if corr_filter == 'waiting' %}: corrections waiting for next cycle{% elif corr_filter == 'older' %}: corrections older than one cycle{% endif %}</h2>
   {% if corr_filter %}<p class="small"><a href="/client">Show all disputes</a></p>{% endif %}
+  <p class="small">{% if direct_only %}<span class="chip" data-testid="direct-only-on">Direct only</span> <a href="/client?period={{ period }}#cases">Show every channel</a>{% else %}<a class="chip" href="/client?period={{ period }}&amp;channel=DIRECT#cases" data-testid="direct-only">Direct only</a>{% endif %}</p>
   <table class="queue" data-testid="client-cases">
-    <thead><tr><th scope="col">Case</th><th scope="col">Account</th><th scope="col">Status</th><th scope="col">Deadline</th>
+    <thead><tr><th scope="col">Case</th><th scope="col">Channel</th><th scope="col">Account</th><th scope="col">Status</th><th scope="col">Deadline</th>
       <th scope="col" class="num">Our internal target</th><th scope="col" class="num">Bureau due date</th><th scope="col">Outcome</th><th scope="col">Corrections</th><th scope="col">Audit record</th></tr></thead>
     <tbody>{% for c in cases %}
       <tr class="edge-{{ c.clock_state or 'NONE' }}{{ ' needs-action-case' if c.needs_action }}" data-testid="client-case-row">
         <td><a href="/client/cases/{{ c.case_id }}">{{ c.case_id }}</a> <span class="muted small">{{ c.cra or '' }}</span>
           {% if c.demo %}<br><span class="chip chip-demo" data-testid="demo-label">Demo: {{ c.demo.title }}</span>{% endif %}</td>
+        <td><span class="tag-channel{{ ' tag-direct' if c.channel == 'DIRECT' }}" data-testid="client-channel">{{ 'Direct' if c.channel == 'DIRECT' else 'ACDV' }}</span></td>
         <td class="num">{{ c.account }}</td>
         <td><span class="chip {{ 'chip-human' if c.needs_action else 'state-' ~ c.state }}" data-testid="client-status">{{ c.status }}</span>{% if c.status_detail %}<br><span class="muted small">{{ c.status_detail }}</span>{% endif %}</td>
         <td>{% if not c.completed %}<span class="chip clock-{{ c.clock_state or 'NONE' }}">{{ label('clock', c.clock_state) }}</span>{% else %}<span class="muted">Closed</span>{% endif %}</td>
@@ -90,7 +92,7 @@
         <td data-testid="client-corrections">{{ c.corrections or '—' }}</td>
         <td>{% if c.completed %}<a href="/client/cases/{{ c.case_id }}/export.html">View</a>, <a href="/client/cases/{{ c.case_id }}/export.json">JSON</a>{% else %}<span class="muted">When completed</span>{% endif %}</td>
       </tr>
-    {% else %}<tr><td colspan="9" class="muted">No disputes yet.</td></tr>{% endfor %}</tbody>
+    {% else %}<tr><td colspan="10" class="muted">No disputes yet.</td></tr>{% endfor %}</tbody>
   </table>
 </section>
 {% endblock %}

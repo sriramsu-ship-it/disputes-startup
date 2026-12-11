@@ -12,15 +12,37 @@
   <div class="case-title">
     <p class="crumb"><a href="/ops/t/{{ tenant_id }}/queue">{{ tenant_name }}</a></p>
     <h1>{{ case.case_id }}</h1>
-    <p class="case-meta">
+    {% set acct_html %}<span data-testid="account">Account {% if revealed %}<span data-testid="account-full">{{ case.account_number }}</span>{% else %}{{ account_masked or '—' }}{% if case.account_number and can_reveal %}
+        <form method="post" action="/ops/t/{{ tenant_id }}/cases/{{ case.case_id }}/actions/reveal_account" class="reveal-form">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn btn-link" type="submit" data-testid="reveal-account">Show account number</button></form>{% endif %}{% endif %}</span>{% endset %}
+    {% if direct %}{# UX review PR #56 should-fix 6: one order, status · channel · route and date / Our reference · Account #}
+    <div class="case-meta">
       <span class="chip state-{{ case.state }}" data-testid="case-state">{{ label('state', case.state) }}</span>
+      <span class="tag-channel tag-direct" data-testid="channel-tag">Direct</span>
+      <span data-testid="intake-route">received by {{ direct.route }} {{ direct.received }}</span>
+    </div>
+    <div class="case-meta">
+      <span data-testid="our-reference">Our reference {{ direct.reference or '—' }}</span>
+      {{ acct_html }}
+    </div>
+    {% else %}
+    <div class="case-meta">
+      <span class="chip state-{{ case.state }}" data-testid="case-state">{{ label('state', case.state) }}</span>
+      <span class="tag-channel" data-testid="channel-tag">{{ case.channel }}</span>
       <span>Control number {{ case.control_number or '—' }}</span>
       <span>{{ case.cra or '—' }}</span>
-      <span data-testid="account">Account {% if revealed %}<span data-testid="account-full">{{ case.account_number }}</span>{% else %}{{ account_masked or '—' }}{% if case.account_number and can_reveal %}
-        <form method="post" action="/ops/t/{{ tenant_id }}/cases/{{ case.case_id }}/actions/reveal_account" class="reveal-form">
-          <input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn btn-link" type="submit" data-testid="reveal-account">Show</button></form>{% endif %}{% endif %}</span>
-      <span>Channel {{ case.channel }}</span>
-    </p>
+      {{ acct_html }}
+    </div>
+    {% endif %}
+    {% if direct and direct.contact %}{% set ct = direct.contact %}{# UX review PR #56 must-fix 2: two lines, never into the ruler #}
+    <div class="contact-block" data-testid="contact-block">
+      <div class="contact-line">Consumer: <strong>{{ ct.name }}</strong>{% if ct.place %} · {{ ct.place }}{% endif %}</div>
+      <div class="contact-line"><span data-testid="contact-street">{{ ct.street or '—' }}{% if ct.zip %} {{ ct.zip }}{% endif %}</span>
+        · <span data-testid="contact-phone">{{ ct.phone or '—' }}</span>{% if ct.can_reveal %}
+        <form method="post" action="/ops/t/{{ tenant_id }}/cases/{{ case.case_id }}/actions/reveal_contact" class="reveal-form">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn btn-link" type="submit" data-testid="reveal-contact">Show contact details</button></form>{% endif %}</div>
+    </div>
+    {% endif %}
     {% if demo %}<p class="demo-note" data-testid="demo-label"><span class="chip chip-demo">{{ demo.label }}{% if demo.key and demo.label != 'Your letter' %} {{ demo.key }}{% endif %}</span> <strong>{{ demo.title }}.</strong> {{ demo.description }}</p>{% endif %}
   </div>
   {% if ruler %}
@@ -29,7 +51,7 @@
       {% if ruler.target_pct is not none %}<span class="ruler-mark target" data-at="{{ ruler.target_pct }}"><span>Internal target {{ ruler.target }}</span></span>{% endif %}
       {% if ruler.today_pct is not none %}<span class="ruler-mark today" data-at="{{ ruler.today_pct }}"><span>Today</span></span>{% endif %}
     </div>
-    <div class="ruler-ends"><span>Received {{ ruler.received }}</span><span>Due {{ ruler.due }}</span></div>
+    <div class="ruler-ends"><span>Received {{ ruler.received }}</span><span>Due {{ ruler.due }}{% if direct and direct.due_rule %} <span class="muted small" data-testid="due-rule">({{ direct.due_rule.words }})</span>{% endif %}</span></div>
     <p class="ruler-status"><span class="chip clock-{{ ruler.clock or 'NONE' }}">{{ label('clock', ruler.clock) }}</span>
       {% if ruler.past_due %}Due date has passed.{% else %}{{ ruler.days_to_due }} calendar days to the due date{% if ruler.days_to_target is not none %}, {{ ruler.days_to_target }} to the internal target{% endif %}.{% endif %}</p>
   </div>
@@ -42,8 +64,37 @@
 <div class="case-grid">
 <div class="case-body">
 
+  {% for lk in links %}
+  <div class="link-banner" role="status" data-testid="link-banner"><p>Linked to <a href="/ops/t/{{ tenant_id }}/cases/{{ lk.case_id }}">{{ lk.case_id }}</a>
+    ({{ lk.channel }}{% if lk.cra %}, {{ lk.cra }}{% endif %}, received {{ lk.received }}): {{ lk.why }}.
+    <a class="btn btn-link" href="/ops/t/{{ tenant_id }}/cases/{{ case.case_id }}/compare/{{ lk.case_id }}" data-testid="compare-link">Compare</a></p>
+    {% if lk.attach %}{% set at = lk.attach %}<div data-testid="attach-status">{# PM ruling 2026-12-11 (3); a div, since a form ends a <p> #}
+      {% if at.confirmed %}Attached to {{ lk.case_id if at.is_source else case.case_id }} as correspondence by {{ at.by }}. {% if at.is_source %}This case stays open as its own dispute.{% endif %}
+      {% elif at.target_closed %}Proposed attach not possible: {{ lk.case_id if at.is_source else case.case_id }} is closed. The letter stays its own case.
+      {% elif at.is_source %}<strong>Proposed:</strong> attach this letter to {{ lk.case_id }} as correspondence. This case stays open either way.
+        {% if at.can_confirm %}<form method="post" action="/ops/t/{{ tenant_id }}/cases/{{ case.case_id }}/actions/confirm_attach" class="reveal-form">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ case.version }}">
+          <button class="btn btn-link" type="submit" data-testid="confirm-attach">Confirm attach to {{ lk.case_id }}</button></form>{% else %}A specialist or supervisor confirms it.{% endif %}
+      {% else %}<strong>Proposed:</strong> attach that letter here as correspondence. Confirm it on {{ lk.case_id }}.{% endif %}</div>{% endif %}
+  </div>
+  {% endfor %}
   {% include "_block_banner.html" %}
   {% include "_alert_banner.html" %}
+  {% if letters %}
+  <section class="panel" id="correspondence" aria-labelledby="corr-h" data-testid="correspondence">
+    <h2 id="corr-h">Correspondence</h2>
+    <ul class="plain-list">{% for r in letters.rows %}
+      <li data-testid="corr-item">{{ r.what }}, {{ r.when }}{% if r.original %} (original){% else %} by {{ r.route }}{% endif %}
+        {% if r.new %}<span class="tag-new" data-testid="corr-new">New</span>{% endif %}
+        {% if r.opened %}<span class="muted small">opened by {{ r.opened }}</span>{% endif %}
+        {% if not r.original %}<form method="post" action="/ops/t/{{ tenant_id }}/cases/{{ case.case_id }}/actions/open_correspondence" class="reveal-form">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ case.version }}"><input type="hidden" name="corr_id" value="{{ r.corr_id }}">
+          <button class="btn btn-link" type="submit" data-testid="corr-open">Open</button></form>{% endif %}
+        {% if r.text or r.attachments %}<div class="corr-body" data-testid="corr-body">{% if r.text %}<blockquote class="quote">{{ r.text }}</blockquote>{% endif %}
+          {% for a in r.attachments or [] %}<p class="small"><strong>{{ a.file_name }}</strong>: {{ a.extracted_text }}</p>{% endfor %}</div>{% endif %}</li>
+    {% endfor %}</ul>
+  </section>
+  {% endif %}
   {% include "_investigation.html" %}
   {% if mc %}
   <section class="panel mc-strip" id="compared" aria-labelledby="mc-h" data-testid="mc-strip">

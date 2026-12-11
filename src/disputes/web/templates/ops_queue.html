@@ -25,7 +25,8 @@
 </div>
 
 <nav class="view-bar" aria-label="Queue views" data-testid="queue-views">
-  <a href="/ops/t/{{ tenant_id }}/queue" {% if view != 'corrections' %}aria-current="page"{% endif %}>Review queue</a>
+  <a href="/ops/t/{{ tenant_id }}/queue" {% if view not in ('corrections', 'direct') %}aria-current="page"{% endif %}>Review queue</a>
+  <a href="/ops/t/{{ tenant_id }}/queue?view=direct" {% if view == 'direct' %}aria-current="page"{% endif %} data-testid="view-direct">Direct disputes <span class="chip" data-testid="direct-count">{{ direct_n }}</span></a>
   <a href="/ops/t/{{ tenant_id }}/queue?view=corrections" {% if view == 'corrections' %}aria-current="page"{% endif %} data-testid="view-corrections">Corrections not confirmed <span class="chip" data-testid="corrections-count">{{ corrections_n }}</span></a>
   {% if sees_alerts %}<a href="/ops/t/{{ tenant_id }}/queue?view=alerts" {% if view == 'alerts' %}aria-current="page"{% endif %} data-testid="view-alerts">Re-reporting alerts <span class="chip" data-testid="alerts-count">{{ alerts_n }}</span></a>{% endif %}
 </nav>
@@ -54,7 +55,9 @@
   {% set blocked = r.account_number in blocked_accounts %}
   <tr class="edge-{{ r.clock_state or 'NONE' }}{% if r.priority >= 100 %} is-priority{% endif %}{% if blocked %} is-blocked{% endif %}" data-case-id="{{ r.case_id }}">
     <td><a class="case-link" href="/ops/t/{{ tenant_id }}/cases/{{ r.case_id }}">{{ r.case_id }}</a>
-        <span class="muted small">{{ r.control_number or "" }}, {{ r.cra or "" }}</span></td>
+        {% if r.channel == 'DIRECT' %}<span class="tag-channel tag-direct" data-testid="queue-channel">Direct</span>
+        <span class="muted small">{{ r.control_number or "" }}</span>{% else %}<span class="tag-channel" data-testid="queue-channel">ACDV</span>
+        <span class="muted small">{{ r.control_number or "" }}, {{ r.cra or "" }}</span>{% endif %}</td>
     <td class="num">{{ mask_account(r.account_number) }}</td>
     {% if r.corr %}
     <td data-testid="corr-where">{{ r.corr.where }}</td>
@@ -70,6 +73,7 @@
       {% if blocked %}<span class="chip chip-fraud" data-testid="blocked-chip">Blocked account</span>{% endif %}
       {% if r.priority >= 100 %}<span class="chip chip-fraud">ID fraud suspected</span>{% endif %}
       {% if r.suspicion_level == 'HIGH' %}<span class="chip chip-warn">Suspicious content: high</span>{% elif r.suspicion_level == 'LOW' %}<span class="chip chip-soft">Suspicious content: low</span>{% endif %}
+      {% for w in linked.get(r.case_id, []) %}<span class="chip chip-soft" data-testid="linked-chip">{{ w }}</span>{% endfor %}
       {% if r.repeat_of_case_id %}<span class="chip chip-soft">Repeat</span>{% endif %}
       {% for e in r.escalation_reasons if e not in ('ID_FRAUD_SUSPECTED', 'BLOCKED_ACCOUNT') %}<span class="chip chip-soft">{{ e }}</span>{% endfor %}
     </td>

@@ -83,7 +83,10 @@ def classify(dispute: Dispute, budget) -> Classification:
     fraud = bool(sources)
 
     llm_definite = llm_cats - {Category.UNCERTAIN}
-    conflict = Category.UNCERTAIN in llm_cats or code_cats != llm_definite
+    # R-63: a DIRECT letter has no dispute codes, so there is no code set to disagree with; only an UNCERTAIN
+    # letter reading is a conflict. ACDV behaviour is unchanged (eval baseline unaffected).
+    no_codes = getattr(dispute, "channel", None) == "DIRECT"
+    conflict = Category.UNCERTAIN in llm_cats or (not no_codes and code_cats != llm_definite)
     categories = frozenset(code_cats | llm_definite | ({Category.IDENTITY_FRAUD} if fraud else set()))
     r = route(categories, fraud, conflict)
     esc = {

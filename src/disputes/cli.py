@@ -232,6 +232,9 @@ def cmd_seed_guided(url: str, args) -> int:
         out = seed_guided(c, tenant_id=args.tenant)
     with connect(url) as c:     # batch 2 guided cases G9-G12 (idempotent on their own)
         out.update(seed_batch2(c, tenant_id=args.tenant))
+    from disputes.demo.direct import seed_direct
+    with connect(url) as c:     # R-63 direct case D1 and cross-channel pair D2 (idempotent on their own)
+        out.update(seed_direct(c, tenant_id=args.tenant))
     print(json.dumps({"tenant_id": args.tenant, "guided": out,
                       "note": None if out else "guided pack already present; nothing done"}))
     return 0

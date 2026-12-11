@@ -213,10 +213,16 @@ def word_count(sentences: list[dict]) -> int:
 
 
 # ---------------------------------------------------------------- approval blockers
+DIRECT_BLOCKER = ("Results letter not built yet. A direct dispute can't be approved until the results letter "
+                  "to the consumer exists; the case stays in review.")
+
+
 def approval_blockers(b: CaseBundle, *, narrative_max_words: int, w: dict | None = None,
                       checklist_skip: str = "", blocked: bool = False) -> list[str]:
     w = w or working_state(b)
     out = []
+    if b.case.get("channel") == "DIRECT":     # PM ruling 2026-12-11 (6): until R-65 there is no results letter to send
+        out.append(DIRECT_BLOCKER)
     if blocked and w["outcome"] == Outcome.VERIFIED_AS_REPORTED.value:   # R-62 item 2c, for cases already open
         out.append("The account has an active identity-theft block, so it can't be verified. "
                    "Choose another outcome with Edit, or escalate to a supervisor.")

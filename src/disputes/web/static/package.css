@@ -124,3 +124,7 @@ tr, .qa > dt, .qa > dd { break-inside: avoid; }
 /* UX review PR #51 item 14: evidence IDs one per line in a narrow column */
 table.t .ev-col { width: 1%; white-space: nowrap; font-size: .72rem; }
 table.t tr.sub th { text-transform: none; letter-spacing: 0; font-size: .8rem; background: none; padding-top: .45rem; }
+
+/* R-63 channel tag in the export (UX-63.1): outlined, never a status colour */
+.tag-channel { display: inline-block; border: 1px solid #1d2733; border-radius: 3px; padding: 0 .3rem; font-weight: 600; font-size: .8em; }
+.tag-channel.tag-direct { border-color: #0e5c66; color: #0e5c66; }

@@ -14,6 +14,12 @@ from pathlib import Path
 from typing import Iterator, Protocol
 
 SUPPORTED_FIXTURE_SCHEMA_VERSIONS = {"placeholder-acdv-0.1.0"}
+# R-63: a consumer's direct dispute (Reg V 12 CFR 1022.43) arriving by mail scan, upload or email. Our own
+# placeholder shape (no public schema exists for a mailroom feed); synthetic fixtures only.
+DIRECT_FIXTURE_SCHEMA_VERSIONS = {"placeholder-direct-0.1.0"}
+CHANNEL_ACDV = "ACDV"
+CHANNEL_DIRECT = "DIRECT"
+INTAKE_ROUTES = ("MAIL_SCAN", "UPLOAD", "EMAIL")
 
 
 class UnsupportedSchemaVersion(ValueError):
@@ -33,9 +39,9 @@ class Attachment:
 
 @dataclass(frozen=True)
 class Dispute:
-    """Channel-agnostic canonical dispute (ACDV now; Reg V direct later)."""
+    """Channel-agnostic canonical dispute: ACDV (bureau) or DIRECT (consumer to furnisher, Reg V 1022.43)."""
     tenant_id: str
-    channel: str                    # "ACDV" | "REG_V_DIRECT"
+    channel: str                    # "ACDV" | "DIRECT"
     source_schema_version: str
     raw_payload_sha256: str
     synthetic: bool
@@ -52,6 +58,15 @@ class Dispute:
     # R-62 red-flag check: salted digests of the identity fields the bureau sent (SSN last 4, date of birth),
     # so they can be compared with the system of record without storing the values (ADR-009 minimisation).
     identity_digest: tuple[tuple[str, str], ...] = ()
+    # R-63 DIRECT only: how the letter reached us ("MAIL_SCAN" | "UPLOAD" | "EMAIL"; None on ACDV) and the
+    # consumer's contact block as written in the letter (name, street, city, state, zip, phone). PII: shown
+    # masked in the case header (UXF-4 reveal), initials only to a client (PM ruling 2026-12-08 (1)).
+    intake_route: str | None = None
+    consumer_contact: dict | None = None
+    # R-63 DIRECT only: "Our reference" of an earlier letter that this one answers (printed on our letters and
+    # quoted by the consumer). PM ruling 2026-12-08 (2): before the earlier case closes, the letter is attached to
+    # it as correspondence; after close, it opens a new case linked to the closed one.
+    follow_up_to: str | None = None
 
 
 def identity_digest(account_number: str | None, *, ssn: str | None, dob: str | None) -> tuple[tuple[str, str], ...]:
@@ -115,6 +130,68 @@ def acdv_to_dispute(envelope: dict, tenant_id: str = "synthetic-tenant-0") -> Di
                                       **({"render_hints": x["render_hints"]} if x.get("render_hints") else {})})
                           for x in a.get("attachments") or ()),
     )
+
+
+def direct_to_dispute(envelope: dict, tenant_id: str = "synthetic-tenant-0") -> Dispute:
+    """R-63 mapper for a direct-dispute envelope. Like `acdv_to_dispute` it does NOT validate: raw values (or
+    None) are carried and intake decides. No ACDV field is required (no control number, bureau, dispute codes
+    or due date); the letter reference is carried as `control_number` so a re-delivered letter is a duplicate
+    (R-04), and shown as "Our reference"."""
+    ver = envelope.get("fixture_schema_version")
+    if ver not in DIRECT_FIXTURE_SCHEMA_VERSIONS:
+        raise UnsupportedSchemaVersion(f"fixture_schema_version {ver!r} not supported for a direct dispute")
+    a = envelope["direct"]
+    c = a.get("consumer") or {}
+    first, last = (c.get("first_name") or "").strip(), (c.get("last_name") or "").strip()
+    name = f"{first} {last}" if first and last else (first or last or None)
+    addr = c.get("address") or {}
+    contact = {"name": name, "street": addr.get("line1"), "city": addr.get("city"), "state": addr.get("state"),
+               "zip": addr.get("zip"), "phone": c.get("phone")}
+    return Dispute(
+        tenant_id=tenant_id, channel=CHANNEL_DIRECT, source_schema_version=ver,
+        raw_payload_sha256=hashlib.sha256(canonical_json(a).encode("utf-8")).hexdigest(),
+        synthetic=bool(envelope.get("synthetic")) and bool(a.get("synthetic")),
+        control_number=a.get("letter_reference"), cra=None,
+        date_received=a.get("date_received"), response_due_date=None,
+        account_number=a.get("account_number"), consumer_name=name,
+        dispute_codes=(), disputed_months=(),
+        free_text=a.get("portal_text"),
+        attachments=tuple(Attachment(x["attachment_id"], x["file_name"], x["media_type"], x["page_count"],
+                                     x["extracted_text"], x["sha256"],
+                                     {**dict(x.get("metadata") or {}),
+                                      **({"render_hints": x["render_hints"]} if x.get("render_hints") else {})})
+                          for x in a.get("attachments") or ()),
+        intake_route=a.get("intake_route"),
+        consumer_contact={k: v for k, v in contact.items() if v not in (None, "")} or None,
+        follow_up_to=_text_or_none(a.get("in_reply_to")),
+    )
+
+
+def _text_or_none(v) -> str | None:
+    return v.strip() or None if isinstance(v, str) else None
+
+
+def envelope_to_dispute(envelope: dict, tenant_id: str = "synthetic-tenant-0") -> Dispute:
+    """Pick the mapper by fixture_schema_version (ACDV or DIRECT). Unknown versions are rejected."""
+    if isinstance(envelope, dict) and envelope.get("fixture_schema_version") in DIRECT_FIXTURE_SCHEMA_VERSIONS:
+        return direct_to_dispute(envelope, tenant_id=tenant_id)
+    return acdv_to_dispute(envelope, tenant_id=tenant_id)
+
+
+class DirectDisputeSource(Protocol):
+    """ADR-004: added for R-63 (Reg V direct disputes). A mailroom scan feed, portal upload or email inbox."""
+    def fetch(self) -> Iterator[Dispute]: ...
+
+
+class FixtureDirectSource:
+    def __init__(self, path: Path):
+        self.path = Path(path)
+
+    def fetch(self) -> Iterator[Dispute]:
+        with self.path.open(encoding="utf-8") as f:
+            for line in f:
+                if line.strip():
+                    yield direct_to_dispute(json.loads(line))
 
 
 class FixtureAcdvSource:

@@ -10,6 +10,8 @@ Rules for every module:
     0002-0009   audit / workflow (platform-core)
     0010-0019   web
     0020-0029   rules / intake / agents (if ever needed)
+    0030-0080   batch 1-2 modules (investigation log ... block registry)
+    0090        R-63 direct disputes / R-66 cross-channel links
 """
 from __future__ import annotations
 
