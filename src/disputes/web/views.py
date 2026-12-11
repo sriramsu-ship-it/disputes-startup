@@ -18,12 +18,15 @@ from disputes.web.pii import mask_account
 OPEN_STATES = [s.value for s in (S.RECEIVED, S.CLASSIFIED, S.INVESTIGATING, S.DRAFT_READY, S.ESCALATED,
                                  S.IN_REVIEW, S.AWAITING_SECOND_APPROVAL, S.APPROVED)]
 COMPLETED_STATES = [S.SUBMITTED_STUB.value, S.OUT_OF_SCOPE.value]
+# PM ruling 2026-12-11: an ATTACHED follow-up is closed but is not a dispute of its own: it is neither open nor
+# completed, the portal does not count or list it (the joined case is the dispute) and it has no SLA.
+UNCOUNTED_STATES = [S.ATTACHED.value]
 
 STATE_LABELS = {
     "RECEIVED": "Received", "CLASSIFIED": "Classified", "OUT_OF_SCOPE": "Out of scope",
     "INVESTIGATING": "Investigating", "DRAFT_READY": "Draft ready", "ESCALATED": "Escalated",
     "IN_REVIEW": "In review", "AWAITING_SECOND_APPROVAL": "Awaiting 2nd approval", "APPROVED": "Approved",
-    "SUBMITTED_STUB": "Submitted (stub)",
+    "SUBMITTED_STUB": "Submitted (stub)", "ATTACHED": "Attached",
 }
 OUTCOME_LABELS = {"VERIFIED_AS_REPORTED": "Verified as reported", "MODIFY": "Modify", "DELETE": "Delete",
                   "ESCALATED": "Escalated", "OUT_OF_SCOPE": "Out of scope"}
@@ -35,9 +38,15 @@ MONTH_LABELS = {"MATCH": "Matches", "MISMATCH": "Differs", "NO_DATA": "No record
 
 
 def label(kind: str, v) -> str:
+    if kind == "reason":   # UX re-check F5: queue chips in plain words, never the raw code
+        return QUEUE_REASON_LABELS.get(v) or REASON_LABELS.get(v) or str(v or "—").replace("_", " ").capitalize()
     table = {"state": STATE_LABELS, "outcome": OUTCOME_LABELS, "clock": CLOCK_LABELS, "finding": FINDING_LABELS,
              "month": MONTH_LABELS}[kind]
     return table.get(v, v or "—")
+
+
+# Queue chip words (UX re-check F5, 2026-12-11; the portal's wording). Other reasons use REASON_LABELS.
+QUEUE_REASON_LABELS = {"DOC_UNREADABLE": "Document can't be read", "MONTHS_UNDETERMINED": "Disputed months unclear"}
 
 
 # ---------------------------------------------------------------- highlights
@@ -98,7 +107,7 @@ def deadline_ruler(case: dict, today: date | None = None) -> dict | None:
             "days_to_target": (tgt - today).days if tgt else None, "past_due": today > due,
             # One value for the chip and the sentence (UX audit): an open case past its due date shows
             # BREACHED even if the periodic clock refresh has not run yet.
-            "clock": "BREACHED" if today > due and case.get("state") not in COMPLETED_STATES
+            "clock": "BREACHED" if today > due and case.get("state") not in COMPLETED_STATES + UNCOUNTED_STATES
             else case.get("clock_state")}
 
 
@@ -335,7 +344,8 @@ def case_view(conn, b: cd.CaseBundle, *, role: Role, cfg) -> dict:
         "system_draft": sd, "draft_failed": cd.draft_failed(b),
         "needs_human_narrative": cd.needs_human_narrative(b, w),
         "escalations": escalation_rows(b), "outcome_firings": outcome_firings(b),
-        "ruler": deadline_ruler(b.case), "prior": prior,
+        "ruler": None if b.case["state"] in UNCOUNTED_STATES else deadline_ruler(b.case),   # ATTACHED: no SLA
+        "prior": prior,
         "proposal": cd.proposal(b), "working": w, "departs": cd.departs_from_proposal(b, w),
         "blockers": (["Resolved by handing to the client and recording a block, not by approval."]
                      if _is_fraud(b.case) else   # UX review of #45
@@ -343,6 +353,8 @@ def case_view(conn, b: cd.CaseBundle, *, role: Role, cfg) -> dict:
                                           checklist_skip=cfg.investigation_checklist_skip,
                                           blocked=bool(block_banner(conn, b.case))))
         if b.case["state"] == S.IN_REVIEW.value else [],
+        "results_letter_blocked": b.case["state"] == S.IN_REVIEW.value and b.case.get("channel") == "DIRECT"
+        and not _is_fraud(b.case),   # UX re-check F3: cd.DIRECT_BLOCKER is in `blockers`
         "missing_findings": cd.claims_needing_finding(b, w),
         "reviews": [r["data"] | {"at": r["created_at"], "version": r["version"]} for r in b.reviews],
         "packages": [{**r["data"], "at": r["created_at"], "sha256": r["data_sha256"]} for r in b.packages],

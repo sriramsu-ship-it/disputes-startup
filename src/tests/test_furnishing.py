@@ -128,8 +128,29 @@ def test_furnishing_record_is_an_evidence_item_and_a_required_step(conn, tenant)
 
 
 def test_no_furnishing_record_is_a_not_found_step(conn, tenant, tmp_path):
+    """The same case that reaches DRAFT_READY with its furnishing record logs FURNISHING_RECORD NOT_FOUND without
+    it, and (rules 2.1.0, R-54.NOTHING_FOUND) the proposal escalates EVIDENCE_MISSING naming the step."""
+    from disputes.db.core import ensure_tenant
+    env, _ = _first_ready(conn, tenant)
+    conn.commit()
+    other = "synthetic-tenant-1"
+    ensure_tenant(conn, other, "Second Lender (SYNTHETIC)")
+    conn.commit()
     (tmp_path / "sor_accounts.jsonl").write_text((FIXTURES / "sor_accounts.jsonl").read_text())
-    _, cid = _first_ready(conn, tenant, tmp_path / "sor_accounts.jsonl")
-    steps = [s for s in inv.steps_for(conn, tenant_id=tenant, case_id=cid) if s["step_type"] == "FURNISHING_RECORD"]
+    cfg = defaults()
+    deps = pipeline.default_deps(MockSystemOfRecord(tmp_path / "sor_accounts.jsonl"), OfflineLlmClient(), cfg)
+    now = datetime.fromisoformat(env["fixture_meta"]["ingest_date"]).replace(hour=12, tzinfo=timezone.utc)
+    res = pipeline.process_dispute(conn, tenant_id=other, dispute=acdv_to_dispute(env, tenant_id=other), deps=deps,
+                                   cfg=cfg, now=now)
+    conn.commit()
+    cid = res.case_id
+    steps = [s for s in inv.steps_for(conn, tenant_id=other, case_id=cid) if s["step_type"] == "FURNISHING_RECORD"]
     assert [s["result"] for s in steps] == ["NOT_FOUND"]
     assert "no furnishing record" in steps[0]["detail"]
+    case = repo.get_case(conn, tenant_id=other, case_id=cid)
+    assert case["state"] == "ESCALATED" and case["proposed_outcome"] == "ESCALATED"
+    assert "EVIDENCE_MISSING" in case["escalation_reasons"]
+    ev = [e for e in repo.audit_events_for_case(conn, tenant_id=other, case_id=cid)
+          if e["event_type"] == "RULE_EVALUATED"][-1]["payload"]
+    assert any(f["rule_id"] == "R-54.NOTHING_FOUND.FURNISHING_RECORD" and f["result"] == "EVIDENCE_MISSING"
+               for f in ev["firings"])

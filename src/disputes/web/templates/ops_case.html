@@ -51,7 +51,7 @@
       {% if ruler.target_pct is not none %}<span class="ruler-mark target" data-at="{{ ruler.target_pct }}"><span>Internal target {{ ruler.target }}</span></span>{% endif %}
       {% if ruler.today_pct is not none %}<span class="ruler-mark today" data-at="{{ ruler.today_pct }}"><span>Today</span></span>{% endif %}
     </div>
-    <div class="ruler-ends"><span>Received {{ ruler.received }}</span><span>Due {{ ruler.due }}{% if direct and direct.due_rule %} <span class="muted small" data-testid="due-rule">({{ direct.due_rule.words }})</span>{% endif %}</span></div>
+    <div class="ruler-ends"><span>Received {{ ruler.received }}</span><span>Due {{ ruler.due.strftime('%-d %b %Y') if direct and direct.due_rule else ruler.due }}{% if direct and direct.due_rule %} <span class="muted small" data-testid="due-rule">({{ direct.due_rule.words }})</span>{% endif %}</span></div>
     <p class="ruler-status"><span class="chip clock-{{ ruler.clock or 'NONE' }}">{{ label('clock', ruler.clock) }}</span>
       {% if ruler.past_due %}Due date has passed.{% else %}{{ ruler.days_to_due }} calendar days to the due date{% if ruler.days_to_target is not none %}, {{ ruler.days_to_target }} to the internal target{% endif %}.{% endif %}</p>
   </div>
@@ -69,12 +69,12 @@
     ({{ lk.channel }}{% if lk.cra %}, {{ lk.cra }}{% endif %}, received {{ lk.received }}): {{ lk.why }}.
     <a class="btn btn-link" href="/ops/t/{{ tenant_id }}/cases/{{ case.case_id }}/compare/{{ lk.case_id }}" data-testid="compare-link">Compare</a></p>
     {% if lk.attach %}{% set at = lk.attach %}<div data-testid="attach-status">{# PM ruling 2026-12-11 (3); a div, since a form ends a <p> #}
-      {% if at.confirmed %}Attached to {{ lk.case_id if at.is_source else case.case_id }} as correspondence by {{ at.by }}. {% if at.is_source %}This case stays open as its own dispute.{% endif %}
+      {% if at.confirmed %}{% if at.is_source %}<span data-testid="attached-closed">Closed as attached to {{ lk.case_id }} by {{ at.by }}. The dispute is handled there.</span>{% else %}Attached here as correspondence by {{ at.by }}. {{ lk.case_id }} is closed as attached.{% endif %}
       {% elif at.target_closed %}Proposed attach not possible: {{ lk.case_id if at.is_source else case.case_id }} is closed. The letter stays its own case.
-      {% elif at.is_source %}<strong>Proposed:</strong> attach this letter to {{ lk.case_id }} as correspondence. This case stays open either way.
+      {% elif at.is_source %}<strong>Proposed:</strong> Attaching adds this letter to {{ lk.case_id }} as correspondence and closes this case as attached. Not attaching keeps it as its own case.
         {% if at.can_confirm %}<form method="post" action="/ops/t/{{ tenant_id }}/cases/{{ case.case_id }}/actions/confirm_attach" class="reveal-form">
           <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ case.version }}">
-          <button class="btn btn-link" type="submit" data-testid="confirm-attach">Confirm attach to {{ lk.case_id }}</button></form>{% else %}A specialist or supervisor confirms it.{% endif %}
+          <button class="btn" type="submit" data-testid="confirm-attach">Attach to {{ lk.case_id }}</button></form>{% else %}A specialist or supervisor confirms it.{% endif %}
       {% else %}<strong>Proposed:</strong> attach that letter here as correspondence. Confirm it on {{ lk.case_id }}.{% endif %}</div>{% endif %}
   </div>
   {% endfor %}
@@ -84,7 +84,7 @@
   <section class="panel" id="correspondence" aria-labelledby="corr-h" data-testid="correspondence">
     <h2 id="corr-h">Correspondence</h2>
     <ul class="plain-list">{% for r in letters.rows %}
-      <li data-testid="corr-item">{{ r.what }}, {{ r.when }}{% if r.original %} (original){% else %} by {{ r.route }}{% endif %}
+      <li data-testid="corr-item">{{ r.what }}, {{ r.when }}{% if r.original %} (original){% else %} by {{ r.route }}{% if r.source_case_id %} (attached from <a href="/ops/t/{{ tenant_id }}/cases/{{ r.source_case_id }}">{{ r.source_case_id }}</a>){% endif %}{% endif %}
         {% if r.new %}<span class="tag-new" data-testid="corr-new">New</span>{% endif %}
         {% if r.opened %}<span class="muted small">opened by {{ r.opened }}</span>{% endif %}
         {% if not r.original %}<form method="post" action="/ops/t/{{ tenant_id }}/cases/{{ case.case_id }}/actions/open_correspondence" class="reveal-form">
@@ -288,8 +288,8 @@
     {% if working.corrections %}<dt>Corrections</dt><dd data-testid="working-corrections">{% for g in working_groups %}<span class="mc-corr-cat">{{ g.name }}</span><br>{% for l in g.lines %}{{ l }}<br>{% endfor %}{% endfor %}</dd>{% endif %}
   </dl>
   {% if corr %}<p class="tally" data-testid="corrections-tally"><a href="#corrections">{{ corr.heading }}</a></p>{% endif %}
-  <p class="tally" data-testid="decision-tally"><a href="#investigation">Required for {{ inv.category }}: {{ inv.required_recorded }} of {{ inv.required_total }} recorded</a></p>
-  {% if blockers %}<div class="blockers" data-testid="blockers"><p><strong>Before you can approve</strong></p><ul>{% for b in blockers %}<li>{{ b }}</li>{% endfor %}</ul></div>{% endif %}
+  {% if case.state != 'ATTACHED' %}<p class="tally" data-testid="decision-tally"><a href="#investigation">Required for {{ inv.category }}: {{ inv.required_recorded }} of {{ inv.required_total }} recorded</a></p>{% endif %}
+  {% if blockers and case.state != 'ATTACHED' %}<div class="blockers" data-testid="blockers"><p><strong>Before you can approve</strong></p><ul>{% for b in blockers %}<li>{{ b }}</li>{% endfor %}</ul></div>{% endif %}
 
   {% if handoff.open %}
   <div class="handoff-panel" data-testid="handoff-open">
@@ -330,16 +330,17 @@
     {% endif %}
   </div>
   {% endif %}
-  {% if not actions and not esc %}<p class="muted" data-testid="no-actions">{% if me.role.value in ('AUDITOR',) %}Read-only: auditors can view and export.{% elif case.state == 'SUBMITTED_STUB' %}Submitted. A supervisor can reopen it for a change.{% elif case.state == 'OUT_OF_SCOPE' %}Closed as out of scope.{% elif case.state == 'AWAITING_SECOND_APPROVAL' %}With a supervisor for the second approval.{% else %}The system is still working on this case.{% endif %}</p>{% endif %}
+  {% if not actions and not esc %}<p class="muted" data-testid="no-actions">{% if me.role.value in ('AUDITOR',) %}Read-only: auditors can view and export.{% elif case.state == 'SUBMITTED_STUB' %}Submitted. A supervisor can reopen it for a change.{% elif case.state == 'OUT_OF_SCOPE' %}Closed as out of scope.{% elif case.state == 'ATTACHED' %}Closed as attached to {{ case.attached_to_case_id }}. The dispute is handled there.{% elif case.state == 'AWAITING_SECOND_APPROVAL' %}With a supervisor for the second approval.{% else %}The system is still working on this case.{% endif %}</p>{% endif %}
 
   {% if 'approve' in actions %}
   <form method="post" action="/ops/t/{{ tenant_id }}/cases/{{ case.case_id }}/actions/approve" class="stack">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ case.version }}">
     <button class="btn btn-primary" type="submit" {% if blockers %}disabled aria-describedby="blocked-note"{% endif %} data-testid="approve-btn">Approve {{ label('outcome', working.outcome) if working.outcome else '' }}</button>
-    {% if blockers %}<p id="blocked-note" class="hint" data-testid="approve-blocked">Blocked:
+    {% if blockers %}{% set other_blockers = blockers | length > (1 if inv.missing else 0) + (1 if results_letter_blocked else 0) %}<p id="blocked-note" class="hint" data-testid="approve-blocked">{% if inv.missing or other_blockers %}Blocked:{% endif %}
       {% if inv.missing %}{{ inv.missing | length }} required step{{ 's' if inv.missing | length != 1 }} not recorded
         ({% for g in inv.missing %}<a href="#{{ g.anchor }}">{{ g.label }}</a>{% if not loop.last %}, {% endif %}{% endfor %}). See Investigation steps.{% endif %}
-      {% if blockers | length > (1 if inv.missing else 0) %}Finish the items above.{% endif %}</p>{% endif %}
+      {% if other_blockers %}Finish the items above.{% endif %}
+      {% if results_letter_blocked %}<span data-testid="blocked-results-letter">Blocked until the results letter is built.</span>{% endif %}</p>{% endif %}
   </form>
   {% endif %}
 

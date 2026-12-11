@@ -632,6 +632,9 @@ def _intake_steps(run: _Run, intake, findings, too_many: bool) -> None:
                      detail=f"more than {run.cfg.max_attachments_per_case} attachments")
 
 
+NO_MONTH_DETAIL = "no disputed month identified"
+
+
 def _sor_steps(run: _Run, evidence: list, comparisons: list, months: list, *, payment_history: bool = True) -> None:
     """R-54: every system-of-record source consulted, with NOT_FOUND where a lookup returned nothing.
     PAYMENT_PROFILE is logged only when payment history is an investigated category (or the category is
@@ -644,12 +647,20 @@ def _sor_steps(run: _Run, evidence: list, comparisons: list, months: list, *, pa
                  evidence_ids=("EV-ACCOUNT",) if has_acct else (), detail="" if has_acct else no_acct)
     cycles = sorted(i for i in ids if i.startswith("EV-CYCLE-"))
     txns = sum(len((ids[i].content or {}).get("ledger_transactions") or ()) for i in cycles)
+    # PM ruling 2026-12-11 (b): with the account found but no disputed month identified there is no window to read
+    # and nothing to compare, so the window and profile steps are NOT_APPLICABLE ("no disputed month identified"),
+    # not NOT_FOUND. MONTHS_UNDETERMINED escalates the case; rule N2 keeps a required step at NOT_APPLICABLE from
+    # ever letting it verify.
+    no_month = has_acct and not months
     run.log_step("LEDGER_WINDOW", "SYSTEM_OF_RECORD", "Read cycle and ledger records for the disputed months ±2",
-                 "FOUND" if cycles else "NOT_FOUND", evidence_ids=cycles,
+                 "FOUND" if cycles else ("NOT_APPLICABLE" if no_month else "NOT_FOUND"), evidence_ids=cycles,
                  detail=(f"{len(cycles)} cycle record(s), {txns} ledger transaction(s) for {', '.join(months) or 'no months'}"
-                         if cycles else (no_acct if not has_acct else "no cycle records in the window")))
+                         if cycles else (no_acct if not has_acct else
+                                         NO_MONTH_DETAIL if no_month else "no cycle records in the window")))
     results = {str(c.result) for c in comparisons}
-    if not comparisons or not has_acct:
+    if no_month and not comparisons:
+        prof = "NOT_APPLICABLE"
+    elif not comparisons or not has_acct:
         prof = "NOT_FOUND"
     elif "NO_DATA" in results:
         prof = "NOT_FOUND"
@@ -661,7 +672,8 @@ def _sor_steps(run: _Run, evidence: list, comparisons: list, months: list, *, pa
         run.log_step("PAYMENT_PROFILE", "SYSTEM_OF_RECORD", "Compare the reported payment rating with days past due",
                      prof, evidence_ids=(["EV-PROFILE"] if "EV-PROFILE" in ids else [])
                      + sorted({i for c in comparisons for i in (c.evidence_ids or ())}),
-                     detail="; ".join(f"{c.month} {c.result}" for c in comparisons) or "no months to compare")
+                     detail="; ".join(f"{c.month} {c.result}" for c in comparisons)
+                     or (NO_MONTH_DETAIL if prof == "NOT_APPLICABLE" else "no months to compare"))
     for kind, stype, label in (("note", "NOTES_STRUCTURED", "structured notes"),
                                ("free_text_note", "NOTES_FREE_TEXT", "free-text notes")):
         found = sorted(e.evidence_id for e in evidence if e.kind == kind)
@@ -887,6 +899,12 @@ def _decide(run: _Run, claims: list, evidence: list):
     upstream = tuple(r for r in run.reasons)
     budget = getattr(run, "budget", None)
     extra = {"category_checks": run.category_checks} if run.category_checks else {}
+    from disputes.investigation import log as inv
+    with run.conn.transaction():   # explicit: never leave an implicit transaction open on the worker connection
+        steps = inv.steps_for(run.conn, tenant_id=run.tenant_id, case_id=run.case_id)
+    if steps:   # R-54.NOTHING_FOUND (rules 2.1.0): decide() sees what the log found and did not find
+        extra["investigation_steps"] = tuple((s["step_type"], s["result"]) for s in steps
+                                             if s["step_type"] != inv.MANUAL)
     decision = run.deps.decide(classification=run.classification, comparisons=run.comparisons,
                                evidence=evidence, claims=claims, upstream_escalations=upstream,
                                llm_note_flag=bool(getattr(budget, "note_conflict", False)), **extra)

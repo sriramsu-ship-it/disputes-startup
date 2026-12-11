@@ -312,3 +312,102 @@ def test_r09_compare_property(cycles, months):
             assert c.expected_rating == _ref_rating(dpd) == expected_rating(dpd)
             assert c.result == (MonthResult.MATCH if rep == _ref_rating(dpd) else MonthResult.MISMATCH)
         assert c.evidence_ids == (f"EV-CYCLE-{c.month}",)
+
+
+# ------------------------------------------------------------------ R-54.NOTHING_FOUND (rules 2.1.0, PM ruling 2026-12-11)
+from disputes import reference as _reference   # noqa: E402
+from disputes.investigation.log import RESULTS as _STEP_RESULTS, SYSTEM_STEP_TYPES as _STEP_TYPES   # noqa: E402
+from disputes.rules.outcome import (NOTHING_FOUND_EXCLUDED, NOTHING_FOUND_RULE_ID,   # noqa: E402
+                                    evidence_critical_steps)
+
+N_NOTHING_FOUND = 10_000
+_ENTRIES = _reference.load("investigation_checklist")["entries"]
+_CRITICAL_ALL = {e["step_type"] for e in _ENTRIES if e.get("nothing_found_blocks_verify")}
+_NORMAL_ALL = {e["step_type"] for e in _ENTRIES if e.get("nothing_found_is_normal")}
+INV_CATS = [frozenset(s) for s in ({Category.PAYMENT_HISTORY}, {Category.BALANCE}, {Category.ACCOUNT_STATUS},
+                                   {Category.PAYMENT_HISTORY, Category.BALANCE},
+                                   {Category.PAYMENT_HISTORY, Category.ACCOUNT_STATUS, Category.BALANCE})]
+
+
+def test_checklist_flags_cover_every_required_step():
+    """Every required step is evidence-critical, routine-when-empty, or in the documented exclusion list (never two)."""
+    assert _CRITICAL_ALL == {"SOR_ACCOUNT", "LEDGER_WINDOW", "PAYMENT_PROFILE", "FURNISHING_RECORD", "STATUS_HISTORY",
+                             "REPORTED_STATUS", "BALANCE_RECON"}
+    for e in _ENTRIES:
+        flags = [bool(e.get("nothing_found_blocks_verify")), bool(e.get("nothing_found_is_normal")),
+                 e["step_type"] in NOTHING_FOUND_EXCLUDED]
+        assert sum(flags) == 1, e
+
+
+@st.composite
+def nothing_found_case(draw):
+    base = draw(near_verify_case())
+    if draw(st.booleans()):   # also exercise the investigated non-PH and multi-category sets
+        cats = draw(st.sampled_from(INV_CATS))
+        cls = base["classification"]
+        base["classification"] = Classification(cats, cats, cats, (), None, Route.INVESTIGATE, cls.escalations)
+    steps = draw(st.lists(st.tuples(st.sampled_from(list(_STEP_TYPES)), st.sampled_from(list(_STEP_RESULTS))),
+                          max_size=12))
+    if draw(st.booleans()):   # force one evidence-critical NOT_FOUND often
+        steps.insert(draw(st.integers(0, len(steps))), (draw(st.sampled_from(sorted(_CRITICAL_ALL))), "NOT_FOUND"))
+    base["investigation_steps"] = tuple(steps)
+    return base
+
+
+def test_r54_nothing_found_never_verified():
+    """Any evidence-critical required step NOT_FOUND on an investigated case ⇒ never VERIFIED, EVIDENCE_MISSING
+    recorded under R-54.NOTHING_FOUND naming the step; NOT_FOUND on routine steps never changes the decision."""
+    seen = Counter()
+
+    @settings(max_examples=N_NOTHING_FOUND, **SETTINGS)
+    @given(nothing_found_case())
+    def run(case):
+        cls = case["classification"]
+        d = decide(**case)
+        critical = evidence_critical_steps(cls.categories)
+        hit = {t for t, r in case["investigation_steps"] if r == "NOT_FOUND" and t in critical}
+        investigated = bool(cls.categories) and set(cls.categories) <= {Category.PAYMENT_HISTORY, Category.BALANCE,
+                                                                        Category.ACCOUNT_STATUS}
+        fired = [f for f in d.firings if f.rule_id.startswith(NOTHING_FOUND_RULE_ID + ".")]
+        if hit and investigated:
+            seen["hit"] += 1
+            assert d.outcome != Outcome.VERIFIED_AS_REPORTED
+            assert d.outcome == Outcome.ESCALATED and EscalationReason.EVIDENCE_MISSING in d.escalation_reasons
+            assert {f.rule_id.rsplit(".", 1)[1] for f in fired} == hit
+            assert all(critical[f.rule_id.rsplit(".", 1)[1]].lower() in f.detail for f in fired)
+            assert all(f.result == "EVIDENCE_MISSING" and f.rule_version == RULES_VERSION for f in fired)
+        else:
+            assert not fired
+        # N2 (PM ruling 2026-12-11 (b)): an evidence-critical step at NOT_APPLICABLE never lets the case verify/modify
+        na = {t for t, r in case["investigation_steps"] if r == "NOT_APPLICABLE" and t in critical}
+        if na and investigated:
+            seen["na"] += 1
+            assert d.outcome == Outcome.ESCALATED
+        # neutral: dropping every step that is not an evidence-critical NOT_FOUND / NOT_APPLICABLE gives the same decision
+        kept = tuple((t, r) for t, r in case["investigation_steps"]
+                     if r in ("NOT_FOUND", "NOT_APPLICABLE") and t in critical)
+        assert decide(**{**case, "investigation_steps": kept}).outcome == d.outcome
+        seen[d.outcome] += 1
+
+    run()
+    assert sum(v for k, v in seen.items() if k not in ("hit", "na")) >= N_NOTHING_FOUND
+    assert seen["hit"] >= N_NOTHING_FOUND // 4 and seen[Outcome.VERIFIED_AS_REPORTED] > 0, dict(seen)
+    print("nothing-found outcomes:", dict(seen))
+
+
+def test_r54_nothing_found_routine_steps_are_neutral():
+    case = dict(classification=Classification(PH, PH, PH, (), None, Route.INVESTIGATE, ()),
+                comparisons=[MonthComparison("2026-03", 0, "PH_R0_CURRENT", "PH_R0_CURRENT", MonthResult.MATCH,
+                                             ("EV-CYCLE-2026-03",))],
+                evidence=_evidence(["2026-03"], [], 1, None), claims=[])
+    assert decide(**case).outcome == Outcome.VERIFIED_AS_REPORTED
+    routine = tuple((t, "NOT_FOUND") for t in sorted(_NORMAL_ALL))
+    assert decide(**case, investigation_steps=routine).outcome == Outcome.VERIFIED_AS_REPORTED
+    d = decide(**case, investigation_steps=routine + (("FURNISHING_RECORD", "NOT_FOUND"),))
+    assert d.outcome == Outcome.ESCALATED and d.escalation_reasons == (EscalationReason.EVIDENCE_MISSING,)
+    f = next(f for f in d.firings if f.rule_id == NOTHING_FOUND_RULE_ID + ".FURNISHING_RECORD")
+    assert f.detail == ("no record found for a required check (bureaus this account is reported to). "
+                        "Someone must find it before the case can be verified") and f.evidence_ids == ("EV-ACDV",)
+    from disputes.web.views import _PLAIN
+    assert _PLAIN.fullmatch(f.detail)   # shown verbatim in the Decision panel
+    assert "investigation_checklist" in d.table_versions

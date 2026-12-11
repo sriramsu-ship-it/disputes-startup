@@ -22,8 +22,13 @@
 <section class="panel" id="investigation" data-testid="investigation-panel" aria-labelledby="inv-h">
   <div class="panel-head">
     <h2 id="inv-h">Investigation steps</h2>
-    <p class="tally" data-testid="inv-tally">Required for {{ inv.category }}: {{ inv.required_recorded }} of {{ inv.required_total }} recorded</p>
+    {% if case.state != 'ATTACHED' %}<p class="tally" data-testid="inv-tally">Required for {{ inv.category }}: {{ inv.required_recorded }} of {{ inv.required_total }} recorded</p>{% endif %}
   </div>
+  {% if case.state == 'ATTACHED' %}{# UX review PR #59 M2: a closed attached case asks for no work; its steps stay readable #}
+  <details class="steps-all" data-testid="inv-attached"><summary>Steps recorded before it was attached ({{ inv.total }})</summary>
+    <ol class="steps" data-testid="inv-all">{% for r in inv.rows %}{{ step_row(r, "all-") }}{% endfor %}</ol>
+  </details>
+  {% else %}
   {% if inv.blocked %}
   <div class="alert alert-warn" role="status" data-testid="inv-callout">
     Approval needs {{ inv.missing | length }} more step{{ 's' if inv.missing | length != 1 }}:
@@ -72,4 +77,5 @@
     </form>
   </details>
   {% endif %}
+{% endif %}
 </section>

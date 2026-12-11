@@ -442,5 +442,7 @@ details.mc-cat:not([open]) { margin-bottom: .6rem; padding-top: .45rem; padding-
 .compare-table thead th { font-family: var(--sans); font-size: 14px; font-weight: 600; }   /* UX review PR #56 should-fix 8 */
 .compare-table tbody th { width: 11rem; color: var(--ink-2); font-weight: 600; }
 .new-info { font-weight: 600; }
+/* UX re-check F6: a row spanning both cases reads as one cell, not as the left column's value */
+.compare-table td[colspan="2"] { background: var(--wash); border-left: 3px solid var(--teal); }
 .compare-table tr.has-new-info td, .compare-table tr.has-new-info th { background: var(--atrisk-bg); }
 .link-banner p { margin: .2rem 0; }

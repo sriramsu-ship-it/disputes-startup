@@ -182,7 +182,8 @@ class Scenario:
                                 MonthResult.MISMATCH if m in self.mismatch_months else MonthResult.MATCH,
                                 (f"EV-CYCLE-{m}",)) for m in months]
 
-    def decide(self, *, classification, comparisons, evidence, claims, upstream_escalations=(), llm_note_flag=False):
+    def decide(self, *, classification, comparisons, evidence, claims, upstream_escalations=(), llm_note_flag=False,
+               **_ignored):
         self._maybe_raise("decide")
         reasons = list(upstream_escalations)
         if any(c.finding in (ClaimFinding.SUPPORTED, ClaimFinding.NOT_ADDRESSABLE) for c in claims):

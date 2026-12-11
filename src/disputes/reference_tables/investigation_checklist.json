@@ -1,9 +1,9 @@
 {
   "table_id": "investigation_checklist",
-  "table_version": "0.4.0",
+  "table_version": "0.5.0",
   "verified": false,
-  "source": "NONE - written by the developer on 2026-12-06 from PRD roadmap-2026-12 §4 R-54 item 3 (payment history v1), FURNISHING_RECORD added 2026-12-06 per R-55 AC-55.3; not reviewed by a practitioner or counsel; IDENTITY_FRAUD steps added 2026-12-08 per R-62 item 4 and roadmap §3 (BLOCK_REGISTRY, RED_FLAGS, ACCOUNT_OPENING); not reviewed; BALANCE steps added 2026-12-08 per R-61 AC-61.5 and roadmap §3 (LEDGER_WINDOW, BALANCE_RECON plus the shared steps); not reviewed; ACCOUNT_STATUS steps added 2026-12-08 per R-60 AC-60.5 and roadmap §3 (STATUS_HISTORY, REPORTED_STATUS, DATES_CHECK plus the shared steps); not reviewed",
-  "source_note": "R-54: step types a case of the category must have in its investigation log before APPROVE. `required_if` = has_letter_or_free_text means the step is required only when the ACDV carries an attachment or free text. Removing a step type for a deployment is the config key investigation_checklist_skip (ADMIN proposal + a different ADMIN's approval, audited; AC-54.5). `nothing_found_is_normal` = true means a NOT_FOUND result for that step is routine (shown as \"None on file\", not an exception); the export is unchanged (UX review of PR #30).",
+  "source": "NONE - written by the developer on 2026-12-06 from PRD roadmap-2026-12 §4 R-54 item 3 (payment history v1), FURNISHING_RECORD added 2026-12-06 per R-55 AC-55.3; not reviewed by a practitioner or counsel; IDENTITY_FRAUD steps added 2026-12-08 per R-62 item 4 and roadmap §3 (BLOCK_REGISTRY, RED_FLAGS, ACCOUNT_OPENING); not reviewed; BALANCE steps added 2026-12-08 per R-61 AC-61.5 and roadmap §3 (LEDGER_WINDOW, BALANCE_RECON plus the shared steps); not reviewed; ACCOUNT_STATUS steps added 2026-12-08 per R-60 AC-60.5 and roadmap §3 (STATUS_HISTORY, REPORTED_STATUS, DATES_CHECK plus the shared steps); not reviewed; nothing_found_blocks_verify added 2026-12-11 per PM ruling 2026-12-11 (R-54.NOTHING_FOUND); not reviewed",
+  "source_note": "R-54: step types a case of the category must have in its investigation log before APPROVE. `required_if` = has_letter_or_free_text means the step is required only when the ACDV carries an attachment or free text. Removing a step type for a deployment is the config key investigation_checklist_skip (ADMIN proposal + a different ADMIN's approval, audited; AC-54.5). `nothing_found_is_normal` = true means a NOT_FOUND result for that step is routine (shown as \"None on file\", not an exception); the export is unchanged (UX review of PR #30). `nothing_found_blocks_verify` = true marks an evidence-critical step: a NOT_FOUND result blocks a VERIFIED proposal and the case is escalated EVIDENCE_MISSING (rule R-54.NOTHING_FOUND, PM ruling 2026-12-11). Every required step carries exactly one of the two flags, or is in the documented exclusion list in rules.outcome.NOTHING_FOUND_EXCLUDED.",
   "entries": [
     {
       "category": "PAYMENT_HISTORY",
@@ -18,17 +18,20 @@
     {
       "category": "PAYMENT_HISTORY",
       "step_type": "SOR_ACCOUNT",
-      "label": "Account looked up in the system of record"
+      "label": "Account looked up in the system of record",
+      "nothing_found_blocks_verify": true
     },
     {
       "category": "PAYMENT_HISTORY",
       "step_type": "LEDGER_WINDOW",
-      "label": "Cycle and ledger records for the disputed months (±2)"
+      "label": "Cycle and ledger records for the disputed months (±2)",
+      "nothing_found_blocks_verify": true
     },
     {
       "category": "PAYMENT_HISTORY",
       "step_type": "PAYMENT_PROFILE",
-      "label": "Reported payment profile compared"
+      "label": "Reported payment profile compared",
+      "nothing_found_blocks_verify": true
     },
     {
       "category": "PAYMENT_HISTORY",
@@ -45,7 +48,8 @@
     {
       "category": "PAYMENT_HISTORY",
       "step_type": "FURNISHING_RECORD",
-      "label": "Furnishing record: which bureaus the account is reported to and what each was last sent"
+      "label": "Furnishing record: which bureaus the account is reported to and what each was last sent",
+      "nothing_found_blocks_verify": true
     },
     {
       "category": "PAYMENT_HISTORY",
@@ -88,17 +92,20 @@
     {
       "category": "BALANCE",
       "step_type": "SOR_ACCOUNT",
-      "label": "Account looked up in the system of record"
+      "label": "Account looked up in the system of record",
+      "nothing_found_blocks_verify": true
     },
     {
       "category": "BALANCE",
       "step_type": "LEDGER_WINDOW",
-      "label": "Ledger postings from the last agreed balance to the reported balance date"
+      "label": "Ledger postings from the last agreed balance to the reported balance date",
+      "nothing_found_blocks_verify": true
     },
     {
       "category": "BALANCE",
       "step_type": "BALANCE_RECON",
-      "label": "Reported balance and amount past due compared with our cycle record, each difference itemised"
+      "label": "Reported balance and amount past due compared with our cycle record, each difference itemised",
+      "nothing_found_blocks_verify": true
     },
     {
       "category": "BALANCE",
@@ -115,7 +122,8 @@
     {
       "category": "BALANCE",
       "step_type": "FURNISHING_RECORD",
-      "label": "Furnishing record: which bureaus the account is reported to and what each was last sent"
+      "label": "Furnishing record: which bureaus the account is reported to and what each was last sent",
+      "nothing_found_blocks_verify": true
     },
     {
       "category": "BALANCE",
@@ -142,17 +150,20 @@
     {
       "category": "ACCOUNT_STATUS",
       "step_type": "SOR_ACCOUNT",
-      "label": "Account looked up in the system of record"
+      "label": "Account looked up in the system of record",
+      "nothing_found_blocks_verify": true
     },
     {
       "category": "ACCOUNT_STATUS",
       "step_type": "STATUS_HISTORY",
-      "label": "Status history over the disputed period: status changes with dates (opened, closed, paid, charged off, transferred)"
+      "label": "Status history over the disputed period: status changes with dates (opened, closed, paid, charged off, transferred)",
+      "nothing_found_blocks_verify": true
     },
     {
       "category": "ACCOUNT_STATUS",
       "step_type": "REPORTED_STATUS",
-      "label": "Status and compliance-condition code as last furnished, compared with our status as of each disputed cycle"
+      "label": "Status and compliance-condition code as last furnished, compared with our status as of each disputed cycle",
+      "nothing_found_blocks_verify": true
     },
     {
       "category": "ACCOUNT_STATUS",
@@ -174,7 +185,8 @@
     {
       "category": "ACCOUNT_STATUS",
       "step_type": "FURNISHING_RECORD",
-      "label": "Furnishing record: which bureaus the account is reported to and what each was last sent"
+      "label": "Furnishing record: which bureaus the account is reported to and what each was last sent",
+      "nothing_found_blocks_verify": true
     },
     {
       "category": "ACCOUNT_STATUS",

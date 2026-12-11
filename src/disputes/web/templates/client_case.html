@@ -9,7 +9,8 @@
       {% if c.channel == 'DIRECT' %}<span class="tag-channel tag-direct" data-testid="client-channel">Direct</span><span>received by {{ c.route_words }}</span>
       <span data-testid="client-consumer">Consumer {{ c.consumer_initials }}</span>{% else %}<span class="tag-channel" data-testid="client-channel">ACDV</span>{% endif %}
       <span>Account {{ c.account }}</span><span>{{ c.cra or '' }}</span>
-      <span>Outcome {{ label('outcome', c.outcome) if c.outcome else 'pending' }}</span></p>
+      <span data-testid="client-outcome">{% if c.state == 'ATTACHED' and c.attached_to_case_id %}Outcome: see <a href="/client/cases/{{ c.attached_to_case_id }}">{{ c.attached_to_case_id }}</a>{% else %}Outcome {{ label('outcome', c.outcome) if c.outcome else 'pending' }}{% endif %}</span></p>
+    {% if c.state == 'ATTACHED' and c.attached_to_case_id %}<p class="alert" data-testid="client-attached">This letter was added to dispute <a href="/client/cases/{{ c.attached_to_case_id }}">{{ c.attached_to_case_id }}</a> and is handled there. It is not counted as a separate dispute and has no due date of its own.</p>{% endif %}
     {% if c.handoff %}<p class="alert alert-human" data-testid="client-handoff">We handed this dispute to you on {{ c.handoff.opened_at.strftime('%Y-%m-%d') }}: {{ c.status_detail }}{% if c.handoff.reason_text %} ({{ c.handoff.reason_text }}){% endif %}. Bureau due date {{ c.handoff.cra_due_date or '—' }}. Reply to your account team; this portal is read-only.</p>{% endif %}
     {% if c.demo %}<p class="demo-note" data-testid="demo-label"><span class="chip chip-demo">Demo: {{ c.demo.label }}</span> <strong>{{ c.demo.title }}.</strong> {{ c.demo.description }}</p>{% endif %}
   </div>

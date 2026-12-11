@@ -22,7 +22,7 @@ REASON_LABELS = {"ID_FRAUD_SUSPECTED": "Possible identity theft: your fraud team
                  "POLICY_DECISION": "Needs a policy decision from you", "LEGAL_OR_REGULATOR": "Legal or regulator matter",
                  "OTHER": "Other"}
 RESULTS = ("CONTINUE", "OUT_OF_SCOPE")
-CLOSED_STATES = (S.SUBMITTED_STUB.value, S.OUT_OF_SCOPE.value)
+CLOSED_STATES = (S.SUBMITTED_STUB.value, S.OUT_OF_SCOPE.value, S.ATTACHED.value)
 MIN_TEXT = 10
 
 

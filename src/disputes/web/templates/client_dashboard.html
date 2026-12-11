@@ -23,7 +23,7 @@
   {% if needs_action %}
   <h3 data-testid="na-handoff-h">Disputes handed to you ({{ needs_action | length }})</h3>
   <p class="hint">We have handed these disputes to you. Reply to your account team outside this portal; the bureau due date still applies.</p>
-  <table class="queue compact"><thead><tr><th scope="col">Case</th><th scope="col">Account</th><th scope="col">Why</th><th scope="col" class="num">Bureau due date</th><th scope="col">Deadline</th><th scope="col">Handed to you</th></tr></thead>
+  <table class="queue compact"><thead><tr><th scope="col">Case</th><th scope="col">Account</th><th scope="col">Why</th><th scope="col" class="num">Due date</th><th scope="col">Deadline</th><th scope="col">Handed to you</th></tr></thead>
     <tbody>{% for h in needs_action %}<tr data-testid="needs-action-row"><td><a href="/client/cases/{{ h.case_id }}">{{ h.case_id }}</a> <span class="muted small">{{ h.cra or '' }}</span></td><td class="num">{{ h.account }}</td>
       <td>{{ h.reason_label }}{% if h.reason_text %}<br><span class="muted small">{{ h.reason_text }}</span>{% endif %}</td>
       <td class="num">{{ h.cra_due_date or '—' }}</td>
@@ -78,7 +78,7 @@
   <p class="small">{% if direct_only %}<span class="chip" data-testid="direct-only-on">Direct only</span> <a href="/client?period={{ period }}#cases">Show every channel</a>{% else %}<a class="chip" href="/client?period={{ period }}&amp;channel=DIRECT#cases" data-testid="direct-only">Direct only</a>{% endif %}</p>
   <table class="queue" data-testid="client-cases">
     <thead><tr><th scope="col">Case</th><th scope="col">Channel</th><th scope="col">Account</th><th scope="col">Status</th><th scope="col">Deadline</th>
-      <th scope="col" class="num">Our internal target</th><th scope="col" class="num">Bureau due date</th><th scope="col">Outcome</th><th scope="col">Corrections</th><th scope="col">Audit record</th></tr></thead>
+      <th scope="col" class="num">Our target</th><th scope="col" class="num">Due date</th><th scope="col">Outcome</th><th scope="col">Corrections</th><th scope="col">Audit record</th></tr></thead>
     <tbody>{% for c in cases %}
       <tr class="edge-{{ c.clock_state or 'NONE' }}{{ ' needs-action-case' if c.needs_action }}" data-testid="client-case-row">
         <td><a href="/client/cases/{{ c.case_id }}">{{ c.case_id }}</a> <span class="muted small">{{ c.cra or '' }}</span>

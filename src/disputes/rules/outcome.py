@@ -37,6 +37,13 @@ each R-60/R-61 CategoryCheck (see _apply_category_checks). The rest of v1.0.0, i
   G-b2.NO_CLAIMS any consumer-authored letter with no claim sourced from it -> CLAIM_UNRESOLVED ("we could not
       identify what the consumer contests, so a person reads it") when otherwise VERIFY or already
       CLAIM_UNRESOLVED; a NOTE otherwise. Only ever adds an escalation.
+  N   (rules 2.1.0, PM ruling 2026-12-11) R-54.NOTHING_FOUND: an investigated case whose investigation log has a
+      NOT_FOUND result for an evidence-critical required step (checklist flag `nothing_found_blocks_verify`) ->
+      EVIDENCE_MISSING, the detail naming the step in plain words. Steps whose NOT_FOUND is routine
+      (`nothing_found_is_normal`: notes, prior disputes, block registry) stay neutral. Only ever adds an escalation.
+  N2  (PM ruling 2026-12-11 (b)) an evidence-critical required step at NOT_APPLICABLE (the pipeline logs LEDGER_WINDOW
+      and PAYMENT_PROFILE so when no disputed month was identified) -> EVIDENCE_MISSING when nothing else escalated
+      (M1 MONTHS_UNDETERMINED normally has). A required step at NOT_APPLICABLE never lets a case verify.
   O   reasons -> ESCALATED (no corrections); else any MISMATCH -> MODIFY with one Correction per
       mismatched month; else VERIFIED_AS_REPORTED. DELETE is never produced.
 """
@@ -54,7 +61,7 @@ from disputes.rules.compare import RATING_TABLE
 from disputes.rules.evidence import (GB2_NO_CLAIMS_RULE_ID, GB2_NO_CLAIMS_TEXT, GB2_RULE_ID, GB2_TEXT,
                                      enclosure_references, is_consumer_letter, valid_month)
 
-RULES_VERSION = "2.0.0"
+RULES_VERSION = "2.1.0"
 
 CONFLICT_NOTE_TYPES = frozenset({NoteType.HARDSHIP, NoteType.DEFERRAL, NoteType.FORBEARANCE})
 PH_ONLY = frozenset({Category.PAYMENT_HISTORY})
@@ -71,6 +78,37 @@ UPSTREAM_ORIGIN = {
     EscalationReason.DRAFT_INVALID: "R-13", EscalationReason.LLM_UNAVAILABLE: "R-15",
     EscalationReason.SYSTEM_ERROR: "R-15", EscalationReason.BLOCKED_ACCOUNT: "R-62",
 }
+NOTHING_FOUND_RULE_ID = "R-54.NOTHING_FOUND"   # recorded as R-54.NOTHING_FOUND.<STEP_TYPE>
+NOT_APPLICABLE_RULE_ID = "R-54.NOT_APPLICABLE"   # rule N2, recorded as R-54.NOT_APPLICABLE.<STEP_TYPE>
+CHECKLIST_TABLE = "investigation_checklist"
+# Required steps that carry neither checklist flag, with why (PM ruling 2026-12-11; the property test checks every
+# required step is flagged or listed here). ACDV_FIELDS / ATTACHMENT / DATES_CHECK never log NOT_FOUND (they log
+# UNAVAILABLE or NOT_APPLICABLE, which the R-54 checklist and other rules already handle); CLAIM_EXTRACTION's
+# "no claims" is covered by the no-claims guard and G-b2.NO_CLAIMS; RED_FLAGS / ACCOUNT_OPENING (identity match)
+# are deferred by the ruling and every IDENTITY_FRAUD case is escalated anyway.
+NOTHING_FOUND_EXCLUDED = frozenset({"ACDV_FIELDS", "ATTACHMENT", "DATES_CHECK", "CLAIM_EXTRACTION", "RED_FLAGS",
+                                    "ACCOUNT_OPENING"})
+
+
+def evidence_critical_steps(categories) -> dict[str, str]:
+    """{step_type: plain words} of the evidence-critical required steps for the categories (the investigation log's
+    plain label, as the reviewer sees it in the log; the checklist label when there is none)."""
+    from disputes.investigation.log import PLAIN_LABELS
+    cats = {str(c) for c in categories or ()}
+    out: dict[str, str] = {}
+    for e in reference.load(CHECKLIST_TABLE)["entries"]:
+        if e["category"] in cats and e.get("nothing_found_blocks_verify") and not e.get("nothing_found_is_normal"):
+            out.setdefault(e["step_type"], PLAIN_LABELS.get(e["step_type"]) or e["label"])
+    return out
+
+
+def nothing_found_detail(words: str) -> str:
+    """Plain sentence for the Decision panel (fits the panel's plain-text check; no codes)."""
+    # UX review PR #59 small item 5: read after "Triggered by:", so it starts lower case
+    return (f"no record found for a required check ({words.lower()}). "
+            "Someone must find it before the case can be verified")
+
+
 ROUTE_REASON = {
     Route.ESCALATE_FRAUD: EscalationReason.ID_FRAUD_SUSPECTED,
     Route.ESCALATE_MULTI_ISSUE: EscalationReason.MULTI_ISSUE,
@@ -140,7 +178,8 @@ def claim_is_valid_contradiction(c: Claim, known_ids: set[str]) -> bool:
 
 def decide(*, classification: Classification, comparisons: list[MonthComparison], evidence: list[Evidence],
            claims: list[Claim], upstream_escalations: tuple[EscalationReason, ...] = (),
-           llm_note_flag: bool = False, category_checks: tuple[CategoryCheck, ...] = ()) -> Decision:
+           llm_note_flag: bool = False, category_checks: tuple[CategoryCheck, ...] = (),
+           investigation_steps: tuple[tuple[str, str], ...] = ()) -> Decision:
     """Inputs are everything known about the case so far; `upstream_escalations` carries
     reasons raised by intake / classification / claims / drafting (they force ESCALATED).
     - any NO_DATA -> EVIDENCE_MISSING
@@ -148,6 +187,8 @@ def decide(*, classification: Classification, comparisons: list[MonthComparison]
     - any claim SUPPORTED or NOT_ADDRESSABLE (when otherwise VERIFY) -> CLAIM_UNRESOLVED
     - any MISMATCH and no escalation -> MODIFY with a Correction per mismatched month
     - else VERIFIED_AS_REPORTED
+    - `investigation_steps`: (step_type, result) pairs from the R-54 log; a NOT_FOUND on an evidence-critical
+      required step -> EVIDENCE_MISSING (R-54.NOTHING_FOUND)
     See the module docstring for the exact rule list.
     """
     by_id = {e.evidence_id: e for e in evidence}
@@ -224,6 +265,22 @@ def decide(*, classification: Classification, comparisons: list[MonthComparison]
                          "LLM flagged a free-text note as conflicting")
         # X: R-60 / R-61 category checks (contract: rules.categories). Fail safe on a malformed check.
         cat_corrections = _apply_category_checks(acc, cats, category_checks, acdv)
+        # N: R-54.NOTHING_FOUND (rules 2.1.0, PM ruling 2026-12-11)
+        critical = evidence_critical_steps(cats)
+        empty = list(dict.fromkeys(str(t) for t, r in investigation_steps if str(r) == "NOT_FOUND" and str(t) in critical))
+        for t in empty:
+            acc.escalate(EscalationReason.EVIDENCE_MISSING, f"{NOTHING_FOUND_RULE_ID}.{t}", acdv,
+                         nothing_found_detail(critical[t]))
+        # N2 (PM ruling 2026-12-11 (b)): an evidence-critical required step at NOT_APPLICABLE never lets the case
+        # verify or modify. Today the only source is "no disputed month identified", which M1 already escalates
+        # (MONTHS_UNDETERMINED), so N2 fires only if nothing else escalated (defence in depth, fail safe).
+        na = list(dict.fromkeys(str(t) for t, r in investigation_steps
+                                if str(r) == "NOT_APPLICABLE" and str(t) in critical))
+        if na and not acc.reasons:
+            for t in na:
+                acc.escalate(EscalationReason.EVIDENCE_MISSING, f"{NOT_APPLICABLE_RULE_ID}.{t}", acdv,
+                             f"a required check was marked not applicable ({critical[t].lower()}). "
+                             "Someone must review it before the case can be verified")
         would_verify = not acc.reasons and not mismatches and not cat_corrections
         # K1
         unresolved = [c for c in claims if not claim_is_valid_contradiction(c, known)]
@@ -304,7 +361,8 @@ def decide(*, classification: Classification, comparisons: list[MonthComparison]
 
 
 def _tables(cats) -> tuple[str, ...]:
-    return (RATING_TABLE,) + (("account_status_map",) if Category.ACCOUNT_STATUS in cats else ())
+    return ((RATING_TABLE,) + (("account_status_map",) if Category.ACCOUNT_STATUS in cats else ())
+            + ((CHECKLIST_TABLE,) if is_investigable(cats) else ()))
 
 
 def _apply_category_checks(acc: "_Acc", cats, checks, acdv) -> list[Correction]:

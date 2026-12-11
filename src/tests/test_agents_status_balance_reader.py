@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 
 import pytest
 
+from test_agents_helpers import write_sor
 from disputes.agents import offline
 from disputes.agents.llm import OfflineLlmClient
 from disputes.config import defaults
@@ -144,7 +145,7 @@ def test_payment_timing_claims_keep_the_payment_history_mapping():
 def test_real_classifier_and_reader_reach_the_gold_outcome(conn, tenant, tmp_path, builder, scenario, outcome):
     b = builder(DEV_SEED, 1, scenarios=[scenario])
     assert b["labels"][0]["gold"]["outcome"] == outcome
-    (tmp_path / "sor.jsonl").write_text("".join(json.dumps(a) + "\n" for a in b["accounts"]))
+    write_sor(tmp_path / "sor.jsonl", b["accounts"], b["acdvs"])
     deps = pipeline.default_deps(MockSystemOfRecord(tmp_path / "sor.jsonl"), OfflineLlmClient(), defaults())
     env = b["acdvs"][0]
     now = datetime.fromisoformat(env["fixture_meta"]["ingest_date"]).replace(hour=12, tzinfo=timezone.utc)

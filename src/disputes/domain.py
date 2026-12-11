@@ -26,6 +26,7 @@ class CaseState(StrEnum):
     AWAITING_SECOND_APPROVAL = "AWAITING_SECOND_APPROVAL"
     APPROVED = "APPROVED"
     SUBMITTED_STUB = "SUBMITTED_STUB"
+    ATTACHED = "ATTACHED"   # PM ruling 2026-12-11: a follow-up letter confirmed onto the open case it quotes (terminal)
 
 
 class EscalationReason(StrEnum):
