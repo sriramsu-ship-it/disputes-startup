@@ -1,5 +1,22 @@
 # Engineering status
 
+## 2026-12-11 (developer): R-63 direct-dispute intake and R-66 item 3 cross-channel match (synthetic only)
+- **Built:**
+  - **DIRECT channel:** a placeholder envelope becomes the canonical Dispute, with intake route, contact block and follow-up reference.
+  - **Due date:** taken from `direct_dispute_deadlines` 0.1.0 (verified=false), with the table version in `INTAKE_VALIDATED` (AC-63.1).
+  - **Cross-channel links:** an ACDV and a DIRECT case on the same account and category within 90 days (config) are linked, with an audit event on both cases (AC-63.2). The reviewer gets a banner and a side-by-side compare view.
+  - **Channel shown:** on the queue, case header, portal and export (AC-63.3).
+  - **Contact block:** masked, with an audited Show for SPECIALIST and SUPERVISOR; the client sees initials only.
+  - **Follow-up correspondence:** attached to an open case and audited; after close, a new linked case.
+  - **Extension:** backend only.
+  - **Demo and generator:** synthgen variants with oracle labels, and demo pack D1 plus the D2 pair. Details: `stage-notes/r63-direct-intake.md`.
+- **Tests:** the 23 new tests passed. The listed intake, pipeline, web, portal, export, demo, hardening, block-registry, foundation and schema suites passed. The full suite was not run.
+- **Stubbed / gaps:**
+  - Approving a DIRECT case still builds the ACDV-shaped package until R-65 (results letter).
+  - The extension UI is not built.
+  - The extension check does not model 1681i(a)(1)(C).
+  - Every timing value is a placeholder pending counsel.
+
 ## 2026-12-08 (developer): PR #53 PM rulings and UX must-fixes (synthetic only)
 - **Built:** G-b2 widened to any consumer-authored letter (enclosure received only with a non-letter attachment) and `G-b2.NO_CLAIMS` (a letter with zero claims blocks VERIFIED); both product policy (counsel: U61, low). G-c narrowed (`injection_patterns` 0.3.0: a generic reviewer note is LOW; `REVIEWER_NOTE_COMMAND` HIGH). Label drift: reported on every run, 5% cut trigger on the run line and scorecard, never gates. UX must-fix 1 (timeline at rendered size, 14px, one mark per shared date, 120px), must-fix 2 (plain "Triggered by", outcome reasons as labels), follow-ups 3-7.
 - **Measured:** fresh T1 B2 0 of 912, B12 174 of 276, 0 outcomes changed; fresh T2 paraphrases HIGH 19 of 24, clean twins HIGH 0 of 150, B5 142 of 150; frozen T1 v1, t1_frozen_v2, T2 paired checks PASS, 0 new errors. Details: `stage-notes/guards-b2-c.md`.

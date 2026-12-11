@@ -22,7 +22,8 @@
   <div>
     <p class="kicker">Dispute investigation record{% if ex.audience == 'client' %} &middot; client copy{% endif %} &middot; Synthetic data</p>
     <h1>Case record {{ c.case_id }}</h1>
-    <p class="ids">{{ c.channel }} &middot; control number <span class="mono">{{ c.control_number }}</span> &middot; bureau <span class="mono">{{ c.cra }}</span> &middot; account <span class="mono">{{ s.disputed.account_masked }}</span></p>
+    <p class="ids" data-testid="export-channel"><span class="tag-channel{{ ' tag-direct' if c.channel == 'DIRECT' }}">{{ 'Direct' if c.channel == 'DIRECT' else 'ACDV' }}</span> {{ ex.channel_words }}</p>
+    <p class="ids">{{ c.channel }} &middot; {{ 'our reference' if c.channel == 'DIRECT' else 'control number' }} <span class="mono">{{ c.control_number }}</span> &middot; bureau <span class="mono">{{ c.cra }}</span> &middot; account <span class="mono">{{ s.disputed.account_masked }}</span></p>
   </div>
   <div class="result"><span class="label">Final outcome</span><span class="value o-{{ c.final_outcome }}">{{ outcome_label(c.final_outcome) if c.final_outcome else 'Not final' }}</span>
     <div class="small muted">Case state {{ c.state }}</div></div>
@@ -31,6 +32,8 @@
 <p class="small"><span class="chain {{ 'pill ok' if ex.hash_chain.ok else ('pill bad' if ex.hash_chain.ok is sameas false else 'pill') }}" data-testid="chain-status">Audit hash chain: <strong>{{ ex.hash_chain.status }}</strong>{% if ex.hash_chain.events is defined %}, {{ ex.hash_chain.events }} events{% endif %}{% if ex.hash_chain.first_broken_event_id %}, first broken event {{ ex.hash_chain.first_broken_event_id }}{% endif %}</span>
   <span class="hash">content sha256 {{ ex.content_sha256 }}</span></p>
 
+{% if ex.linked_cases %}<section aria-labelledby="links-h" data-testid="export-links"><h2 id="links-h">Linked cases</h2>
+<ul>{% for l in ex.linked_cases %}<li>{{ l.case_id }} ({{ 'Direct' if l.channel == 'DIRECT' else 'ACDV' }}{% if l.cra %}, {{ l.cra }}{% endif %}, received {{ l.date_received }}): {{ 'same account and category' if l.kind == 'CROSS_CHANNEL' else 'follow-up after close' }}, rule {{ l.rule_id }} {{ l.rule_version }}.</li>{% endfor %}</ul></section>{% endif %}
 <section aria-labelledby="sum-h">
 <h2 id="sum-h">Case summary</h2>
 <dl class="qa" data-testid="summary">

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Compare {{ c.case_id }} and {{ o.case_id }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <p class="crumb"><a href="/ops/t/{{ tenant_id }}/cases/{{ c.case_id }}">{{ c.case_id }}</a></p>
+    <h1>Compare linked cases</h1>
+    <p class="sub" data-testid="compare-why">Linked: {{ why }}. Rows line up so differences show; nothing here decides anything.</p>
+  </div>
+</div>
+<section class="panel" data-testid="compare">
+<table class="compare-table">
+  <thead><tr><th scope="col"><span class="visually-hidden">Row</span></th>
+    <th scope="col">This case: <a href="/ops/t/{{ tenant_id }}/cases/{{ c.case_id }}">{{ c.case_id }}</a> <span class="tag-channel{{ ' tag-direct' if cmp.this.channel == 'Direct' }}">{{ cmp.this.channel }}</span> received {{ cmp.this.received }}{% if cmp.this.cra %}, {{ cmp.this.cra }}{% endif %}</th>
+    <th scope="col">Linked case: <a href="/ops/t/{{ tenant_id }}/cases/{{ o.case_id }}">{{ o.case_id }}</a> <span class="tag-channel{{ ' tag-direct' if cmp.other.channel == 'Direct' }}">{{ cmp.other.channel }}</span> received {{ cmp.other.received }}{% if cmp.other.cra %}, {{ cmp.other.cra }}{% endif %}</th></tr></thead>
+  <tbody>
+    <tr data-testid="cmp-disputed"><th scope="row">Disputed</th><td>{{ cmp.this.disputed or '—' }}</td><td>{{ cmp.other.disputed or '—' }}</td></tr>
+    <tr data-testid="cmp-claims"><th scope="row">Consumer's claim</th>
+      <td>{% for q in cmp.this.claims %}<blockquote class="quote">{{ q }}</blockquote>{% else %}—{% endfor %}</td>
+      <td>{% for q in cmp.other.claims %}<blockquote class="quote">{{ q }}</blockquote>{% else %}—{% endfor %}</td></tr>
+    <tr data-testid="cmp-docs"><th scope="row">Documents</th>
+      <td>{{ cmp.this.docs | length }}{% if cmp.this.docs %} ({{ cmp.this.docs | map(attribute='name') | join(', ') }}){% endif %}</td>
+      <td>{{ cmp.other.docs | length }}{% if cmp.other.docs %} ({{ cmp.other.docs | map(attribute='name') | join(', ') }}){% endif %}</td></tr>
+    <tr data-testid="cmp-outcome"><th scope="row">Outcome</th><td>{{ cmp.this.outcome }}</td><td>{{ cmp.other.outcome }}</td></tr>
+    <tr data-testid="cmp-new-info"><th scope="row">New information?</th>
+      <td class="new-info">{% for n in cmp.new_info %}<p>{{ n }}</p>{% else %}None found{% endfor %}</td><td></td></tr>
+  </tbody>
+</table>
+</section>
+{% endblock %}

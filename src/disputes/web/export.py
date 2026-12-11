@@ -24,6 +24,7 @@ from datetime import datetime, timezone
 from disputes import reference
 from disputes.audit.chain import canonical, sha256_hex
 from disputes.audit.verify import verify_case
+from disputes import direct_cases as dc
 from disputes.db import repo
 from disputes.domain import ArtifactKind, to_jsonable
 from disputes.package import model as pm
@@ -203,6 +204,46 @@ def anchor_status(events: list[dict]) -> dict:
             "covers_case": int(a.get("global_head_event_id") or 0) >= last > 0, "detail": "reported, not re-verified"}
 
 
+def _channel_words(conn, case: dict, b) -> str:
+    from disputes.web import direct_view as dv
+    if case.get("channel") != "DIRECT":
+        return f"Bureau request (ACDV) from {case.get('cra') or '—'}, received {dv.day(case.get('date_received'), True)}"
+    rule = dv.due_rule(conn, case, b.get(ArtifactKind.INTAKE) or {})
+    return (f"Direct dispute (Reg V 1022.43), received by {dv.route_words(case.get('intake_route'))} on "
+            f"{dv.day(case.get('date_received'), True)}; due {dv.day(case.get('response_due_date'), True)}"
+            + (f" ({rule['words']}, table {rule.get('table')} {rule.get('version')})" if rule else ""))
+
+
+def _linked(conn, case: dict) -> list[dict]:
+    return [{"case_id": lk["other_case_id"], "kind": lk["kind"], "channel": lk["other"]["channel"],
+             "cra": lk["other"].get("cra"), "date_received": lk["other"].get("date_received"),
+             "rule_id": lk["rule_id"], "rule_version": lk["rule_version"], "basis": lk["basis"]}
+            for lk in dc.links_for(conn, tenant_id=case["tenant_id"], case_id=case["case_id"])]
+
+
+def _withhold_contact(out, contact: dict | None):
+    """Client copy (PM ruling 2026-12-08 (1)): the consumer's contact block becomes initials; street, zip and phone
+    are withheld wherever they appear (letter text included)."""
+    from disputes.web import direct_view as dv
+    vals = [str(v) for k, v in (contact or {}).items() if k in ("street", "zip", "phone") and v and len(str(v)) >= 3]
+
+    def scrub(o):
+        if isinstance(o, str):
+            for v in sorted(vals, key=len, reverse=True):
+                o = o.replace(v, "[withheld in client copy]")
+            return o
+        if isinstance(o, dict):
+            return {k: scrub(v) for k, v in o.items()}
+        if isinstance(o, list):
+            return [scrub(v) for v in o]
+        return o
+    out = scrub(out)
+    d = out.get("dispute_as_received")
+    if isinstance(d, dict) and d.get("consumer_contact"):
+        d["consumer_contact"] = {"initials": dv.client_initials(contact)}
+    return out
+
+
 def build_export(conn, *, tenant_id: str, case_id: str, masked: bool = False) -> dict:
     t0 = time.perf_counter()
     b = cd.load_bundle(conn, tenant_id=tenant_id, case_id=case_id)
@@ -223,7 +264,14 @@ def build_export(conn, *, tenant_id: str, case_id: str, masked: bool = False) ->
                                           "internal_target_date", "clock_state", "state", "categories",
                                           "escalation_reasons", "proposed_outcome", "final_outcome",
                                           "suspicion_level", "priority", "repeat_of_case_id", "raw_payload_sha256",
-                                          "created_at", "updated_at")},
+                                          "created_at", "updated_at", "intake_route")},
+        # R-63 AC-63.3 / UX-63.1 channel in words; R-66 item 3 linked cases (both directions); ruling (2) letters
+        "channel_words": _channel_words(conn, case, b),
+        "linked_cases": _linked(conn, case),
+        "correspondence": [{k: c.get(k) for k in ("corr_id", "letter_reference", "intake_route", "date_received",
+                                                  "raw_payload_sha256", "portal_text", "attachments", "opened_by",
+                                                  "opened_at")}
+                           for c in dc.correspondence_for(conn, tenant_id=tenant_id, case_id=case_id)],
         "dispute_as_received": dispute,
         "deadline": {"date_received": case.get("date_received"), "internal_target_date":
                      case.get("internal_target_date"), "response_due_date": case.get("response_due_date"),
@@ -268,6 +316,7 @@ def build_export(conn, *, tenant_id: str, case_id: str, masked: bool = False) ->
     out["summary"] = pm.export_summary(out)
     if masked:
         out = _client_view(out)
+        out = _withhold_contact(out, dispute.get("consumer_contact"))
         names = [n for n in (dispute.get("consumer_name"),) if n]
         names += [p for n in names for p in n.split() if len(p) > 2]
         out = _mask(out, tuple(names))

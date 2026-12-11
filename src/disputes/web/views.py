@@ -257,8 +257,10 @@ def timeline(conn, case: dict, *, client_view: bool = False) -> list[dict]:
         if client_view and e["event_type"] != "STATE_CHANGED":
             continue
         out.append({"event_id": e["event_id"], "at": e["occurred_at"], "type": e["event_type"],
-                    "type_label": EVENT_LABELS.get(e["event_type"],
-                                                   e["event_type"].replace("_", " ").lower().capitalize()),
+                    "type_label": ("Consumer contact shown" if e["event_type"] == "CASE_FIELD_REVEALED"
+                                   and p.get("field") == "consumer_contact" else
+                                   EVENT_LABELS.get(e["event_type"],
+                                                    e["event_type"].replace("_", " ").lower().capitalize())),
                     "actor": None if client_view else e["actor_id"],
                     "actor_role": e["actor_role"] if not client_view else (
                         "Our analyst team" if e["actor_type"] == "HUMAN" else "Platform"),

@@ -20,6 +20,9 @@ class Config:
     max_attachments_per_case: int = 10
     # R-04 repeats
     repeat_window_days: int = 90
+    # R-66 item 3 / AC-63.2: an ACDV and a DIRECT dispute on the same account and category received within this many
+    # days of each other (either order) are linked as cross-channel duplicates. PM spec value; not a regulatory figure.
+    cross_channel_window_days: int = 90
     # R-05 clock
     internal_target_business_days_before_due: int = 3
     at_risk_business_days_before_target: int = 2

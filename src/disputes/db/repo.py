@@ -27,7 +27,7 @@ CASE_COLUMNS = (
     "date_received", "response_due_date", "internal_target_date", "clock_state", "state",
     "categories", "escalation_reasons", "proposed_outcome", "final_outcome", "suspicion_level",
     "priority", "repeat_of_case_id", "assigned_to", "raw_payload_sha256", "synthetic", "version",
-    "created_at", "updated_at",
+    "created_at", "updated_at", "intake_route",
 )
 _UPDATABLE = {"clock_state", "categories", "escalation_reasons", "proposed_outcome", "final_outcome",
               "suspicion_level", "priority", "repeat_of_case_id", "assigned_to", "internal_target_date",
@@ -59,7 +59,7 @@ def find_case_by_control_number(conn, *, tenant_id: str, control_number: str) ->
 def prior_cases_for_account(conn, *, tenant_id: str, account_number: str) -> list[dict]:
     """For R-04 repeat detection: earlier cases on the same account, newest first."""
     return conn.execute(
-        "SELECT case_id, categories, date_received, state, proposed_outcome, final_outcome "
+        "SELECT case_id, categories, date_received, state, proposed_outcome, final_outcome, channel, cra "
         "FROM cases WHERE tenant_id = %s AND account_number = %s ORDER BY date_received DESC NULLS LAST",
         (tenant_id, account_number)).fetchall()
 

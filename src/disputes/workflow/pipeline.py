@@ -58,6 +58,7 @@ from disputes.domain import (
     to_jsonable,
 )
 from disputes.workflow import state_machine
+from disputes_core.contracts import CHANNEL_ACDV, CHANNEL_DIRECT, INTAKE_ROUTES
 
 log = logging.getLogger(__name__)
 
@@ -294,7 +295,12 @@ def _create_case_or_duplicate(run: _Run) -> PipelineResult | None:
                             case_id=None)
                         return PipelineResult(case_id=None, state="DUPLICATE_IGNORED",
                                               duplicate_of=orig["case_id"])
-                _insert_case(run, control)
+                if getattr(d, "channel", None) == CHANNEL_DIRECT and getattr(d, "follow_up_to", None):
+                    res = _follow_up(run, control)
+                    if res is not None:
+                        return res
+                else:
+                    _insert_case(run, control)
                 return None
         except psycopg.errors.UniqueViolation:
             run.case_id = None      # a concurrent intake took the control number: retry as a duplicate
@@ -302,7 +308,31 @@ def _create_case_or_duplicate(run: _Run) -> PipelineResult | None:
     raise RuntimeError("could not create case or record duplicate")
 
 
-def _insert_case(run: _Run, control: str | None) -> None:
+def _follow_up(run: _Run, control: str | None) -> PipelineResult | None:
+    """PM ruling 2026-12-08 (2): a DIRECT letter quoting our reference of an earlier DIRECT case on the same account.
+    Earlier case open -> attached to it as correspondence (audited), no new case. Earlier case closed -> a new case
+    linked FOLLOW_UP_AFTER_CLOSE. A quoted reference that does not qualify opens an ordinary case and the reason is
+    recorded on CASE_CREATED. Runs inside the caller's transaction."""
+    from disputes import direct_cases as dc
+    d = run.dispute
+    target, why = dc.find_follow_up_target(run.conn, tenant_id=run.tenant_id, dispute=d)
+    if target is not None and target["state"] not in dc.CLOSED_STATES:
+        row = dc.attach_correspondence(run.conn, tenant_id=run.tenant_id, case=target, dispute=d)
+        return PipelineResult(case_id=target["case_id"],
+                              state="CORRESPONDENCE_ATTACHED" if row is not None else "DUPLICATE_IGNORED",
+                              duplicate_of=None if row is not None else target["case_id"])
+    follow = {"quoted_reference": d.follow_up_to, "earlier_case_id": target["case_id"] if target else None,
+              "matched": target is not None, "why_not": why}
+    _insert_case(run, control, follow_up=follow)
+    if target is not None:
+        dc.link(run.conn, tenant_id=run.tenant_id, case_id=run.case_id, linked_case_id=target["case_id"],
+                kind="FOLLOW_UP_AFTER_CLOSE", rule_id=dc.FOLLOW_RULE_ID,
+                basis={"quoted_reference": d.follow_up_to, "earlier_state": target["state"],
+                       "account_last4": (target.get("account_number") or "")[-4:]})
+    return None
+
+
+def _insert_case(run: _Run, control: str | None, follow_up: dict | None = None) -> None:
     d, conn = run.dispute, run.conn
     day = run.now.astimezone(timezone.utc).date()
     run.case_id = repo.next_case_id(conn, tenant_id=run.tenant_id, day=day)
@@ -311,7 +341,8 @@ def _insert_case(run: _Run, control: str | None) -> None:
         "case_id": run.case_id, "channel": d.channel or "ACDV", "control_number": control, "cra": _strip(d.cra),
         "account_number": acct, "account_last4": acct[-4:] if acct else None,
         "date_received": _parse_date(d.date_received), "response_due_date": _parse_date(d.response_due_date),
-        "state": S.RECEIVED.value, "raw_payload_sha256": d.raw_payload_sha256, "synthetic": bool(d.synthetic)})
+        "state": S.RECEIVED.value, "raw_payload_sha256": d.raw_payload_sha256, "synthetic": bool(d.synthetic),
+        "intake_route": route if (route := getattr(d, "intake_route", None)) in INTAKE_ROUTES else None})
     art = run.artifact(ArtifactKind.DISPUTE, replace(d, identity_digest=()) if getattr(d, "identity_digest", ()) else d)
     # R-62: the identity digests are used once for the red-flag step and never stored (ADR-009).
     seen: set[str] = set()
@@ -330,7 +361,9 @@ def _insert_case(run: _Run, control: str | None) -> None:
     run.event("CASE_CREATED", {
         "channel": d.channel, "control_number": control, "raw_payload_sha256": d.raw_payload_sha256,
         "source_schema_version": d.source_schema_version, "synthetic": d.synthetic, "artifact": art,
-        "attachments": stored, "pipeline_version": PIPELINE_VERSION})
+        "attachments": stored, "pipeline_version": PIPELINE_VERSION,
+        **({"intake_route": getattr(d, "intake_route", None)} if d.channel == CHANNEL_DIRECT else {}),
+        **({"follow_up": follow_up} if follow_up else {})})
 
 
 # --------------------------------------------------------------------------- steps 1b-6
@@ -343,6 +376,16 @@ def _run_steps(run: _Run) -> None:
     v_esc, v_errors = list(v_esc or ()), list(v_errors or ())
     due = _parse_date(d.response_due_date)
     received = _parse_date(d.date_received)
+    due_rule = None
+    if d.channel == CHANNEL_DIRECT:         # R-63 / AC-63.1: due date from the versioned deadline table only
+        due = None
+        if received is not None:
+            from disputes.intake import direct as dd
+            try:
+                due, due_rule = dd.due_date(received)
+            except Exception as exc:        # malformed or missing table: escalate, never guess a due date
+                v_esc.append(E.INTAKE_INVALID)
+                v_errors.append(f"direct due date: deadline table unusable ({type(exc).__name__})")
     if E.INTAKE_INVALID not in v_esc and (due is None or received is None):
         v_esc.append(E.INTAKE_INVALID)      # defence in depth: the clock needs both dates
         v_errors.append("pipeline: date_received/response_due_date missing or not ISO 8601")
@@ -357,7 +400,7 @@ def _run_steps(run: _Run) -> None:
     suspicion = deps.detect_suspicious(d, findings)
     run.attachment_findings = findings
     intake = IntakeResult(valid=E.INTAKE_INVALID not in intake_esc, escalations=tuple(dict.fromkeys(intake_esc)),
-                          clock=clock, attachment_findings=findings, errors=tuple(v_errors))
+                          clock=clock, attachment_findings=findings, errors=tuple(v_errors), due_date_rule=due_rule)
     run.add_reasons(intake.escalations, "intake")
     with run.conn.transaction():
         a_int = run.artifact(ArtifactKind.INTAKE, intake)
@@ -368,7 +411,8 @@ def _run_steps(run: _Run) -> None:
                        response_due_date=clock.due_date)
         run.fields(**upd)
         run.event("INTAKE_VALIDATED", {
-            "rule_ids": ["R-02", "R-03", "R-05", "R-33"], "valid": intake.valid,
+            "rule_ids": ["R-02", "R-03", "R-05", "R-33"] + (["R-63.DUE_DATE"] if due_rule else []), "valid": intake.valid,
+            **({"due_date_rule": due_rule} if due_rule else {}),
             "escalations": intake.escalations, "errors": intake.errors, "too_many_attachments": too_many,
             "attachment_findings": findings, "clock": clock, "artifact": a_int})
         run.event("SUSPICION_CHECKED", {"rule_id": "R-14", "level": suspicion.level,
@@ -408,6 +452,7 @@ def _run_steps(run: _Run) -> None:
                                                   "ACCOUNT_STATUS, BALANCE: investigated in one case (R-07 v2)"})
         run.move(S.CLASSIFIED, reason=str(classification.route))
     _link_repeat(run, received, classification)
+    _link_cross_channel(run, received, classification)
     _block_step(run)
 
     run.add_reasons(classification.escalations, "classify")
@@ -908,6 +953,40 @@ def _link_repeat(run: _Run, received: date | None, classification) -> None:
                                     "prior_proposed_outcome": hit.get("proposed_outcome"),
                                     "prior_final_outcome": hit.get("final_outcome"),
                                     "window_days": run.cfg.repeat_window_days, "artifact": a})
+
+
+def _link_cross_channel(run: _Run, received: date | None, classification) -> None:
+    """R-66 item 3 / AC-63.2: link an ACDV and a DIRECT dispute on the same account and category received within
+    cfg.cross_channel_window_days of each other (either order). Links only; R-64 reads the link later."""
+    from disputes import direct_cases as dc
+    acct = _strip(run.dispute.account_number)
+    if run.dispute.channel not in (CHANNEL_ACDV, CHANNEL_DIRECT) or not acct or received is None:
+        return
+    window = run.cfg.cross_channel_window_days
+    with run.conn.transaction():
+        prior = [p for p in repo.prior_cases_for_account(run.conn, tenant_id=run.tenant_id, account_number=acct)
+                 if p["case_id"] != run.case_id]
+        hits = dc.cross_channel_matches(channel=run.dispute.channel, received=received,
+                                        categories={str(c) for c in classification.categories},
+                                        prior_cases=prior, window_days=window)
+        action = "Look for the same dispute through the other channel (direct or bureau)"
+        if not hits:
+            run.log_step("PRIOR_DISPUTES", "PLATFORM", action, "NOT_FOUND",
+                         detail=f"no {'bureau' if run.dispute.channel == CHANNEL_DIRECT else 'direct'} dispute of "
+                                f"the same type on this account within {window} days")
+            return
+        words = []
+        for h in hits:
+            pc = h["case"]
+            dc.link(run.conn, tenant_id=run.tenant_id, case_id=run.case_id, linked_case_id=pc["case_id"],
+                    kind="CROSS_CHANNEL", rule_id=dc.CROSS_RULE_ID,
+                    basis={"account_last4": acct[-4:], "shared_categories": h["shared"],
+                           "days_apart": h["days_apart"], "window_days": window,
+                           "this_channel": run.dispute.channel, "other_channel": pc.get("channel")})
+            words.append(f"{pc['case_id']} ({pc.get('channel')}{', ' + pc['cra'] if pc.get('cra') else ''}, "
+                         f"{h['days_apart']} days apart)")
+        run.log_step("PRIOR_DISPUTES", "PLATFORM", action, "FOUND",
+                     detail=f"{len(hits)} linked case{'s' if len(hits) != 1 else ''}: " + "; ".join(words))
 
 
 def _finish(run: _Run, outcome: Outcome | None = None) -> None:

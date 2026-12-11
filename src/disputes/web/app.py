@@ -593,6 +593,10 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
                 states = (views.OPEN_STATES if state == "OPEN" else None if state == "ALL"
                           else [state] if state in views.STATE_LABELS else views.OPEN_STATES)
                 rows = repo.list_cases(conn, tenant_id=tenant_id, states=states, flag=flag or None)
+            direct_n = sum(1 for r in repo.list_cases(conn, tenant_id=tenant_id, states=views.OPEN_STATES)
+                           if r["channel"] == "DIRECT")                                   # UX-63.1 queue tab
+            if view == "direct":
+                rows = [r for r in rows if r["channel"] == "DIRECT"]
             # R-57: re-reporting alerts are queue rows for SUPERVISOR/ADMIN, after ID fraud and BREACHED.
             sees_alerts = ctx.principal.role.value in ("SUPERVISOR", "ADMIN")
             alerts = views.alert_rows(conn, tenant_id=tenant_id) if sees_alerts else []
@@ -613,6 +617,7 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
                                            "blocks_link": ctx.principal.role.value in ("SUPERVISOR", "ADMIN", "AUDITOR"),
                                            "blocks_n": len(blocks.listing(conn, tenant_id=tenant_id)),
                                            "rows": rows, "state": state, "flag": flag, "view": view,
+                                           "direct_n": direct_n,
                                            "alerts": alerts, "alert_at": alert_at, "sees_alerts": sees_alerts,
                                            "alerts_n": len(views.alert_rows(conn, tenant_id=tenant_id)) if sees_alerts else 0,
                                            "corrections_n": len(unconfirmed),
@@ -622,9 +627,14 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
     def case_page(conn, ctx: Ctx, tenant_id: str, case_id: str, *, error: str | None = None,
                   error_field: str | None = None, status: int = 200, notice: str | None = None,
                   mform: dict | None = None, mform_error: str | None = None, revealed: bool = False,
-                  open_manual: bool = False, mform_for: str | None = None) -> Page:
+                  open_manual: bool = False, mform_for: str | None = None, revealed_contact: bool = False,
+                  open_corr: int | None = None) -> Page:
+        from disputes.web import direct_view as dv
         b = cd.load_bundle(conn, tenant_id=tenant_id, case_id=case_id)
         vm = views.case_view(conn, b, role=ctx.principal.role, cfg=ctx.cfg)
+        vm.update(direct=dv.direct_header(conn, b, ctx.principal.role, revealed_contact),   # R-63 / UX-63.2
+                  links=dv.link_banners(conn, b.case),                                      # R-66 item 3 / UX-66.3a
+                  letters=dv.correspondence_panel(conn, b.case, open_corr))                 # ruling (2) / UX-66.5
         tname = conn.execute("SELECT display_name FROM tenants WHERE tenant_id = %s", (tenant_id,)).fetchone()
         return Page("ops_case.html", {**vm, "tenant_id": tenant_id, "tenant_name": tname["display_name"],
                                       "error": error, "error_field": error_field, "notice": notice,
@@ -649,6 +659,24 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
                                               "what": views.change_lines(r["changes"]),
                                               "rating_note": views.RATING_NOTE,
                                               "status": co.STATE_LABELS[r["state"]]})
+        return await handle(request, work)
+
+    @app.get("/ops/t/{tenant_id}/cases/{case_id}/compare/{other_id}", response_class=HTMLResponse)
+    async def ops_compare(request: Request, tenant_id: str, case_id: str, other_id: str):
+        """R-66 item 3 / UX-66.3b: two linked cases side by side. Only cases linked to each other."""
+        def work(conn, ctx):
+            from disputes import direct_cases as dc
+            from disputes.web import direct_view as dv
+            staff(ctx)
+            require_tenant(conn, ctx, request, tenant_id)
+            c = repo.get_case(conn, tenant_id=tenant_id, case_id=case_id)
+            lk = dc.link_between(conn, tenant_id=tenant_id, case_id=case_id, other_case_id=other_id)
+            if lk is None:
+                raise HttpError(404, "These cases are not linked.")
+            o = repo.get_case(conn, tenant_id=tenant_id, case_id=other_id)
+            return Page("ops_compare.html", {"tenant_id": tenant_id, "c": c, "o": o, "cmp": dv.compare(conn, c, o),
+                                             "why": next(b["why"] for b in dv.link_banners(conn, c)
+                                                         if b["case_id"] == other_id)})
         return await handle(request, work)
 
     @app.get("/ops/t/{tenant_id}/cases/{case_id}", response_class=HTMLResponse)
@@ -704,6 +732,26 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
                                      actor_type=ActorType.HUMAN, actor_id=actor.user_id,
                                      actor_role=ctx.principal.role.value, payload={"field": "account_number"})
                     return case_page(conn, ctx, tenant_id, case_id, revealed=True)
+                elif action == "reveal_contact":        # PM ruling 2026-12-08 (1): UXF-4 audited Show of the contact block
+                    from disputes.web import direct_view as dv
+                    if ctx.principal.role not in dv.CONTACT_REVEAL_ROLES:
+                        access_denied(conn, ctx, request, tenant_id=tenant_id, case_id=case_id)
+                        raise HttpError(403, "You can't show the consumer's contact details.")
+                    if repo.get_case(conn, tenant_id=tenant_id, case_id=case_id)["channel"] != "DIRECT":
+                        raise HttpError(404, "This case has no consumer contact block.")
+                    with conn.transaction():
+                        append_event(conn, tenant_id=tenant_id, case_id=case_id, event_type="CASE_FIELD_REVEALED",
+                                     actor_type=ActorType.HUMAN, actor_id=actor.user_id,
+                                     actor_role=ctx.principal.role.value, payload={"field": "consumer_contact"})
+                    return case_page(conn, ctx, tenant_id, case_id, revealed_contact=True)
+                elif action == "open_correspondence":   # ruling (2): first opening by a reviewer is audited
+                    from disputes import direct_cases as dc
+                    cid = _int(form.get("corr_id"))
+                    row = dc.open_correspondence(conn, tenant_id=tenant_id, case_id=case_id, corr_id=cid or 0,
+                                                 actor_id=actor.user_id, role=ctx.principal.role)
+                    if row is None:
+                        raise HttpError(404, "No such correspondence on this case.")
+                    return case_page(conn, ctx, tenant_id, case_id, open_corr=cid)
                 elif action in ("alert_ack", "alert_raise"):     # R-57 supervisor actions; neither closes the alert
                     from disputes import cycle
                     aid = _int(form.get("alert_id"))
@@ -1153,7 +1201,8 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
         return s
 
     @app.get("/client", response_class=HTMLResponse)
-    async def client_home(request: Request, period: str = "", corr: str = "", blocks: str = "active"):
+    async def client_home(request: Request, period: str = "", corr: str = "", blocks: str = "active",
+                          channel: str = ""):
         def work(conn, ctx):
             from disputes import blocks as bl, corrections as co, cycle
             t = client_only(ctx)
@@ -1163,7 +1212,9 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
             return Page("client_dashboard.html", {"tenant_name": tname["display_name"],
                                                   "dash": portal.dashboard(conn, tenant_id=t, period=key),
                                                   "cases": portal.case_list(conn, tenant_id=t, period=key,
-                                                                            corr=corr or None),
+                                                                            corr=corr or None,
+                                                                            channel="DIRECT" if channel == "DIRECT" else None),
+                                                  "direct_only": channel == "DIRECT",
                                                   "corr": co.client_summary(conn, tenant_id=t, today=views.local_today()),
                                                   "corr_filter": corr if corr in ("waiting", "older") else None,
                                                   "needs_action": portal.needs_action(conn, tenant_id=t),

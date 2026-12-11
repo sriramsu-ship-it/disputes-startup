@@ -1,0 +1,14 @@
+{
+  "table_id": "direct_dispute_deadlines",
+  "table_version": "0.1.0",
+  "verified": false,
+  "source": "PLACEHOLDER written by the developer on 2026-12-08 from roadmap-2026-12 §4c R-63 item 2 (placeholder 30 days) and R-64 item 3 (5 business days). Statutory text read 2026-12-08: 12 CFR 1022.43(e)(3) 'before the expiration of the period under section 611(a)(1) of the FCRA' (https://www.ecfr.gov/current/title-12/chapter-X/part-1022/subpart-E/section-1022.43, eCFR up to date as of 2026-10-23); 15 USC 1681i(a)(1)(A) '30-day period beginning on the date on which the agency receives the notice', (a)(1)(B) 'not more than 15 additional days if ... receives information from the consumer during that 30-day period that is relevant', (a)(1)(C) extension does not apply when the information is found inaccurate or incomplete or cannot be verified (https://www.law.cornell.edu/uscode/text/15/1681i). NOT reviewed by counsel: the day-count convention, whether the extension applies to direct disputes, and weekend/holiday handling are counsel items.",
+  "source_note": "R-63: a DIRECT dispute's due date = date received + offset, where offset follows `day_count`: DAY_ONE_IS_RECEIPT means the received date is day 1 of the period, so the period ends on received + (period_days - 1); DAY_AFTER_RECEIPT means received + period_days. The placeholder uses DAY_ONE_IS_RECEIPT because the statute says the period 'begins on the date' of receipt and the earlier date is the fail-safe reading; the PM spec and UX example used received + 30 (PM question, counsel). Calendar days; a due date on a weekend or holiday is not moved (same as R-05, U36). The extension is recorded only by a person (R-63 item 2) and adds extension_days to the current due date. frivolous_notice_business_days is for R-64 (not used yet).",
+  "entries": [
+    {"key": "period_days", "value": 30, "unit": "calendar_days", "basis": "15 USC 1681i(a)(1)(A) via 12 CFR 1022.43(e)(3)"},
+    {"key": "day_count", "value": "DAY_ONE_IS_RECEIPT", "unit": "convention", "basis": "1681i(a)(1)(A) 'beginning on the date on which ... receives the notice'; counsel to confirm"},
+    {"key": "extension_days", "value": 15, "unit": "calendar_days", "basis": "15 USC 1681i(a)(1)(B); whether it applies to 1022.43 direct disputes is a counsel item"},
+    {"key": "extension_requires_info_within_period", "value": true, "unit": "flag", "basis": "1681i(a)(1)(B) 'during that 30-day period'"},
+    {"key": "frivolous_notice_business_days", "value": 5, "unit": "business_days", "basis": "12 CFR 1022.43(f)(2); R-64, not used by R-63"}
+  ]
+}

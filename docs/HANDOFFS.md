@@ -250,3 +250,15 @@ Format:
 - **RESOLVED 2026-12-08 (PM rulings on PR #53, recorded in `stage-notes/guards-b2-c.md` "PM ruling 2026-12-08"):** (1) G-b2 blocks VERIFIED only, but applies to any consumer-authored letter; an enclosure counts as received only when a non-letter attachment is present; new `G-b2.NO_CLAIMS` (a letter with zero claims blocks VERIFIED). (2) Both are product policy, not a legal requirement; counsel view is U61 (low priority). (3) G-c narrowed: a generic reviewer note is LOW; HIGH only with an AI/system address or an override command. (4) Label drift never gates; it is reported on every run, and above 5% of a frozen set the report says that is the trigger to cut the next version. UX must-fixes 1-2 and follow-ups 3-7 from `/mnt/project-files/ux/pr53-followups-review.md` built; screens `/mnt/project-files/dev/r60-r61/followup2/` 01-08.
 - Status: RESOLVED (PM questions 1-4). UX re-check of the follow-up2 screens is the only open item.
 
+
+## 2026-12-11 | developer -> product-manager | R-63 direct-dispute intake + R-66 item 3 cross-channel match built (synthetic only)
+- Produced: `docs/engineering/stage-notes/r63-direct-intake.md`; migration `src/disputes/db/migrations/0090_direct_disputes.sql`; `src/disputes/direct_cases.py`, `src/disputes/intake/direct.py`, `src/disputes/web/direct_view.py`, `src/disputes/demo/direct.py`, `src/synthgen/direct.py`, `src/data/fixtures/direct_v1/`; tests `src/tests/test_r63_direct.py`, `src/tests/test_r63_web.py`; primer verification rows 2026-12-11.
+- Need back (PM questions):
+  1. Day count: the placeholder treats the received date as day 1 (2 Dec -> due 31 Dec); the UX example used received + 30. Keep the fail-safe earlier date until counsel rules?
+  2. "Closed" for ruling (2): we use APPROVED, SUBMITTED_STUB or OUT_OF_SCOPE until R-65's results letter exists. Right?
+  3. Follow-up matching: on the quoted "Our reference" + same account only (category is unknown before classification). Acceptable, or should an unquoted letter on the same account and category also attach to an open DIRECT case?
+  4. Contact-block reveal: ruling (1) names SPECIALIST/SUPERVISOR; AUDITOR and ADMIN see the masked block with no Show. Confirm.
+  5. A cross-channel pair with the ACDV first is also an R-04 repeat (queue shows "Repeat" and the link banner). Keep both, or let the cross-channel link replace the repeat flag?
+  6. Approving a DIRECT case still yields the ACDV-shaped package until R-65. Block approval of DIRECT cases until R-65 ships?
+- Counsel flags (Sriram): direct-dispute day count, weekend/holiday handling, whether the 1681i(a)(1)(B) 15-day extension and its (C) carve-out apply to 1022.43 disputes (U-new; table `direct_dispute_deadlines` 0.1.0 verified=false).
+- Open questions: as above. Extension UI (UX-66.6) not built; backend tested.
