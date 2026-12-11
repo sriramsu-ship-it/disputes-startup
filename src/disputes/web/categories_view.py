@@ -49,6 +49,18 @@ RULE_WORDS = {
     "R-10.EVIDENCE_CONFLICT.NOTE": "a hardship, deferral or forbearance note covers a disputed month",
     "R-08.MONTHS_UNDETERMINED": "the disputed months are unclear",
 }
+
+
+# R-54.NOTHING_FOUND (rules 2.1.0, PM ruling 2026-12-11): one rule ID per evidence-critical step, in plain words.
+def _nothing_found_words() -> dict[str, str]:
+    from disputes.investigation.log import PLAIN_LABELS
+    from disputes.rules.outcome import NOTHING_FOUND_RULE_ID
+    return {f"{NOTHING_FOUND_RULE_ID}.{t}": f"nothing was found for a required check: {w.lower()}"
+            for t, w in PLAIN_LABELS.items()}
+
+
+RULE_WORDS.update(_nothing_found_words())
+
 _BAL_UNAVAILABLE = ("R-61.EVIDENCE_MISSING", "R-61.NO_AGREED_BALANCE", "R-61.LEDGER_INCOMPLETE",
                     "R-61.LEDGER_MALFORMED")
 

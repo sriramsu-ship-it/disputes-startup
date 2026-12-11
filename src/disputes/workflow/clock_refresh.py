@@ -34,7 +34,7 @@ from disputes.workflow import state_machine
 
 log = logging.getLogger(__name__)
 ACTOR = "system:clock-refresh"
-CLOSED_STATES = (S.SUBMITTED_STUB.value, S.OUT_OF_SCOPE.value)
+CLOSED_STATES = (S.SUBMITTED_STUB.value, S.OUT_OF_SCOPE.value, S.ATTACHED.value)   # ATTACHED: no SLA (PM 2026-12-11)
 _ADVISORY_KEY = 7_051_005   # arbitrary constant: "R-05"
 BREACHED_PRIORITY = 50      # ID_FRAUD_SUSPECTED uses 100 (pipeline.FRAUD_PRIORITY)
 

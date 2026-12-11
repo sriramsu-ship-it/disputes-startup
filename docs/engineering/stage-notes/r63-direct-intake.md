@@ -59,6 +59,27 @@ UX review fixes (`/mnt/project-files/ux/pr56-direct-intake-review.md`):
 
 Screenshots: `/mnt/project-files/dev/r63/fixes/` (1366x768 viewport).
 
+## PM ruling 2026-12-11 (attach closes the follow-up) and UX re-check follow-ups F1-F6
+- **ATTACHED (PM ruling 2026-12-11):** a confirmed attach closes the follow-up case in the new terminal state
+  `ATTACHED`, linked to the case it joined. Migration `0091_attached_state.sql` adds `cases.attached_to_case_id`
+  with a CHECK that it is set exactly when the state is ATTACHED (and never to itself). `state_machine`: ATTACHED is
+  reachable from DRAFT_READY, ESCALATED, IN_REVIEW and AWAITING_SECOND_APPROVAL, only by a person, only with the joined
+  case, and nothing leaves it, so a reopened joined case never reopens the attached one. `direct_cases.confirm_attach`
+  does the correspondence copy, ATTACH_CONFIRMED on both chains and the STATE_CHANGED (reason `R-63.ATTACHED`,
+  `attached_to_case_id` in the payload) in one transaction. ATTACHED is in the closed-state lists of direct_cases,
+  handoff and clock_refresh (no SLA refresh or breach). **Portal:** the pair counts as one dispute: the dashboard and
+  the case list exclude ATTACHED (counts still reconcile); the attached case's own page says it joined the other and
+  shows no deadline ruler. Ops: the attached case shows "Closed as attached to ..." and no deadline ruler.
+- **UX F1-F6** (`/mnt/project-files/ux/pr56-direct-intake-review.md`, re-check list): F1 due-date copy "Due 9 Jan 2027
+  (placeholder: 30 days counting the received date as day 1, not verified)"; F2 portal "Due date" and "Our target"
+  headers (case list and needs-action table); F3 "Blocked until the results letter is built." (no "Blocked:" prefix when
+  it is the only blocker); F4 "Attach to <case>" secondary button, banner says what happens to both cases; F5 queue
+  chips and the reason filter use plain labels ("Document can't be read", "Disputed months unclear", others from
+  REASON_LABELS), raw code kept as the chip title; F6 rows that span both compare columns get a tinted full-width cell.
+- Tests: `test_r63_direct.py` (attach closes as ATTACHED; terminal and survives the joined case moving; DB CHECK;
+  portal counts once and no SLA), `test_r63_web.py` (banner, button, closed note, no ruler, F2/F3/F5/F4/F6). Screens:
+  `/mnt/project-files/dev/r63/followup/` (a1-a3 ATTACHED, f0 R-54, f1-f6 UX).
+
 ## Tests run (2026-12-11, from `src/`)
 - After the rulings and fixes: `test_r63_direct.py` and `test_r63_web.py` have **26 tests, all passed** (250 passed across all the listed files). These also passed: `test_demo_guided`, `test_hardening_portal`, `test_hardening_attacker`, `test_web_actions`, `test_web_http`, `test_package_export`, `test_platform_foundation`, `test_batch2_wiring`, `test_investigation_log`, `test_investigation_ui`, `test_uxf`, `test_agents_pipeline_e2e`, `test_schema`, `test_block_registry`, `test_demo_health`, `test_pipeline_guards`, `test_contracts` and `test_platform_core_pipeline`. The full suite was not run.
 
@@ -71,7 +92,6 @@ Earlier run, before the rulings:
 - **The extension UI is not built** (UX-66.6). Arriving correspondence does not yet re-run a sufficiency check, because R-64 is not built.
 - **The extension check does not model 1681i(a)(1)(C).** Under (C), the extension does not apply once the information is found inaccurate or incomplete or cannot be verified. This is a counsel item.
 - **A cross-channel pair is also an R-04 repeat** when the ACDV came first. Both flags are shown, per ruling 5.
-- **After a confirmed attach, the follow-up case stays open** as its own dispute, per ruling 3. How it gets closed (for example by R-64 SUBSTANTIALLY_SAME) is not built.
 - **Follow-up matching is on the quoted reference and the account only, not the category.** The category is unknown until the letter is classified, which happens after attachment. This is a PM question.
 - **The intake-invalid label reads "Bureau request is incomplete"** for a Direct case with a bad received date. The wording should change.
 - **Contact block in a staff export:** the staff export shows the contact block unmasked, as it does the account number. This is consistent with ADR-009 §4, but the PM should confirm it.

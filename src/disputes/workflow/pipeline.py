@@ -887,6 +887,12 @@ def _decide(run: _Run, claims: list, evidence: list):
     upstream = tuple(r for r in run.reasons)
     budget = getattr(run, "budget", None)
     extra = {"category_checks": run.category_checks} if run.category_checks else {}
+    from disputes.investigation import log as inv
+    with run.conn.transaction():   # explicit: never leave an implicit transaction open on the worker connection
+        steps = inv.steps_for(run.conn, tenant_id=run.tenant_id, case_id=run.case_id)
+    if steps:   # R-54.NOTHING_FOUND (rules 2.1.0): decide() sees what the log found and did not find
+        extra["investigation_steps"] = tuple((s["step_type"], s["result"]) for s in steps
+                                             if s["step_type"] != inv.MANUAL)
     decision = run.deps.decide(classification=run.classification, comparisons=run.comparisons,
                                evidence=evidence, claims=claims, upstream_escalations=upstream,
                                llm_note_flag=bool(getattr(budget, "note_conflict", False)), **extra)

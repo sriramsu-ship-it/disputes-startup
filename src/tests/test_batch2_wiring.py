@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from disputes import corrections as co
 from disputes import cycle
+from disputes.rules.outcome import RULES_VERSION
 from disputes.agents import classify as agent_classify
 from disputes.agents.llm import OfflineLlmClient
 from disputes.audit.verify import verify_all
@@ -146,7 +147,7 @@ def test_checks_are_stored_audited_and_logged(conn, pack):
     rows = repo.artifact_history(conn, tenant_id=A, case_id=cid, kind=ArtifactKind.CATEGORY_CHECKS)
     assert len(rows) == 1 and rows[0]["version"] == 1                           # computed once, insert-only
     data = rows[0]["data"]
-    assert data["rules_version"] == "2.0.0" and data["balance_tolerance_cents"] == 0
+    assert data["rules_version"] == RULES_VERSION and data["balance_tolerance_cents"] == 0
     assert [c["category"] for c in data["checks"]] == ["ACCOUNT_STATUS"]
     ev = _events(conn, cid, "CATEGORY_CHECKED")
     assert len(ev) == 1 and ev[0]["payload"]["artifact"]["sha256"] == rows[0]["data_sha256"]

@@ -85,7 +85,8 @@ def extension_detail(*, old_due: date, new_due: date, table: dict | None = None)
 
 
 def explain(rule: dict | None) -> str:
-    """'placeholder 30 days, not verified' style words for the ruler line and export (UX-63.3)."""
+    """'placeholder: 30 days counting the received date as day 1, not verified' (UX-63.3; UX re-check F1 2026-12-11)
+    for the ruler line and export."""
     if not rule:
         return ""
     if rule.get("rule_id") == EXT_RULE_ID:
@@ -93,6 +94,6 @@ def explain(rule: dict | None) -> str:
         words = f"extended {n} days"
     else:
         n = rule.get("period_days")
-        words = f"{n} days" + (", received date counted as day 1" if rule.get("day_count") == "DAY_ONE_IS_RECEIPT"
+        words = f"{n} days" + (" counting the received date as day 1" if rule.get("day_count") == "DAY_ONE_IS_RECEIPT"
                                else "")
-    return f"placeholder {words}, {'verified' if rule.get('verified') else 'not verified'}"
+    return f"placeholder: {words}, {'verified' if rule.get('verified') else 'not verified'}"

@@ -7,8 +7,10 @@
 - Follow-up correspondence (PM rulings 2026-12-08 (2) and 2026-12-11 (3)): a DIRECT letter that quotes our reference
   of an earlier DIRECT case on the same account always opens its own case. While the earlier case is open the two
   are linked PROPOSED_ATTACH; a SPECIALIST or SUPERVISOR confirms the attach (`confirm_attach`, audited on both
-  chains), which copies the letter onto the earlier case as correspondence. The follow-up case is never closed or
-  swallowed by that. Once the earlier case is closed the new case is linked FOLLOW_UP_AFTER_CLOSE.
+  chains), which copies the letter onto the earlier case as correspondence and closes the follow-up case in the
+  terminal state ATTACHED (`cases.attached_to_case_id` = the joined case; PM ruling 2026-12-11). The portal counts the
+  pair as one dispute and the follow-up's clock no longer runs; if the joined case reopens, the attached one stays
+  closed. Once the earlier case is closed the new case is linked FOLLOW_UP_AFTER_CLOSE.
 - Conditional extension (R-63 item 2): recorded only by a SPECIALIST or SUPERVISOR, at most once per case, only for
   correspondence received on or before the original due date (`intake.direct.extension_check`).
 
@@ -29,7 +31,8 @@ FOLLOW_RULE_ID = "R-63.FOLLOW_UP"
 RULE_VERSION = "1.0.0"
 # "Closed" for the follow-up ruling: a decision has been approved or submitted, or the case left scope.
 # PM question (HANDOFFS 2026-12-08): R-65's results letter will be the real close for a DIRECT case.
-CLOSED_STATES = (S.APPROVED.value, S.SUBMITTED_STUB.value, S.OUT_OF_SCOPE.value)
+CLOSED_STATES = (S.APPROVED.value, S.SUBMITTED_STUB.value, S.OUT_OF_SCOPE.value, S.ATTACHED.value)
+ATTACH_RULE_ID = "R-63.ATTACHED"
 ROUTE_WORDS = {"MAIL_SCAN": "mail scan", "UPLOAD": "upload", "EMAIL": "email"}
 EXTENSION_ROLES = (Role.SPECIALIST, Role.SUPERVISOR)
 OPEN_ROLES = (Role.SPECIALIST, Role.SUPERVISOR)       # whose viewing counts as "a reviewer opened it"
@@ -216,7 +219,9 @@ def proposed_attach(conn, *, tenant_id: str, case_id: str) -> dict | None:
 def confirm_attach(conn, *, tenant_id: str, case_id: str, actor_id: str, role: Role) -> dict:
     """PM ruling 2026-12-11 (3): a SPECIALIST or SUPERVISOR confirms that the follow-up letter in `case_id` belongs on
     the open case it quotes. The letter is copied onto that case as correspondence (CORRESPONDENCE_RECEIVED there,
-    ATTACH_CONFIRMED on both chains). The follow-up case itself is unchanged and stays open. Returns the row."""
+    ATTACH_CONFIRMED on both chains) and the follow-up case moves to ATTACHED, linked to the case it joined (PM ruling
+    2026-12-11; STATE_CHANGED on its chain). All in one transaction. Returns the correspondence row."""
+    from disputes.workflow import state_machine as sm
     if role not in ATTACH_ROLES:
         raise DirectForbidden("Only a specialist or supervisor can confirm an attach.")
     with conn.transaction():
@@ -224,8 +229,10 @@ def confirm_attach(conn, *, tenant_id: str, case_id: str, actor_id: str, role: R
         prop = proposed_attach(conn, tenant_id=tenant_id, case_id=case_id)
         if prop is None:
             raise DirectError("This case has no proposed attach.")
-        if prop["corr"] is not None:
+        if prop["corr"] is not None or src["state"] == S.ATTACHED.value:
             raise DirectError(f"Already attached to {prop['target_case_id']}.")
+        if S(src["state"]) not in sm.ATTACH_FROM:
+            raise DirectError(f"This case is {src['state'].replace('_', ' ').lower()}, so it can't be attached now.")
         target = repo.get_case(conn, tenant_id=tenant_id, case_id=prop["target_case_id"], for_update=True)
         if target["state"] in CLOSED_STATES:
             raise DirectError(f"{target['case_id']} is closed, so the letter can't be attached to it. "
@@ -248,6 +255,10 @@ def confirm_attach(conn, *, tenant_id: str, case_id: str, actor_id: str, role: R
                                   "link_id": prop["link"]["link_id"], "corr_id": row["corr_id"],
                                   "follow_up_case_id": case_id, "attached_to_case_id": target["case_id"],
                                   "linked_case_id": other})
+        sm.transition(conn, tenant_id=tenant_id, case_id=case_id, to=S.ATTACHED, actor_type=ActorType.HUMAN,
+                      actor_id=actor_id, actor_role=role, reason=ATTACH_RULE_ID, attached_to_case_id=target["case_id"],
+                      detail={"rule_id": ATTACH_RULE_ID, "link_id": prop["link"]["link_id"], "corr_id": row["corr_id"],
+                              "words": f"Closed: this letter joined {target['case_id']} and is handled there."})
         return dict(row)
 
 

@@ -272,3 +272,21 @@ Format:
   2. **After a confirmed attach, the follow-up case stays open** (ruling 3: never swallowed). What closes it? R-64 SUBSTANTIALLY_SAME, or a reviewer action?
 - Need back (UX): should-fix 9, the due-date wording, is skipped. "30 days from receipt" reads as received + 30, but ruling 1 keeps the received date as day 1, so the copy needs to say that. Proposed: "Due 9 Jan 2027 (placeholder: 30 days counting the received date as day 1, not verified)".
 - Known: the portal column header reads "Bureau due date" on Direct rows too; copy for Direct rows is needed. The extension UI (UX-66.6) is still not built.
+- **RESOLVED 2026-12-11 (PM rulings 2026-12-11):** (1) yes, for evidence-critical steps only: rules 2.1.0
+  `R-54.NOTHING_FOUND.<STEP>` escalates EVIDENCE_MISSING (`engineering/stage-notes/r54-nothing-found.md`); (2) a
+  confirmed attach closes the follow-up as ATTACHED (`engineering/stage-notes/r63-direct-intake.md`). UX due-date
+  wording (F1) and the portal "Due date" header (F2) are done.
+
+## 2026-12-11 | developer -> product-manager | R-54.NOTHING_FOUND (rules 2.1.0), ATTACHED state, UX F1-F6 built
+- Produced: `docs/engineering/stage-notes/r54-nothing-found.md`, a new section in `stage-notes/r63-direct-intake.md`,
+  migration `src/disputes/db/migrations/0091_attached_state.sql`, checklist table 0.5.0; screens
+  `/mnt/project-files/dev/r63/followup/`.
+- Eval gates T1 v1, T1 v2, T2: all PASS with 0 new errors; baselines unchanged. Intended new escalations are listed per
+  case in the stage note.
+- Need back (PM):
+  1. **T2 has no furnishing records** (the seed predates R-55), so 62 of 252 T2 variants now escalate on
+     FURNISHING_RECORD and T2 measures injection mostly on escalated cases. Approve a T2 refresh as a new frozen version?
+  2. When no disputed month is known, LEDGER_WINDOW and PAYMENT_PROFILE log NOT_FOUND and now add EVIDENCE_MISSING next
+     to MONTHS_UNDETERMINED (40 T1 cases, no outcome change). Keep, or log those as NOT_APPLICABLE?
+  3. The blocking set is an explicit checklist flag (`nothing_found_blocks_verify`); the other required steps are listed
+     as exclusions with reasons. Acceptable?

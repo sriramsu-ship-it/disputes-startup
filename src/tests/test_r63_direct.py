@@ -27,12 +27,18 @@ NOW = datetime(2026, 12, 2, 15, 0, tzinfo=timezone.utc)
 RECEIVED = date(2026, 12, 2)
 
 
-def _run(conn, tmp_path, built: dict, now=NOW, cfg=None):
+def _run(conn, tmp_path, built: dict, now=NOW, cfg=None, furnish=True):
     cfg = cfg or defaults()
     sor = tmp_path / "sor.jsonl"
     with sor.open("a", encoding="utf-8") as f:
         for a in built["accounts"]:
             f.write(json.dumps(a) + "\n")
+    # R-55 furnishing record per account: without it FURNISHING_RECORD is NOT_FOUND, which escalates under
+    # R-54.NOTHING_FOUND (rules 2.1.0, PM ruling 2026-12-11)
+    from synthgen import furnishing
+    with (tmp_path / "sor_furnishing.jsonl").open("a", encoding="utf-8") as f:
+        for r in [] if not furnish else furnishing.build(built["accounts"], built["envelopes"], key="r63-test"):
+            f.write(json.dumps(r) + "\n")
     deps = pipeline.default_deps(MockSystemOfRecord(sor), OfflineLlmClient(), cfg)
     out = []
     for env in built["envelopes"]:
@@ -80,7 +86,7 @@ def test_due_date_from_versioned_table():
     next(e for e in bad["entries"] if e["key"] == "period_days")["value"] = "30"
     with pytest.raises(dd.DeadlineTableError):
         dd.due_date(RECEIVED, bad)
-    assert dd.explain(rule) == "placeholder 30 days, received date counted as day 1, not verified"
+    assert dd.explain(rule) == "placeholder: 30 days counting the received date as day 1, not verified"
 
 
 def test_cross_channel_match_rules():
@@ -155,7 +161,8 @@ def _confirm(conn, case_id, actor="u-spec"):
 
 def test_follow_up_before_close_is_proposed_not_attached(conn, seeded, tmp_path):
     """PM ruling 2026-12-11 (3): the letter stays its own case, linked PROPOSED_ATTACH; nothing attaches until a
-    SPECIALIST or SUPERVISOR confirms; confirmation is audited on both chains and the new case stays open."""
+    SPECIALIST or SUPERVISOR confirms; confirmation is audited on both chains and (PM ruling 2026-12-11, R-63 follow-up)
+    closes the follow-up case as ATTACHED, linked to the case it joined."""
     from disputes.domain import Role
     first, reply = _run(conn, tmp_path, sd.build_variant("follow_up_open", received=RECEIVED))
     assert reply.case_id != first.case_id and reply.state not in ("CORRESPONDENCE_ATTACHED", "DUPLICATE_IGNORED")
@@ -181,7 +188,12 @@ def test_follow_up_before_close_is_proposed_not_attached(conn, seeded, tmp_path)
     for cid in (first.case_id, reply.case_id):
         ev = _events(conn, cid, "ATTACH_CONFIRMED")
         assert len(ev) == 1 and ev[0]["payload"]["follow_up_case_id"] == reply.case_id
-    assert repo.get_case(conn, tenant_id=A, case_id=reply.case_id)["state"] == before    # never swallowed
+    c = repo.get_case(conn, tenant_id=A, case_id=reply.case_id)
+    assert before != "ATTACHED" and c["state"] == "ATTACHED" and c["attached_to_case_id"] == first.case_id
+    sc = _events(conn, reply.case_id, "STATE_CHANGED")[-1]
+    assert sc["payload"]["from"] == before and sc["payload"]["to"] == "ATTACHED"
+    assert sc["payload"]["attached_to_case_id"] == first.case_id and sc["payload"]["reason"] == "R-63.ATTACHED"
+    assert repo.get_case(conn, tenant_id=A, case_id=first.case_id)["state"] not in ("ATTACHED",)
     with pytest.raises(dc.DirectError):                                                    # once
         dc.confirm_attach(conn, tenant_id=A, case_id=reply.case_id, actor_id="u-sup1", role=Role.SUPERVISOR)
     conn.rollback()
@@ -263,3 +275,99 @@ def test_extension_recorded_once_by_a_person_with_table_version(conn, seeded, tm
                             reason="bank statement shows on-time payment", actor_id="u-sup1", role=Role.SUPERVISOR,
                             cfg=defaults(), now=NOW)
     conn.rollback()
+
+
+def test_r54_nothing_found_escalates_the_proposal_itself(conn, seeded, tmp_path):
+    """PM ruling 2026-12-11 (rules 2.1.0): an evidence-critical required step that found nothing (here the R-55
+    furnishing record) makes the proposal ESCALATED / EVIDENCE_MISSING, not only an approval blocker; the reason
+    names the step in plain words; the worker connection is left with no transaction open."""
+    from disputes.rules.outcome import RULES_VERSION
+    res = _run(conn, tmp_path, sd.build_variant("standard", received=RECEIVED), furnish=False)[0]
+    assert conn.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
+    c = repo.get_case(conn, tenant_id=A, case_id=res.case_id)
+    assert res.state == "ESCALATED" and c["proposed_outcome"] == "ESCALATED"
+    assert c["escalation_reasons"] == ["EVIDENCE_MISSING"]
+    ev = _events(conn, res.case_id, "RULE_EVALUATED")[-1]["payload"]
+    assert ev["rules_version"] == RULES_VERSION == "2.1.0" and "investigation_checklist" in ev["table_versions"]
+    f = [x for x in ev["firings"] if x["rule_id"] == "R-54.NOTHING_FOUND.FURNISHING_RECORD"]
+    assert len(f) == 1 and f[0]["result"] == "EVIDENCE_MISSING"
+    assert "Bureaus this account is reported to" in f[0]["detail"]
+    assert verify_all(conn)["ok"]
+
+
+def _confirm_pair(conn, tmp_path):
+    first, reply = _run(conn, tmp_path, sd.build_variant("follow_up_open", received=RECEIVED))
+    _confirm(conn, reply.case_id)
+    return first, reply
+
+
+def test_attached_is_terminal_and_survives_a_reopen_of_the_joined_case(conn, seeded, tmp_path):
+    """PM ruling 2026-12-11: ATTACHED is terminal; if the joined case reopens, the attached one stays closed."""
+    from disputes.domain import ActorType, Role
+    from disputes.workflow import state_machine as sm
+    first, reply = _confirm_pair(conn, tmp_path)
+    for to in sm.S:
+        assert not sm.can_transition("ATTACHED", to)
+        with pytest.raises(sm.IllegalTransition):
+            sm.transition(conn, tenant_id=A, case_id=reply.case_id, to=to, actor_type=ActorType.HUMAN,
+                          actor_id="u-sup", actor_role=Role.SUPERVISOR)
+        conn.rollback()
+    # the joined case moves again (escalated, then back to review: a reopen of its review); the attached case is untouched
+    st = repo.get_case(conn, tenant_id=A, case_id=first.case_id)["state"]
+    if st != "ESCALATED":
+        sm.transition(conn, tenant_id=A, case_id=first.case_id, to="ESCALATED", actor_type=ActorType.HUMAN,
+                      actor_id="u-spec", actor_role=Role.SPECIALIST, reason="reopen test")
+    sm.transition(conn, tenant_id=A, case_id=first.case_id, to="IN_REVIEW", actor_type=ActorType.HUMAN,
+                  actor_id="u-sup", actor_role=Role.SUPERVISOR)
+    conn.commit()
+    c = repo.get_case(conn, tenant_id=A, case_id=reply.case_id)
+    assert c["state"] == "ATTACHED" and c["attached_to_case_id"] == first.case_id
+    # guards: ATTACHED only with the joined case, only by a person, and the DB enforces the pairing
+    with pytest.raises(sm.IllegalTransition):
+        sm.transition(conn, tenant_id=A, case_id=first.case_id, to="ATTACHED", actor_type=ActorType.HUMAN,
+                      actor_id="u-spec", actor_role=Role.SPECIALIST)
+    conn.rollback()
+    other = conn.execute("SELECT case_id FROM cases WHERE tenant_id <> %s LIMIT 1", (A,)).fetchone()
+    if other is not None:   # never joined to another tenant's case
+        with pytest.raises(sm.IllegalTransition, match="not in this tenant"):
+            sm.transition(conn, tenant_id=A, case_id=first.case_id, to="ATTACHED", actor_type=ActorType.HUMAN,
+                          actor_id="u-spec", actor_role=Role.SPECIALIST, attached_to_case_id=other["case_id"])
+        conn.rollback()
+    with pytest.raises(sm.IllegalTransition, match="not in this tenant"):
+        sm.transition(conn, tenant_id=A, case_id=first.case_id, to="ATTACHED", actor_type=ActorType.HUMAN,
+                      actor_id="u-spec", actor_role=Role.SPECIALIST, attached_to_case_id="NO-SUCH-CASE")
+    conn.rollback()
+    with pytest.raises(sm.Forbidden):
+        sm.transition(conn, tenant_id=A, case_id=first.case_id, to="ATTACHED", actor_type=ActorType.SYSTEM,
+                      actor_id="system", attached_to_case_id=reply.case_id)
+    conn.rollback()
+    with pytest.raises(psycopg.errors.CheckViolation):
+        conn.execute("UPDATE cases SET attached_to_case_id = NULL WHERE case_id = %s", (reply.case_id,))
+    conn.rollback()
+    with pytest.raises(psycopg.errors.CheckViolation):
+        conn.execute("UPDATE cases SET attached_to_case_id = %s WHERE case_id = %s", (reply.case_id, first.case_id))
+    conn.rollback()
+    assert verify_all(conn)["ok"]
+
+
+def test_attached_pair_counts_as_one_dispute_in_the_portal_and_has_no_sla(conn, seeded, tmp_path):
+    from datetime import timedelta
+    from disputes.web import portal
+    from disputes.workflow import clock_refresh
+    first, reply = _run(conn, tmp_path, sd.build_variant("follow_up_open", received=RECEIVED))
+    before = portal.dashboard(conn, tenant_id=A)
+    assert before["total"] == 2
+    _confirm(conn, reply.case_id)
+    after = portal.dashboard(conn, tenant_id=A)
+    assert after["total"] == 1 and after["open"] == 1 and "ATTACHED" not in after["by_state"]
+    assert sum(after["sla"].values()) == 1 and sum(n for _, n in after["by_status"]) == 1
+    ids = [r["case_id"] for r in portal.case_list(conn, tenant_id=A)]
+    assert ids == [first.case_id]                                       # reconciles with the counts
+    s = portal.case_summary(conn, tenant_id=A, case_id=reply.case_id)
+    assert s["attached_to_case_id"] == first.case_id and s["completed"] is False
+    assert portal.client_status("ATTACHED")[0] == "Joined another dispute"
+    # SLA: the follow-up's clock is never refreshed or breached once attached
+    assert "ATTACHED" in clock_refresh.CLOSED_STATES
+    clock_refresh.refresh_clocks(conn, cfg=defaults(), now=NOW + timedelta(days=90), tenant_ids=[A])
+    conn.commit()
+    assert repo.get_case(conn, tenant_id=A, case_id=reply.case_id)["clock_state"] != "BREACHED"

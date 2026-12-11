@@ -520,7 +520,7 @@ def test_ac60_5_account_status_checklist_requires_status_steps_and_shared_steps(
         unavailable = steps + [{"step_type": st, "result": "UNAVAILABLE"}]
         assert [e["step_type"] for e in inv.missing_required(unavailable, ["ACCOUNT_STATUS"], has_letter=True)] == [st]
     t = reference.load("investigation_checklist")
-    assert t["table_version"] == "0.4.0" and t["verified"] is False and "R-60" in t["source"]
+    assert t["table_version"] == "0.5.0" and t["verified"] is False and "R-60" in t["source"]
     # a multi-category case needs the union; other categories are unchanged
     union = {e["step_type"] for e in inv.checklist(["ACCOUNT_STATUS", "BALANCE"], has_letter=False)}
     assert {"STATUS_HISTORY", "BALANCE_RECON", "LEDGER_WINDOW"} <= union

@@ -756,7 +756,7 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
                                           role=ctx.principal.role)
                     except dc.DirectError as e:
                         return case_page(conn, ctx, tenant_id, case_id, error=str(e), status=422)
-                    return case_page(conn, ctx, tenant_id, case_id, notice="Attached as correspondence.")
+                    return case_page(conn, ctx, tenant_id, case_id, notice="Attached as correspondence. This case is closed as attached.")
                 elif action == "open_correspondence":   # ruling (2): first opening by a reviewer is audited
                     from disputes import direct_cases as dc
                     cid = _int(form.get("corr_id"))
@@ -1256,7 +1256,7 @@ def create_app(*, database_url: str | None = None, session_secret: str | None = 
             client_read(conn, ctx, t, case_id, "client_case_view")
             return Page("client_case.html", {"c": s, "timeline": portal.client_timeline(
                                                  views.timeline(conn, case, client_view=True)),
-                                             "ruler": views.deadline_ruler(case),
+                                             "ruler": None if case.get("state") in views.UNCOUNTED_STATES else views.deadline_ruler(case),
                                              "corr": views.corrections_panel(conn, case, client=True)})
         return await handle(request, work)
 

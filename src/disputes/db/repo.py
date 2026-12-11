@@ -89,9 +89,16 @@ def update_case_fields(conn, *, tenant_id: str, case_id: str, expected_version: 
     return _update(conn, tenant_id, case_id, expected_version, fields)
 
 
-def set_state(conn, *, tenant_id: str, case_id: str, state: str, expected_version: int | None = None) -> dict:
+_STATE_FIELDS = {"attached_to_case_id"}   # written only with a state change (0091: ATTACHED <=> attached_to_case_id)
+
+
+def set_state(conn, *, tenant_id: str, case_id: str, state: str, expected_version: int | None = None,
+              state_fields: dict | None = None) -> dict:
     """Low-level; call workflow.state_machine.transition instead (it validates and audits)."""
-    return _update(conn, tenant_id, case_id, expected_version, {"state": state})
+    bad = set(state_fields or {}) - _STATE_FIELDS
+    if bad:
+        raise ValueError(f"not settable with a state change: {sorted(bad)}")
+    return _update(conn, tenant_id, case_id, expected_version, {"state": state, **(state_fields or {})})
 
 
 def _update(conn, tenant_id, case_id, expected_version, fields: dict) -> dict:

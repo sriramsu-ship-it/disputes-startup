@@ -16,7 +16,7 @@ from datetime import date
 
 from disputes.demo import labels as demo_labels
 from disputes.web.pii import mask_account
-from disputes.web.views import COMPLETED_STATES, OPEN_STATES
+from disputes.web.views import COMPLETED_STATES, OPEN_STATES, UNCOUNTED_STATES
 
 
 # Client-facing status (PRD v1.3 §6.1 Q11): a headline, plus one plain-English line under "In review".
@@ -27,6 +27,7 @@ CLIENT_HEADLINE = {
     "DRAFT_READY": "In review", "IN_REVIEW": "In review", "ESCALATED": "In review",
     "AWAITING_SECOND_APPROVAL": "In review", "APPROVED": "In review",
     "SUBMITTED_STUB": "Response ready (not sent)", "OUT_OF_SCOPE": "Out of scope: returned to you",
+    "ATTACHED": "Joined another dispute",   # PM ruling 2026-12-11: not counted; the joined case is the dispute
 }
 NEEDS_ACTION = "Needs your action"
 CLIENT_HEADLINE_ORDER = (NEEDS_ACTION, "Received", "In review", "Response ready (not sent)", "Out of scope: returned to you")
@@ -116,8 +117,9 @@ def dashboard(conn, *, tenant_id: str, period: str | None = "all") -> dict:
     key, start, end = parse_period(period)
     where, args = _period_sql(start, end)
     rows = conn.execute(
-        f"SELECT case_id, state, clock_state, {OUTCOME_SQL} AS o FROM cases WHERE tenant_id = %s{where}",
-        [tenant_id, *args]).fetchall()
+        f"SELECT case_id, state, clock_state, {OUTCOME_SQL} AS o FROM cases WHERE tenant_id = %s{where} "
+        "AND NOT (state = ANY(%s))",       # PM ruling 2026-12-11: an ATTACHED follow-up is part of the joined dispute
+        [tenant_id, *args, UNCOUNTED_STATES]).fetchall()
     handoffs = _open_handoffs(conn, tenant_id)
     by_state: dict[str, int] = {}
     by_outcome: dict[str, int] = {}
@@ -170,10 +172,10 @@ def case_list(conn, *, tenant_id: str, limit: int = 500, period: str | None = "a
     rows = conn.execute(
         "SELECT case_id, control_number, cra, account_number, date_received, internal_target_date, channel, "
         f"response_due_date, clock_state, state, final_outcome, escalation_reasons, {OUTCOME_SQL} AS shown_outcome "
-        f"FROM cases WHERE tenant_id = %s{where} "
+        f"FROM cases WHERE tenant_id = %s{where} AND NOT (state = ANY(%s)) "
         "ORDER BY (case_id IN (SELECT case_id FROM client_handoffs WHERE tenant_id = %s AND closed_at IS NULL)) DESC, "
         "(state = ANY(%s)) DESC, response_due_date ASC NULLS LAST, case_id LIMIT %s",
-        [tenant_id, *args, tenant_id, OPEN_STATES, limit]).fetchall()
+        [tenant_id, *args, UNCOUNTED_STATES, tenant_id, OPEN_STATES, limit]).fetchall()
     handoffs = _open_handoffs(conn, tenant_id)
     tallies = co.tallies_for_tenant(conn, tenant_id=tenant_id)
     keep = None
@@ -203,7 +205,7 @@ def case_list(conn, *, tenant_id: str, limit: int = 500, period: str | None = "a
 def case_summary(conn, *, tenant_id: str, case_id: str) -> dict | None:
     r = conn.execute(
         "SELECT case_id, control_number, cra, account_number, date_received, internal_target_date, channel, "
-        f"intake_route, response_due_date, clock_state, state, final_outcome, escalation_reasons, "
+        f"intake_route, response_due_date, clock_state, state, final_outcome, escalation_reasons, attached_to_case_id, "
         f"{OUTCOME_SQL} AS shown_outcome FROM cases WHERE tenant_id = %s AND case_id = %s",
         (tenant_id, case_id)).fetchone()
     if r is None:

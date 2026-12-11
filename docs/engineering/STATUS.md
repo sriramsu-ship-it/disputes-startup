@@ -1,5 +1,17 @@
 # Engineering status
 
+## 2026-12-11 (developer): R-54.NOTHING_FOUND (rules 2.1.0), ATTACHED state, PR #56 UX follow-ups (synthetic only)
+- **Built:** an evidence-critical required step (SOR_ACCOUNT, LEDGER_WINDOW, PAYMENT_PROFILE, FURNISHING_RECORD,
+  STATUS_HISTORY, REPORTED_STATUS, BALANCE_RECON) with NOT_FOUND makes the proposal ESCALATED / EVIDENCE_MISSING
+  (`R-54.NOTHING_FOUND.<STEP>`, plain words in the Decision panel). Rules 2.1.0, checklist 0.5.0. A confirmed attach
+  closes the follow-up as terminal ATTACHED (migration 0091), counted once in the portal, no SLA. UX F1-F6 done.
+- **Tests:** 10,000-case property test plus unit, pipeline and web tests; all listed suites passed (details in
+  `stage-notes/r54-nothing-found.md`). The full suite was not run.
+- **Evals:** T1 v1, T1 v2, T2 paired gates PASS, 0 new errors, baselines unchanged. T2 lacks furnishing records, so 62
+  of 252 T2 variants now escalate (PM question in HANDOFFS).
+- **Gaps:** IDENTITY_MATCH under the rule deferred; a MANUAL_CHECK that later finds the record does not re-run the
+  decision; T2 refresh pending a PM decision.
+
 ## 2026-12-11 (developer): R-63 direct-dispute intake and R-66 item 3 cross-channel match (synthetic only)
 - **Update 2026-12-11 (PM rulings and UX fixes on PR #56):**
   - A follow-up letter is now *proposed* for attachment and a person confirms it (audited). The new case is never swallowed.
@@ -11,7 +23,7 @@
   - DIRECT furnishing step: FOUND, no requesting-bureau check.
   - Compare page polished.
   - Tests listed in the stage note, all passed. The full suite was not run.
-  - Still stubbed: the extension UI, the R-65 results letter, and closing a follow-up case after a confirmed attach.
+  - Still stubbed: the extension UI and the R-65 results letter. (Closing a follow-up after a confirmed attach: built 2026-12-11, ATTACHED.)
 - **Built:**
   - **DIRECT channel:** a placeholder envelope becomes the canonical Dispute, with intake route, contact block and follow-up reference.
   - **Due date:** taken from `direct_dispute_deadlines` 0.1.0 (verified=false), with the table version in `INTAKE_VALIDATED` (AC-63.1).

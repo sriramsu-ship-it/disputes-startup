@@ -18,7 +18,7 @@
     <label for="f-flag">Flag</label>
     <select id="f-flag" name="flag">
       <option value="">Any</option>
-      {% for f in flags %}<option value="{{ f }}" {% if f == flag %}selected{% endif %}>{{ f }}</option>{% endfor %}
+      {% for f in flags %}<option value="{{ f }}" {% if f == flag %}selected{% endif %}>{{ label('reason', f) }}</option>{% endfor %}
     </select>
     <button class="btn" type="submit">Apply</button>
   </form>
@@ -75,7 +75,7 @@
       {% if r.suspicion_level == 'HIGH' %}<span class="chip chip-warn">Suspicious content: high</span>{% elif r.suspicion_level == 'LOW' %}<span class="chip chip-soft">Suspicious content: low</span>{% endif %}
       {% for w in linked.get(r.case_id, []) %}<span class="chip chip-soft" data-testid="linked-chip">{{ w }}</span>{% endfor %}
       {% if r.repeat_of_case_id %}<span class="chip chip-soft">Repeat</span>{% endif %}
-      {% for e in r.escalation_reasons if e not in ('ID_FRAUD_SUSPECTED', 'BLOCKED_ACCOUNT') %}<span class="chip chip-soft">{{ e }}</span>{% endfor %}
+      {% for e in r.escalation_reasons if e not in ('ID_FRAUD_SUSPECTED', 'BLOCKED_ACCOUNT') %}<span class="chip chip-soft" title="{{ e }}" data-testid="queue-reason">{{ label('reason', e) }}</span>{% endfor %}
     </td>
     <td>{{ label('outcome', r.proposed_outcome) }}</td>
   </tr>
